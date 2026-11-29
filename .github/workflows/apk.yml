@@ -1,0 +1,74 @@
+# Автосборка APK: при каждом изменении игры или приложения собирает android/build.sh
+# и кладёт готовый файл в dist/bezdna.apk (его можно скачать прямо с телефона).
+#
+# Подпись. Чтобы новая сборка ставилась ПОВЕРХ старой, ключ должен быть всегда один и тот же:
+#  1. Лучший вариант — секрет репозитория KEYSTORE_B64 (Settings → Secrets and variables → Actions):
+#     base64 вашего .jks с паролями «android» и алиасом «key» (так создаёт ключ build.sh).
+#  2. Если секрета нет, ключ создаётся при первом запуске и хранится в кэше Actions. Кэш живёт, пока сборки
+#     идут хотя бы раз в неделю; если он пропадёт, ключ станет новым и приложение придётся переустановить.
+name: Сборка APK
+
+on:
+  push:
+    paths: ['game/**', 'android/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # build.sh считает коммиты и ищет последний коммит игры
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK (build-tools 35, platform 35)
+        run: |
+          export ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          echo "ANDROID_SDK=$ANDROID_SDK" >> "$GITHUB_ENV"
+
+      - name: Ключ подписи из кэша
+        uses: actions/cache@v4
+        with:
+          path: android/build/debug.jks
+          key: bezdna-keystore-v1
+
+      - name: Ключ подписи из секрета (главнее кэша)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          mkdir -p android/build
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > android/build/debug.jks; echo "Ключ: из секрета"; fi
+
+      - name: Сборка
+        run: bash android/build.sh
+
+      - name: Положить APK в dist/
+        run: |
+          mkdir -p dist
+          cp android/build/bezdna.apk dist/bezdna.apk
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add dist/bezdna.apk
+          if git diff --cached --quiet; then echo "APK не изменился"; else
+            git commit -m "Сборка APK [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bezdna-apk
+          path: android/build/bezdna.apk
