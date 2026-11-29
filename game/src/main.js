@@ -25,7 +25,7 @@ import { planDeep, Deep, deepRocks } from './deep.js';
 import { Jellies } from './jelly.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
-import { buildMines, MINE_LIGHTS, inDeadlyFog } from './mines.js';
+import { buildMines, MINE_LIGHTS, inDeadlyFog } from './cave.js';
 import { buildVines } from './vines.js';
 import { buildLanterns, buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -157,16 +157,9 @@ async function build() {
   // спуск в бездну: плиты вдоль стенки шахты; после руин (мостовые опоры) и столбов (острова)
   buildDescent(scene);
   buildTunnels(scene);         // два больших туннеля из шахты у дна: арка в стене, ход полого вниз, глыбы по стенам
-  await loadStep(44, 'Роем шахты…');
+  await loadStep(44, 'Роем пещеру…');
   const underFrom = scene.children.length;
-  const mineSeedKey = 'bezdna.mineSeed';
-  let mineSeed = store.get(mineSeedKey, null);
-  if (mineSeed === null) {
-    mineSeed = crypto.getRandomValues(new Uint32Array(1))[0];
-    store.set(mineSeedKey, String(mineSeed));
-    store.flush();
-  }
-  console.log('> шахты', JSON.stringify(buildMines(scene, Number(mineSeed))));   // шахты под озером: ходы от концов туннелей, ямы, Красная пропасть
+  console.log('> пещера', JSON.stringify(buildMines(scene)));   // пещера после озера: вход из конца первого туннеля, линии, щели, окна, яма с красным облаком
   const underObjs = scene.children.slice(underFrom);
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
@@ -551,7 +544,7 @@ function setNear(v) {
 // Без них видеокарта рисовала всё сразу: с поверхности — шахты под озером (глядя вниз на луг это
 // +100…300 вызовов и +100…300 тыс. треугольников), а из шахт — луг, лес и траву на 200 м выше.
 // Сквозь камень их всё равно не видно. Раскладываем объекты по слоям камеры:
-// 1 — шахты (mines.js). Видны, когда камера ниже −80 м: из нижней части ствола большой шахты сквозь
+// 1 — пещера (cave.js). Видны, когда камера ниже −80 м: из нижней части ствола большой шахты сквозь
 //     устья туннелей видно далеко вглубь, до ям шахт. Выше −80 м их не видно ни с одного ракурса
 //     (проверено: край провала, островки, ствол на −10…−78 м в сторону обоих устьев).
 //     Сами туннели (tunnels.js) не прячем: их устья видно с любого края провала.

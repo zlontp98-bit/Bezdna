@@ -37,9 +37,9 @@ export const TUNNELS = [
     chim: [[29, 15, 4.5], [57, 11, 3.5]], steps: [[21, 0.35], [46, 0.3]], pools: [[14, -2.6, 1.9], [37, 2.8, 2.4], [51, -1.2, 1.7], [64, 2.2, 2.1]] },
   { th: 2.96, L: 66, hw: 6.5, H: 9, drop: 18, seed: 4.3, bend: [-3.5, 0.11, 2.1], wv: 0.2, hv: 0.3,
     chim: [[40, 19, 5.5]], steps: [[16, 0.3], [33, 0.4], [54, 0.3]], pools: [[11, 2.1, 2.2], [27, -3.0, 1.6], [45, 1.0, 2.5], [59, -2.0, 1.8]] },
-].map((T) => {
+].map((T, i) => {
   const c = Math.cos(T.th), s = Math.sin(T.th);
-  return { ...T, dx: c, dz: s, nx: -s, nz: c, t0: 0, ready: false, open: true };   // open: конец хода открыт в шахты (mines.js)   // ready: начало (x, z) и пол F0 — после сетки высот
+  return { ...T, dx: c, dz: s, nx: -s, nz: c, t0: 0, ready: false, open: i === 0 };   // open: конец хода открыт в пещеру (cave.js); второй кончается завалом   // ready: начало (x, z) и пол F0 — после сетки высот
 });
 // местные координаты: t — вдоль хода (0 — у подножия стены, растёт вглубь скалы), w — поперёк (от прямой оси)
 export const tunLocal = (T, x, z) => [(x - T.x) * T.dx + (z - T.z) * T.dz, (x - T.x) * T.nx + (z - T.z) * T.nz];
@@ -106,7 +106,7 @@ export function terrainAt(x, z, y) {
     const f = tunFloor(T, t, w);
     if (h > f + 0.3 && y >= f - 1.5 && y < tunRoof(T, t, w) - 0.2) return f;
   }
-  // шахты под озером (mines.js): пустоты в толще скалы — их пол под ногами
+  // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
   if (mineSpace && y < -154) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
@@ -1237,6 +1237,8 @@ const terrainMat = () => mat({
       c += alb * vec3(0.10, 0.20, 0.25) * deepGlow;
       float warmFace = 0.5 + 0.5*dot(nn,vec3(-0.48,0.72,0.50));
       c += mineW * (0.17 + 0.24*warmFace) * (alb + vec3(0.31,0.33,0.37));
+      // к концу первого туннеля камень темнеет и теплеет: впереди тёмная пещера (cave.js), без резкого перехода
+      c = mix(c, c * vec3(0.3, 0.26, 0.24), mineW * smoothstep(84.0, 124.0, length(vW.xz)));
       gl_FragColor = vec4(applyFog(c, vW), 1.0);
     }`,
 });

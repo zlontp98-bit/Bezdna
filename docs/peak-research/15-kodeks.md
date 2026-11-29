@@ -441,4 +441,4 @@
 | `scr` | Скриншоты PEAK (14-skrinshoty.md, папка skrinshoty/) |
 | `exp` | Наши эксперименты (10-eksperimenty.md) |
 | `bezdna` | Код и решения Bezdna (player.js, решения Андрюхи) |
-| `tex` | Текстуры, сделанные Андрюхой в ChatGPT по нашим промтам 29.11.2026 (game/assets/minegen/) |
+| `tex` | Текстуры, сделанные Андрюхой в ChatGPT по нашим промтам 29.11.2026 (game/assets/minegen/; cave-* — второй набор для пещеры) |

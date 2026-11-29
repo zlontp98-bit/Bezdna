@@ -163,7 +163,7 @@ export function buildFused(seed = 1, opt = {}) {
   return { seed, field, floorH, boulders: B, bounds, HX, HY, HZ };
 }
 
-// ---- сетка поверхности (surface nets), как в mines.js; нормали — по градиенту поля ----
+// ---- сетка поверхности (surface nets); нормали — по градиенту поля ----
 export function meshFused(W, cell = V(FUSED.mesh.cell)) {
   const { bounds: b, field } = W;
   const nx = Math.ceil((b.x[1] - b.x[0]) / cell) + 1, ny = Math.ceil((b.y[1] - b.y[0]) / cell) + 1, nz = Math.ceil((b.z[1] - b.z[0]) / cell) + 1;

@@ -94,7 +94,7 @@ function tube(T, rnd, scene) {
   const R0 = ring[0], sk = [];
   for (let k = KA; k <= n; k++) { const v = R0[k % n]; sk.push(pos.length / 3); pos.push(pos[v * 3], pos[v * 3 + 1] - 1.5, pos[v * 3 + 2]); }
   for (let k = KA, j = 0; k < n; k++, j++) { const a = R0[k], b = R0[(k + 1) % n]; idx.push(a, sk[j], b, b, sk[j], sk[j + 1]); }
-  // торец: глухая скала в конце хода (перед ней — завал из глыб). Открытый ход (T.open) продолжается в шахты (mines.js)
+  // торец: глухая скала в конце хода (перед ней — завал из глыб). Открытый ход (T.open) продолжается в пещеру (cave.js)
   if (!T.open) {
     const L = ring[NT - 1], [cx, cz] = atU(T, T.L + 1.5, 0), ci = pos.length / 3;
     pos.push(cx, tunFloor(T, T.L, tunC(T, T.L)) + T.H * 0.45, cz);
