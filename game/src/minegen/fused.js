@@ -43,7 +43,7 @@ export function boulderD(b, x, y, z) {
   const m = Math.min(b.rx, b.ry, b.rz), w = m * 0.75;
   d += b.lump * m * fbm(x / w, y / w, z / w, b.id * 3 + 5);       // комковатость: не яйцо, а камень
   d = smax(d, ly - b.ry * b.top, m * 0.3);                       // срезанный верх — на нём стоят
-  for (const c2 of b.cuts) d = smax(d, lx * c2[0] + ly * c2[1] + lz * c2[2] - c2[3], m * 0.12);
+  for (const c2 of b.cuts) d = smax(d, lx * c2[0] + ly * c2[1] + lz * c2[2] - c2[3], m * (b.cutK ?? 0.12));
   return d;
 }
 
