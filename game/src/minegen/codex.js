@@ -21,6 +21,7 @@ export const SOURCES = {
   'scr': 'Скриншоты PEAK (14-skrinshoty.md, папка skrinshoty/)',
   'exp': 'Наши эксперименты (10-eksperimenty.md)',
   'bezdna': 'Код и решения Bezdna (player.js, решения Андрюхи)',
+  'tex': 'Текстуры, сделанные Андрюхой в ChatGPT по нашим промтам 29.11.2026 (game/assets/minegen/)',
 };
 
 // ---------------------------------------------------------------------------
@@ -182,6 +183,18 @@ export const LOOK = {
   glow: { text: 'Светящиеся прожилки и кристаллы — ориентир пути в темноте', src: ['scr:kiln-01', 'scr:tropiki-temno-03'], conf: 'derived' },
   cracks: { text: 'Светящиеся трещины по граням масс: рисуют контур камня в темноте', cell: { v: 3.2, unit: 'м', src: ['scr:kiln-01'], conf: 'tune' },
     width: { v: 0.032, src: ['scr:kiln-01', 'scr:kiln-02'], conf: 'tune' }, hot: { v: 2.4, note: 'у раскалённых валунов ярче', src: ['scr:kiln-03'], conf: 'tune' }, src: ['scr:kiln-01', 'scr:kiln-03'], conf: 'derived' },
+  // Текстуры: серые, перекрашиваются палитрой; накладываются трипланарно (по мировым координатам, без UV).
+  // mean — средняя яркость файла: текстура делится на неё, чтобы средний цвет оставался цветом палитры.
+  textures: {
+    files: { side: { f: 'rock-side.jpg', mean: 0.485 }, wall: { f: 'rock-wall.jpg', mean: 0.425 }, moss: { f: 'moss.jpg', mean: 0.493 },
+      snow: { f: 'snow.jpg', mean: 0.804 }, sandstone: { f: 'sandstone.jpg', mean: 0.509 }, lava: { f: 'lava.jpg', mean: 0.265 } },
+    byPalette: { frost: { side: 'side', top: 'moss', wall: 'wall' }, kiln: { side: 'side', top: 'side', wall: 'wall' }, iron: { side: 'side', top: 'side', wall: 'wall' },
+      alpine: { side: 'side', top: 'snow', wall: 'wall' }, mesa: { side: 'sandstone', top: 'sandstone', wall: 'sandstone' }, tropic: { side: 'side', top: 'moss', wall: 'wall' },
+      acid: { side: 'side', top: 'moss', wall: 'wall' } },
+    tile: { v: { side: 3.5, top: 2.5, wall: 6, lava: 7 }, unit: 'м на повтор', src: ['tex'], conf: 'tune' },
+    contrast: { v: 1.8, src: ['tex'], conf: 'tune', note: 'усиление: текстуры от ChatGPT мягкие' },
+    src: ['tex'], conf: 'fact',
+  },
   crystalsPerMass: { v: [0.25, 0.55], src: ['bezdna'], conf: 'tune', note: 'больше у посадочных плит' },
 };
 

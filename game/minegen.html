@@ -39,7 +39,14 @@ scene.fog = new THREE.FogExp2(0x0c0d14, 0.018);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
 
 const lavaT = { value: 0 };
-let massMat = null, root = null, bot = null, G = null, t0 = performance.now();
+// текстуры из кодекса (LOOK.textures): грузятся один раз, повтор по миру
+const texLoader = new THREE.TextureLoader(), TEX = {};
+function tex(key) {
+  if (!TEX[key]) { const t = texLoader.load('./assets/minegen/' + LOOK.textures.files[key].f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (key === 'lava') t.colorSpace = THREE.SRGBColorSpace; TEX[key] = t; }
+  return TEX[key];
+}
+const useTex = q.get('tex') !== '0';
+let wallMat = null, massMat = null, root = null, bot = null, G = null, t0 = performance.now();
 const clipA = (+new URLSearchParams(location.hash.slice(1)).get('ang') || 0) * Math.PI / 180;
 const clip = [new THREE.Plane(new THREE.Vector3(-Math.sin(clipA), 0, Math.cos(clipA)), 0)];
 
@@ -48,19 +55,30 @@ const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 
 // материал масс: светящиеся трещины по граням (как в Kiln). Трещины — края ячеек 3D-шума Ворона в мировых координатах,
 // поэтому рисунок непрерывен по всей массе и не зависит от сетки. Атрибут glow: 1 у раскалённых валунов.
 function crackMat(P, cr, opt = {}) {
+  const TX = LOOK.textures, map = TX.byPalette[opt.pal] || TX.byPalette.frost, sideK = opt.wall ? map.wall : map.side, topK = opt.wall ? map.wall : map.top;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = { value: new THREE.Color(...P.glow) }; sh.uniforms.uHot = { value: new THREE.Color(...P.hot) };
     sh.uniforms.uCell = { value: 1 / cr.cell.v }; sh.uniforms.uW = { value: cr.width.v }; sh.uniforms.uHotK = { value: cr.hot.v }; sh.uniforms.uCrack = { value: opt.cracks === false ? 0 : 1 }; sh.uniforms.uStrata = { value: opt.strata || 0 };
-    sh.vertexShader = 'attribute float glow; varying float vGlow; varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vGlow = glow;');
-    sh.fragmentShader = `uniform vec3 uGlow, uHot; uniform float uCell, uW, uHotK, uCrack, uStrata; varying float vGlow; varying vec3 vWP;
+    sh.uniforms.tSide = { value: tex(sideK) }; sh.uniforms.tTop = { value: tex(topK) }; sh.uniforms.uTexOn = { value: useTex ? 1 : 0 };
+    sh.uniforms.uSideM = { value: TX.files[sideK].mean }; sh.uniforms.uTopM = { value: TX.files[topK].mean }; sh.uniforms.uK = { value: TX.contrast.v };
+    sh.uniforms.uSideS = { value: 1 / (opt.wall ? TX.tile.v.wall : TX.tile.v.side) }; sh.uniforms.uTopS = { value: 1 / (opt.wall ? TX.tile.v.wall : TX.tile.v.top) };
+    sh.vertexShader = 'attribute float glow; varying float vGlow; varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal); vGlow = glow;');
+    sh.fragmentShader = `uniform vec3 uGlow, uHot; uniform float uCell, uW, uHotK, uCrack, uStrata; varying vec3 vWN;
+      uniform sampler2D tSide, tTop; uniform float uTexOn, uSideM, uTopM, uK, uSideS, uTopS;
+      // трипланар: три проекции по мировым осям, вес по нормали (полосы песчаника идут по высоте)
+      float tri(sampler2D t, vec3 p, vec3 n, float s) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
+        return texture2D(t, p.zy * s).r * w.x + texture2D(t, p.xz * s).r * w.y + texture2D(t, p.xy * s).r * w.z; } varying float vGlow; varying vec3 vWP;
       vec3 h3(vec3 p){ p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p, vec3(269.5,183.3,246.1)), dot(p, vec3(113.5,271.9,124.6))); return fract(sin(p) * 43758.5453); }
       float vedge(vec3 x){ vec3 n = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
         for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 g = vec3(i, j, k), r = g + h3(n + g) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
         return sqrt(d2) - sqrt(d1); }
       ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         // слоистый камень (Mesa): полосы по высоте в мировых координатах
-        float yy = vWP.y; diffuseColor.rgb *= 1.0 + uStrata * (sin(yy * 1.9 + sin(yy * 0.37) * 2.0) + 0.5 * sin(yy * 5.3 + 1.7));`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float yy = vWP.y; diffuseColor.rgb *= 1.0 + uStrata * (sin(yy * 1.9 + sin(yy * 0.37) * 2.0) + 0.5 * sin(yy * 5.3 + 1.7));
+        if (uTexOn > 0.5) { vec3 nw = normalize(vWN); float topW = smoothstep(0.55, 0.85, nw.y);
+          float ts = tri(tSide, vWP, nw, uSideS) / uSideM, tt = tri(tTop, vWP, nw, uTopS) / uTopM;
+          diffuseColor.rgb *= mix(1.0, mix(ts, tt, topW), uK); }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (uCrack > 0.5) {
         float e1 = vedge(vWP * uCell), e2 = vedge(vWP * uCell * 2.3 + 7.0);
         float crack = (1.0 - smoothstep(uW * 0.4, uW, e1)) + 0.2 * (1.0 - smoothstep(uW * 0.3, uW * 0.8, e2));
@@ -88,7 +106,9 @@ function wallMesh(g) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, rockMat); return m;
+  geo.setAttribute('glow', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  wallMat = crackMat(P, LOOK.cracks, { pal: q.get('pal') || g.params.palette, cracks: false, wall: true });
+  return new THREE.Mesh(geo, wallMat);
 }
 
 // все массы одной сеткой: форма из forms.mesh (та же, что даёт воксели и коллизии).
@@ -121,7 +141,7 @@ function massesMesh(g) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('glow', new THREE.Float32BufferAttribute(glw, 1));
-  massMat = crackMat(P, LOOK.cracks, { cracks: !!VR.cracks, strata: VR.strata ? P.strata || 0.15 : 0 });
+  massMat = crackMat(P, LOOK.cracks, { pal, cracks: !!VR.cracks, strata: VR.strata ? (useTex ? 0.05 : P.strata || 0.15) : 0 });
   return new THREE.Mesh(geo, massMat);
 }
 
@@ -137,8 +157,11 @@ function build() {
   // Кальдера: озеро лавы — светящийся диск с медленной рябью, над ним оранжевые огни
   if (G.params.lava !== null) {
     const lv = G.params.lava, geo = new THREE.CircleGeometry(G.params.R0 + 5, 64); geo.rotateX(-Math.PI / 2);
-    const lm = new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff5a14, emissiveIntensity: 1.4, roughness: 0.6 });
-    lm.onBeforeCompile = (sh) => { sh.uniforms.uT = lavaT; sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    const lt = useTex ? tex('lava') : null, rep2 = (G.params.R0 + 5) * 2 / LOOK.textures.tile.v.lava;
+    if (lt) lt.repeat.set(rep2, rep2);
+    const lm = lt ? new THREE.MeshStandardMaterial({ color: 0x401000, map: lt, emissive: 0xffffff, emissiveMap: lt, emissiveIntensity: 1.5, roughness: 0.7 })
+      : new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff5a14, emissiveIntensity: 1.4, roughness: 0.6 });
+    if (!lt) lm.onBeforeCompile = (sh) => { sh.uniforms.uT = lavaT; sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'uniform float uT; varying vec3 vP;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float w = sin(vP.x * 0.7 + uT * 0.6) * sin(vP.z * 0.9 - uT * 0.45) + 0.5 * sin((vP.x + vP.z) * 2.1 + uT);
         totalEmissiveRadiance *= 0.65 + 0.35 * w + 0.4 * smoothstep(0.9, 1.4, w);`); };
@@ -166,7 +189,7 @@ function build() {
   bot = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, H - 0.7, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff7a52, emissive: 0x401008 }));
   root.add(bot);
   const glow = new THREE.PointLight(0xffd29a, 10, 9, 1.5); glow.position.y = 0.8; bot.add(glow);
-  rockMat.clippingPlanes = view === 'lava' && G.params.lava !== null ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), G.params.lava + 4.2)] : cut && view === 'side' ? clip : []; massMat.clippingPlanes = rockMat.clippingPlanes;
+  rockMat.clippingPlanes = view === 'lava' && G.params.lava !== null ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), G.params.lava + 4.2)] : cut && view === 'side' ? clip : []; massMat.clippingPlanes = rockMat.clippingPlanes; if (wallMat) wallMat.clippingPlanes = rockMat.clippingPlanes;
   root.traverse((o) => { if (o.isMesh && o.material !== rockMat && o !== bot) o.material.clippingPlanes = rockMat.clippingPlanes; });
   hemi.intensity = view === 'hero' ? 0.55 : light ? 2.6 : 1.4;
   t0 = performance.now();
@@ -203,7 +226,7 @@ function frame() {
   requestAnimationFrame(frame);
   const w = innerWidth, h = innerHeight; if (canvas.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
   if (!G) return;
-  const tSec = (performance.now() - t0) / 1000 + (+q.get('t') || 0); lavaT.value = tSec;
+  const tSec = (performance.now() - t0) / 1000 + (+q.get('t') || 0); lavaT.value = tSec; if (TEX.lava) TEX.lava.offset.set(tSec * 0.004, tSec * 0.0025);
   const [bx, by, bz] = botAt(tSec); bot.position.set(bx, by + H / 2, bz); bot.visible = true;
   const HT = G.params.HT;
   if (view === 'side') { const sa = (+q.get('ang') || 0) * Math.PI / 180; scene.fog.density = 0.004; camera.position.set(Math.sin(sa) * HT * 1.05, HT * 0.5, -Math.cos(sa) * HT * 1.05); camera.lookAt(0, HT * 0.5, 0); camera.fov = 55; }
@@ -211,6 +234,10 @@ function frame() {
   else if (view === 'lava' && G.params.lava !== null) {   // Кальдера сверху наискось: срез выше лавы на 6 м убран
     scene.fog.density = 0.004; camera.fov = 60; const lv = G.params.lava, a = (+q.get('ang') || 30) * Math.PI / 180;
     camera.position.set(Math.cos(a) * G.params.R0 * 1.1, lv + 17, Math.sin(a) * G.params.R0 * 1.1); camera.lookAt(0, lv, 0);
+  }
+  else if (view === 'close') {   // изнутри ствола на противоположную стену (для проверки текстур и вида вблизи)
+    scene.fog.density = 0.012; camera.fov = 65; const a = (+q.get('ang') || 0) * Math.PI / 180, R = G.params.R0, yc = HT * (+q.get('h') || 0.55);
+    camera.position.set(Math.cos(a) * R * 0.35, yc, Math.sin(a) * R * 0.35); camera.lookAt(-Math.cos(a) * R, yc - 6, -Math.sin(a) * R);
   }
   else if (view === 'hero') {   // глазами бота: вперёд и немного вниз по пути
     scene.fog.density = 0.022; camera.fov = 70;
