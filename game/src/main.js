@@ -56,6 +56,7 @@ const store = {
 };
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
+let caveBg = false, sky;
 let vines, lanterns, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, creative = null;
@@ -174,7 +175,7 @@ async function build() {
   await loadStep(66, 'Раскладываем тени…');
   bakeShadows(flora.blobs.concat(camp.blobs, ruins));
   await loadStep(84, 'Пускаем воду…');
-  buildSky(scene);
+  sky = buildSky(scene);
   clouds = buildClouds(scene);
   falls = buildWater(scene);
   buildMist(scene);
@@ -680,7 +681,10 @@ function frame(now) {
   updateZones();
   // пещера строится понемногу (на телефоне всего ~15 с работы): наверху — 6 мс в кадр, в провале — 20 мс, а если герой уже ушёл в туннель — сразу целиком
   { const p = player.pos, deepIn = p.y < -165 && Math.hypot(p.x, p.z) > 62;
-    if (caveTick(deepIn ? Infinity : p.y < -60 ? 20 : 6)) caveCull(camera.position); }
+    if (caveTick(deepIn ? Infinity : p.y < -60 ? 20 : 6)) caveCull(camera.position);
+    // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
+    const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64;
+    if (inCave !== caveBg) { caveBg = inCave; renderer.setClearColor(inCave ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !inCave; } }
   renderer.render(scene, camera);
   hands.render(renderer, camera);
   updateSound(dt, player, camera, !falling && !creative.on); // руки от первого лица — поверх всего
