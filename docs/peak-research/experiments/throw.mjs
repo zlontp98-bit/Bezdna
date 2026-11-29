@@ -1,5 +1,5 @@
 // Эксперимент: «бросаем плиты в стену» против «случайного разброса» в стволе шахты.
-// Без зависимостей. node throw.mjs <seed> <mode: wall|scatter> <outPrefix>
+// Без зависимостей. node throw.mjs <seed> <mode: wall|scatter|route|line|lineroute> <outPrefix>
 import fs from 'fs';
 const seed = +process.argv[2] || 1, mode = process.argv[3] || 'wall', out = process.argv[4] || 'out';
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
@@ -23,7 +23,7 @@ const clear = (x,y,z) => { for (const p of route){ const dx=x-p[0], dz=z-p[2], d
 function lognorm(m, s){ const u=1-rnd(), v=rnd(); return m*Math.exp(s*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)); }
 const slabs=[]; let floating=0, blocked=0;
 const plan=[]; // режим route: сначала «посадочные» плиты под каждым узлом маршрута
-if (mode==='route') for (let i=0;i<route.length;i+=2){ const p=route[i]; const a=Math.atan2(p[2],p[0]); const R=wallR(p[1],a); const reach=R-Math.hypot(p[0],p[2]);
+if (mode==='route'||mode==='lineroute') for (let i=0;i<route.length;i+=2){ const p=route[i]; const a=Math.atan2(p[2],p[0]); const R=wallR(p[1],a); const reach=R-Math.hypot(p[0],p[2]);
   plan.push({y:p[1], a, forced:true, L:reach+2.5+ (reach+2.5)*0.4, top:p[1]}); }
 function solidAt(x,y,z){ const i=Math.floor((x+cx)/V), j=Math.floor(y/V), k=Math.floor((z+cz)/V); if(i<0||j<0||k<0||i>=NX||j>=NY||k>=NZ) return 1; return grid[id(i,j,k)]; }
 for (let n=0;n<260+plan.length;n++){
@@ -31,6 +31,8 @@ for (let n=0;n<260+plan.length;n++){
   const y = P0 ? P0.y : 4 + rnd()*62, a = P0 ? P0.a : rnd()*Math.PI*2;
   if (mode!=='scatter'){ // точка на стене + «корень» внутрь на 35–55% длины
     const R = wallR(y,a); dirx=Math.cos(a); dirz=Math.sin(a); px=dirx*R; pz=dirz*R; py=y;
+    if (mode.startsWith('line') && !P0){ // как «линейный спаунер» PEAK: луч от оси ствола, попадает и в стену, и в уже брошенные плиты
+      let r=0; while(r<R && !solidAt(dirx*r,y,dirz*r)) r+=V*0.5; px=dirx*r; pz=dirz*r; }
   } else { const r=rnd()*16; px=Math.cos(a)*r; pz=Math.sin(a)*r; py=y; dirx=Math.cos(rnd()*6.28); dirz=Math.sin(rnd()*6.28); }
   let L = Math.min(9*H, Math.max(1.2*H, lognorm(4*H, 0.45))), W = L*(0.45+rnd()*0.4), T = Math.max(0.6*H, Math.min(1.8*H, lognorm(1.1*H,0.35)));
   if (P0) L = P0.L;
@@ -57,6 +59,8 @@ for (let n=0;n<260+plan.length;n++){
   }
   if (hitsRoute && !P0){ blocked++; continue; }
   if (!touchesWall){ floating++; if (mode!=='scatter') continue; }
+  if (mode.startsWith('line') && !P0 && kind==='shelf'){ // пост-проверка «над верхом пусто 2H» (как пост-проверка линией у PEAK)
+    let blockedTop=false; for(let h=T/2+V; h<T/2+2*H; h+=V) if(solidAt(ox,oy+h,oz)){blockedTop=true;break;} if(blockedTop){ blocked++; continue; } }
   for (const [x2,y2,z2] of cells){ const i=Math.floor((x2+cx)/V), j=Math.floor(y2/V), k=Math.floor((z2+cz)/V); if(i>=0&&j>=0&&k>=0&&i<NX&&j<NY&&k<NZ && !grid[id(i,j,k)]) grid[id(i,j,k)]=2; }
   slabs.push(s);
 }

@@ -58,7 +58,7 @@
 | [ThomasAusHH / FollowMe-Peak](https://github.com/ThomasAusHH/FollowMe-Peak) | изучен (GPL-3.0) | Запись и показ маршрутов игроков по биомам. Полезная идея для нас: записывать пути ботов и показывать их линиями, чтобы видеть реальные маршруты. Код GPL не копировать. |
 | PEAKLib | изучен | См. выше. Механик лазания в нём нет. |
 
-**Исходного кода механики лазания PEAK ни в одном источнике нет.** Классы лазания в модах не трогаются. Всё про захват, подтягивание и скольжение в `06-fizika-geroya.md` помечено как наблюдение или предположение.
+~~Исходного кода механики лазания PEAK ни в одном источнике нет.~~ Найден в третьем заходе: декомпилированный код игры в TropicalFrog3/Peak-Extension-Plus. Углы и выносливость оттуда в `13-tretiy-zahod.md`, раздел 3.
 
 ## 5. Доклады и разборы
 
@@ -68,9 +68,15 @@
 | [GDC Vault: Putting the Friends in Friendslop](https://www.gdcvault.com/play/1035941/Putting-the-Friends-in-Friendslop) | частично | Доступна только аннотация (Nick Kaman, Aggro Crab, GDC 2026). Игра выросла из «месячного гейм-джема в Корее». Запись только для подписчиков. |
 | [Game Developer: lessons in friendslop](https://www.gamedeveloper.com/business/peak-co-developer-aggro-crab-shares-lessons-in-friendslop) | изучен | Ключевые факты о генерации (см. `02-kak-ustroen-peak.md`). |
 
+## Третий заход
+
+Новые источники (декомпилированный код игры, PLL_Library, TerrainCustomiserCN, Foothold и другие) со статусом и лицензиями перечислены в `13-tretiy-zahod.md`, раздел 1.
+
 ## Лицензии и что из этого следует
 
 - **MIT** (PEAKLib, peak-map-tools): можно было бы использовать код с указанием авторства. Мы его не копировали: он для Unity и C#/Python, Bezdna на JS.
 - **GPL-3.0** (FollowMe-Peak): код в Bezdna не переносить, иначе вся игра должна стать GPL.
 - **Без лицензии** (PeakMap, PeakWorkshop, BetterRagdollEnhanced, Rope-Swing-Mod, peak-thirdperson): по умолчанию все права у авторов. Только читать и брать идеи.
+- **Декомпилированный код PEAK** (Peak-Extension-Plus): права у Landfall / Aggro Crab. Только прочитан, описан своими словами. В Bezdna ничего не переносится.
+- **AFRL** (PLL_Library): только просмотр, без копирования и производных.
 - **Ассеты PEAK** (геометрия Mesa 116, Alpine 114, рендеры qWojtpl): принадлежат Aggro Crab / Landfall. Только измерения и принципы. В игру и в репозиторий не кладём.
