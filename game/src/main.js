@@ -12,7 +12,7 @@ import { buildWater, planWater, prepareWallWaterfall } from './waterfall.js';
 import { Player, SKIN_COLORS } from './player.js';
 import { buildHands } from './fphands.js';
 import { Input } from './input.js';
-import { Inventory, bindInventoryUI, HOT } from './inventory.js';
+import { Inventory, bindInventoryUI, HOT, withIcons } from './inventory.js';
 import { groundAt, solidAt } from './solids.js';
 import { Woodcutter } from './chop.js';
 import { World, RULES } from './world.js';
@@ -262,6 +262,8 @@ function onResize() {
 // интерфейс трогаем только когда значение изменилось: каждая запись в DOM — пересчёт стилей
 const ui = {};
 const el = (id) => ui['#' + id] || (ui['#' + id] = $(id));
+// то же, что setText, но эмодзи предметов превращаются в рисунки
+function setIcon(id, v) { if (ui[id] !== v) { ui[id] = v; el(id).innerHTML = withIcons(v); } }
 function setText(id, v) { if (ui[id] !== v) { ui[id] = v; el(id).textContent = v; } }
 function setCls(id, c, on) { const k = id + '.' + c; if (ui[k] !== on) { ui[k] = on; el(id).classList.toggle(c, on); } }
 function setCss(id, prop, v) { const k = id + ':' + prop; if (ui[k] !== v) { ui[k] = v; el(id).style[prop] = v; } }
@@ -276,7 +278,7 @@ function updateHud(dt) {
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
   act = town.near ? 'talk' : town.nearBoard ? 'board' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : '';
   setCls('chop', 'show', !!act);
-  if (act) setText('actIcon', act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
+  if (act) setIcon('actIcon', act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const d = Math.round(-y);
   setText('depth', d > 0 ? `−${d} м` : d < -1 ? `+${-d} м` : '0 м');
@@ -347,7 +349,7 @@ $('craftBtn').addEventListener('click', () => toggleCraft());
 let toastT = 0;
 function toast(text) {
   if (text[0] === '+') sfx('get'); // добыча попала в инвентарь
-  $('toast').textContent = text;
+  $('toast').innerHTML = withIcons(text); // эмодзи предметов — рисунками из инвентаря
   $('toast').classList.add('show');
   clearTimeout(toastT);
   toastT = setTimeout(() => $('toast').classList.remove('show'), 1800);

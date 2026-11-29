@@ -24,6 +24,15 @@ export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable
 // маленький значок внутри строки текста (стоимость рецепта и т.п.)
 export function iconInline(id) { return `<img class="mi" src="${imgSrc(id)}" alt="" draggable="false">`; }
 
+// Подписи вроде «+1 🪨 Камень»: эмодзи предметов заменяем теми же рисунками, что в инвентаре.
+// Остальной текст экранируем — результат безопасно вставлять через innerHTML.
+const EMO = Object.keys(ITEMS).map((id) => [new RegExp(ITEMS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
+export function withIcons(text) {
+  let t = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  for (const [re, id] of EMO) t = t.replace(re, iconInline(id));
+  return t;
+}
+
 export class Inventory {
   constructor(store) {
     this.store = store;
