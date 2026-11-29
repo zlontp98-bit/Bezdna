@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Бездна — проба генератора шахт</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080c; color: #fff; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #ui { position: fixed; left: 10px; top: 10px; font-size: 13px; background: rgba(10,12,20,.7); padding: 8px 10px; border-radius: 10px; line-height: 1.5; max-width: 46vw; }
+  #ui button { font: inherit; color: #fff; background: #2b3550; border: 0; border-radius: 6px; padding: 4px 9px; margin: 2px 2px 0 0; }
+  #ui b { color: #ffc247; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<script type="module">
+import * as THREE from './vendor/three.min.js';
+import { generateShaft, H } from './src/minegen/shaft.js';
+
+// Параметры из адреса: minegen.html#seed=3&view=side|top|hero|walk&cut=1
+const q = new URLSearchParams(location.hash.slice(1));
+let seed = +q.get('seed') || 1;
+let view = q.get('view') || 'orbit';
+let cut = q.get('cut') !== '0';   // разрез по умолчанию: видно ствол изнутри
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.localClippingEnabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07080c);
+scene.fog = new THREE.FogExp2(0x0c0d14, 0.018);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
+
+let root = null, bot = null, G = null, t0 = performance.now();
+const clip = [new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)];
+
+// ---- материалы: камень тёмный, верх плит — мох (видно, где можно стоять), прожилки светятся ----
+const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true, side: THREE.DoubleSide });
+const crystMat = (hue) => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hue, 0.8, 0.55), emissive: new THREE.Color().setHSL(hue, 0.9, 0.45), emissiveIntensity: 1.6, roughness: 0.3, flatShading: true });
+
+// гладкий шум по сетке (для неровной стены без полос)
+function hh(i, j) { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296 * 2 - 1; }
+function vn(x, y) { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hh(i, j), b = hh(i + 1, j), c = hh(i, j + 1), d = hh(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+function wallMesh(g) {
+  const { HT } = g.params, NA = 96, dy = 0.9, NYr = Math.ceil(HT / dy) + 1;
+  const pos = [], col = [], idx = [];
+  for (let j = 0; j < NYr; j++) for (let i = 0; i <= NA; i++) {
+    const y = Math.min(HT + 2, j * dy), a = i / NA * Math.PI * 2, [ax, az] = g.axis(y);
+    const R = g.wallR(y, a) + 0.25 + 0.9 * vn(i * 0.45, j * 0.5) + 0.4 * vn(i * 1.3 + 9, j * 1.4);
+    pos.push(ax + Math.cos(a) * R, y, az + Math.sin(a) * R);
+    const k = 0.15 + 0.035 * vn(i * 0.3, j * 0.25) + 0.025 * Math.sin(y * 0.55 + vn(i * 0.2, j * 0.1) * 2);
+    col.push(k * 1.05, k * 0.95, k * 0.9);
+  }
+  for (let j = 0; j + 1 < NYr; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, rockMat); return m;
+}
+
+function slabMesh(s) {
+  // коробка со сколотыми углами: восьмиугольник в плане (вдоль × поперёк), толщина вверх
+  const L = s.L / 2, W = s.W / 2, T = s.T / 2, cL = L * 0.22, cW = W * 0.35;
+  const ring = [[-L + cL, -W], [L - cL, -W], [L, -W + cW], [L, W - cW], [L - cL, W], [-L + cL, W], [-L, W - cW], [-L, -W + cW]];
+  const shape = new THREE.Shape(ring.map(([a, b]) => new THREE.Vector2(a, b)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: s.T, bevelEnabled: true, bevelSize: Math.min(0.35, T * 0.4), bevelThickness: Math.min(0.3, T * 0.35), bevelSegments: 1 });
+  geo.translate(0, 0, -T);                    // z: толщина
+  geo.rotateX(-Math.PI / 2);                  // толщина → вверх (y), поперёк → z
+  if (s.kind === 'rib') geo.rotateX(Math.PI / 2); // у ребра тонкая ось горизонтальна
+  const n = geo.attributes.normal, p = geo.attributes.position, col = [];
+  // цвет: сначала обычный камень, потом верхние грани — мох (по нормали в мировых координатах)
+  const m = new THREE.Mesh(geo, rockMat);
+  m.rotation.order = 'YXZ'; m.rotation.y = -Math.atan2(s.u[1], s.u[0]); m.rotation.z = s.pitch;
+  m.position.set(...s.c); m.updateMatrixWorld();
+  const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld), v = new THREE.Vector3();
+  const base = s.stage === 'landing' ? 0.24 : 0.2;
+  for (let i = 0; i < n.count; i++) {
+    v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
+    const top = v.y > 0.72, k = base + 0.05 * Math.sin(p.getX(i) * 2.1 + p.getZ(i));
+    if (top) col.push(0.12, 0.30 + 0.05 * Math.sin(p.getX(i)), 0.2); else col.push(k * 1.08, k * 0.97, k * 0.88);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return m;
+}
+
+function build() {
+  if (root) { scene.remove(root); root.traverse((o) => o.geometry && o.geometry.dispose()); }
+  const t = performance.now();
+  G = generateShaft(seed);
+  const genMs = Math.round(performance.now() - t);
+  root = new THREE.Group(); scene.add(root);
+  const wall = wallMesh(G); root.add(wall);
+  for (const s of G.slabs) root.add(slabMesh(s));
+  // кристаллы: несколько игл из одной точки
+  const cg = new THREE.OctahedronGeometry(0.5, 0); cg.scale(0.35, 1.4, 0.35);
+  for (const c of G.crystals) {
+    const grp = new THREE.Group(); grp.position.set(c.x, c.y, c.z);
+    const mat = crystMat(c.hue < 0.6 ? 0.52 : 0.76);
+    for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(cg, mat); m.scale.setScalar(c.size * 1.7 * (1 - k * 0.25)); m.rotation.set(c.nz * 0.9 + (k - 1) * 0.4, 0, -c.nx * 0.9 + (k - 1) * 0.3); m.position.set(c.nx * 0.2 * k, 0, c.nz * 0.2 * k); grp.add(m); }
+    root.add(grp);
+  }
+  // свет: тусклый общий, луч сверху, точечные огни у части кристаллов
+  const hemi = new THREE.HemisphereLight(0x8aa0c8, 0x2a2018, 0.55); root.add(hemi);
+  const top = new THREE.SpotLight(0xcfe0ff, 900, 120, 0.55, 0.6, 1.6); top.position.set(0, G.params.HT + 30, 0); top.target.position.set(0, 0, 0); root.add(top, top.target);
+  const lights = G.crystals.filter((_, i) => i % 3 === 0).slice(0, 14);
+  for (const c of lights) { const L = new THREE.PointLight(c.hue < 0.6 ? 0x5fe8ff : 0xb98cff, 18, 14, 1.6); L.position.set(c.x + c.nx, c.y + 0.6, c.z + c.nz); root.add(L); }
+  // путь бота
+  const pts = G.report.path.map(([x, y, z]) => new THREE.Vector3(x, y + 0.15, z));
+  if (pts.length > 1) root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffc247 })));
+  // герой-бот: капсула ростом H
+  bot = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, H - 0.7, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff7a52, emissive: 0x401008 }));
+  root.add(bot);
+  const glow = new THREE.PointLight(0xffd29a, 10, 9, 1.5); glow.position.y = 0.8; bot.add(glow);
+  rockMat.clippingPlanes = cut && view === 'side' ? clip : [];
+  root.traverse((o) => { if (o.isMesh && o.material !== rockMat && o !== bot) o.material.clippingPlanes = rockMat.clippingPlanes; });
+  hemi.intensity = view === 'hero' ? 0.55 : 1.4;
+  t0 = performance.now();
+  const r = G.report;
+  document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1})<br>`
+    + `плит ${G.stats.slabs} (посадочных ${G.stats.landings}), кристаллов ${G.crystals.length}<br>`
+    + `отброшено: проход ${G.stats.rejRoute}, середина ${G.stats.rejCore}, парят ${G.stats.rejFloat}, нет места сверху ${G.stats.rejHead}<br>`
+    + `до дна: <b>${r.ok ? 'дошёл' : 'нет'}</b>, узлов маршрута ${r.nodesReached}/${r.nodes}, самый большой спуск ${r.maxDrop} м, доступно ${Math.round(r.reachRatio * 100)} % площадок<br>`
+    + `генерация ${genMs} мс<br>`
+    + `<button id="prev">◀ сид</button><button id="next">сид ▶</button><button id="v">вид: ${view}</button>`;
+  document.getElementById('prev').onclick = () => { seed = Math.max(1, seed - 1); upd(); };
+  document.getElementById('next').onclick = () => { seed++; upd(); };
+  document.getElementById('v').onclick = () => { const vs = ['orbit', 'side', 'top', 'hero']; view = vs[(vs.indexOf(view) + 1) % vs.length]; upd(); };
+  window.__G = { report: r, stats: G.stats, genMs, attempt: G.attempt };
+}
+function upd() { location.hash = `seed=${seed}&view=${view}${cut ? '&cut=1' : ''}`; build(); }
+addEventListener('hashchange', () => { const p = new URLSearchParams(location.hash.slice(1)); if ((+p.get('seed') || 1) !== seed || p.get('view') !== view) { seed = +p.get('seed') || 1; view = p.get('view') || 'orbit'; build(); } });
+
+// ---- камера: вращение пальцем/мышью вокруг ствола ----
+let yaw = -1.57, pitchA = 0.15, dist = 75, drag = null;
+canvas.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => { if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.006; pitchA = Math.max(-1.4, Math.min(1.45, pitchA + (e.clientY - drag[1]) * 0.005)); drag = [e.clientX, e.clientY]; });
+addEventListener('wheel', (e) => { dist = Math.max(8, Math.min(160, dist * (1 + e.deltaY * 0.001))); });
+
+function botAt(tSec) {
+  const P = G.report.path; if (P.length < 2) return [0, 0, 0];
+  const f = (tSec * 3.2) % (P.length - 1), i = Math.floor(f), k = f - i, a = P[i], b = P[i + 1];
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const w = innerWidth, h = innerHeight; if (canvas.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  if (!G) return;
+  const tSec = (performance.now() - t0) / 1000 + (+q.get('t') || 0);
+  const [bx, by, bz] = botAt(tSec); bot.position.set(bx, by + H / 2, bz); bot.visible = true;
+  const HT = G.params.HT;
+  if (view === 'side') { scene.fog.density = 0.004; camera.position.set(0, HT * 0.5, -HT * 1.05); camera.lookAt(0, HT * 0.5, 0); camera.fov = 55; }
+  else if (view === 'top') { scene.fog.density = 0.006; camera.position.set(0.01, HT + 18, 0); camera.lookAt(0, 0, 0); camera.fov = 62; }
+  else if (view === 'hero') {   // глазами бота: вперёд и немного вниз по пути
+    scene.fog.density = 0.022; camera.fov = 70;
+    const [nx, ny, nz] = botAt(tSec + 2.5); const dx = nx - bx, dz = nz - bz, d = Math.hypot(dx, dz) || 1;
+    camera.position.set(bx - dx / d * 0.6, by + 1.5, bz - dz / d * 0.6); camera.lookAt(bx + dx / d * 6, by - 1.2, bz + dz / d * 6); bot.visible = false;
+  } else { scene.fog.density = 0.008; camera.fov = 60; camera.position.set(Math.cos(yaw) * Math.cos(pitchA) * dist, HT * 0.5 + Math.sin(pitchA) * dist, Math.sin(yaw) * Math.cos(pitchA) * dist); camera.lookAt(0, HT * 0.45, 0); }
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+}
+build(); frame();
+</script>
+</body>
+</html>
