@@ -21,7 +21,7 @@ export const SOURCES = {
   'scr': 'Скриншоты PEAK (14-skrinshoty.md, папка skrinshoty/)',
   'exp': 'Наши эксперименты (10-eksperimenty.md)',
   'bezdna': 'Код и решения Bezdna (player.js, решения Андрюхи)',
-  'tex': 'Текстуры, сделанные Андрюхой в ChatGPT по нашим промтам 29.11.2026 (game/assets/minegen/)',
+  'tex': 'Текстуры, сделанные Андрюхой в ChatGPT по нашим промтам 29.11.2026 (game/assets/minegen/; cave-* — второй набор для пещеры)',
 };
 
 // ---------------------------------------------------------------------------
@@ -187,7 +187,8 @@ export const LOOK = {
   // mean — средняя яркость файла: текстура делится на неё, чтобы средний цвет оставался цветом палитры.
   textures: {
     files: { side: { f: 'rock-side.jpg', mean: 0.485 }, wall: { f: 'rock-wall.jpg', mean: 0.425 }, moss: { f: 'moss.jpg', mean: 0.493 },
-      snow: { f: 'snow.jpg', mean: 0.804 }, sandstone: { f: 'sandstone.jpg', mean: 0.509 }, lava: { f: 'lava.jpg', mean: 0.265 } },
+      snow: { f: 'snow.jpg', mean: 0.804 }, sandstone: { f: 'sandstone.jpg', mean: 0.509 }, lava: { f: 'lava.jpg', mean: 0.265 },
+      caveFloor: { f: 'cave-floor.jpg', mean: 0.343 }, caveCrust: { f: 'cave-crust.jpg', mean: 0.51 }, caveVeins: { f: 'cave-veins.jpg', mean: 0.026 }, caveRock: { f: 'cave-rock.jpg', mean: 0.344 } },
     byPalette: { frost: { side: 'side', top: 'moss', wall: 'wall' }, kiln: { side: 'side', top: 'side', wall: 'wall' }, iron: { side: 'side', top: 'side', wall: 'wall' },
       alpine: { side: 'side', top: 'snow', wall: 'wall' }, mesa: { side: 'sandstone', top: 'sandstone', wall: 'sandstone' }, tropic: { side: 'side', top: 'moss', wall: 'wall' },
       acid: { side: 'side', top: 'moss', wall: 'wall' } },

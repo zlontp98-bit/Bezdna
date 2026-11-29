@@ -39,7 +39,8 @@ scene.fog = new THREE.FogExp2(q.get('map') === 'shapes' ? 0x8f9db0 : 0x15121a, v
 const camera = new THREE.PerspectiveCamera(view === 'hero' || view === 'cam' ? 70 : 55, 1, 0.1, 500);
 
 // палитра макета: серо-синий камень, тёплый мох/пыль на верхах (вид как в Alps/Kiln, но своё)
-const P = pal === 'fused' ? { rock: [0.34, 0.35, 0.4], top: [0.3, 0.34, 0.2] } : LOOK.palettes[pal];
+const mine = (q.get('look') || (q.get('map') === 'cave' ? 'mine' : 'old')) === 'mine';
+const P = mine ? { rock: [0.16, 0.162, 0.18], top: [0.3, 0.28, 0.25] } : pal === 'fused' ? { rock: [0.34, 0.35, 0.4], top: [0.3, 0.34, 0.2] } : LOOK.palettes[pal];
 const loader = new THREE.TextureLoader(), T = {};
 const tex = (f) => T[f] || (T[f] = Object.assign(loader.load('./assets/minegen/' + f), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 }));
 const TX = LOOK.textures.files;
@@ -62,14 +63,22 @@ geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
 geo.setAttribute('normal', new THREE.BufferAttribute(M.nor, 3));
 geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
+const isB = new Float32Array(N); for (let v = 0; v < N; v++) isB[v] = M.who[v] >= 0 ? 1 : 0; geo.setAttribute('aB', new THREE.BufferAttribute(isB, 1));
 
 const clip = view === 'top' || !roof ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), isNet ? (+q.get('clipy') || 19) : W.HY * (+q.get('clip') || 1.6))] : [];
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, clippingPlanes: clip });
 mat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, { tS: { value: tex(TX.side.f) }, tW: { value: tex(TX.wall.f) }, tT: { value: tex(TX.moss.f) },
-    mS: { value: TX.side.mean }, mW: { value: TX.wall.mean }, mT: { value: TX.moss.mean }, uTop: { value: new THREE.Color(...P.top) }, uOn: { value: useTex ? 1 : 0 } });
-  sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-  sh.fragmentShader = `varying vec3 vWP; varying vec3 vWN; uniform sampler2D tS, tW, tT; uniform float mS, mW, mT, uOn; uniform vec3 uTop;
+    mS: { value: TX.side.mean }, mW: { value: TX.wall.mean }, mT: { value: TX.moss.mean }, uTop: { value: new THREE.Color(...P.top) }, uOn: { value: useTex ? 1 : 0 }, uMine: { value: mine ? 1 : 0 },
+    tF: { value: tex(TX.caveFloor.f) }, tC: { value: tex(TX.caveCrust.f) }, tV: { value: tex(TX.caveVeins.f) }, tR: { value: tex(TX.caveRock.f) },
+    mF: { value: TX.caveFloor.mean }, mC: { value: TX.caveCrust.mean }, mR: { value: TX.caveRock.mean } });
+  sh.vertexShader = 'attribute float aB; varying float vB; varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vB = aB; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+  sh.fragmentShader = `varying vec3 vWP; varying vec3 vWN; uniform sampler2D tS, tW, tT; uniform float mS, mW, mT, uOn, uMine; uniform vec3 uTop; uniform sampler2D tF, tC, tV, tR; uniform float mF, mC, mR; varying float vB;
+    vec3 h3(vec3 p){ p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p, vec3(269.5,183.3,246.1)), dot(p, vec3(113.5,271.9,124.6))); return fract(sin(p) * 43758.5453); }
+    float vedge(vec3 x){ vec3 n = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
+      for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 g = vec3(i, j, k), r = g + h3(n + g) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+      return sqrt(d2) - sqrt(d1); }
+    float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i).x, h3(i + vec3(1,0,0)).x, f.x), mix(h3(i + vec3(0,1,0)).x, h3(i + vec3(1,1,0)).x, f.x), f.y), mix(mix(h3(i + vec3(0,0,1)).x, h3(i + vec3(1,0,1)).x, f.x), mix(h3(i + vec3(0,1,1)).x, h3(i + vec3(1,1,1)).x, f.x), f.y), f.z); }
     float tri(sampler2D t, vec3 p, vec3 n, float s) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
       return texture2D(t, p.zy * s).r * w.x + texture2D(t, p.xz * s).r * w.y + texture2D(t, p.xy * s).r * w.z; }
     ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -77,17 +86,43 @@ mat.onBeforeCompile = (sh) => {
       float big = tri(tW, vWP, nw, 1.0 / 9.0) / mW, fine = tri(tS, vWP, nw, 1.0 / 3.2) / mS;
       float topW = smoothstep(0.62, 0.86, nw.y) * smoothstep(-0.2, 0.4, sin(vWP.x * 0.21 + vWP.z * 0.17) + 0.6);
       float mossT = tri(tT, vWP, nw, 1.0 / 2.6) / mT;
+      if (uMine > 0.5) {
+        // пещера: стены и бока — влажный камень, пол — крошка, верх глыб — корка
+        float rk = tri(tR, vWP, nw, 1.0 / 5.0) / mR * 0.6 + tri(tR, vWP, nw, 1.0 / 1.9) / mR * 0.4;
+        float up = smoothstep(0.55, 0.8, nw.y);
+        float fl = tri(tF, vWP, nw, 1.0 / 3.0) / mF, cr = tri(tC, vWP, nw, 1.0 / 3.5) / mC;
+        float t = mix(rk, mix(fl, cr, vB), up);
+        diffuseColor.rgb *= mix(1.0, t, 1.5);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTop * cr * (0.5 + diffuseColor.g * 2.0), up * vB * 0.6);
+      } else {
       if (uOn > 0.5) diffuseColor.rgb *= mix(1.0, big * 0.55 + fine * 0.45, 1.6);
       diffuseColor.rgb = mix(diffuseColor.rgb, uTop * mossT * (0.6 + 0.4 * diffuseColor.g / 0.4), topW * 0.85);
-      diffuseColor.rgb *= 0.9 + 0.2 * smoothstep(-1.0, 1.0, sin(vWP.y * 1.3 + sin(vWP.x * 0.2) * 2.0));`);
+      }
+      diffuseColor.rgb *= 0.9 + 0.2 * smoothstep(-1.0, 1.0, sin(vWP.y * 1.3 + sin(vWP.x * 0.2) * 2.0));`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (uMine > 0.5) {
+        // светящиеся прожилки: края ячеек Вороного, только в части камня (пятнами), тёплые и изредка бирюзовые
+        float zone = smoothstep(0.7, 0.82, vn3(vWP / 13.0)) * (1.0 - 0.85 * smoothstep(0.5, 0.8, normalize(vWN).y));
+        // маска прожилок от Андрюхи (белое — светится), трипланар по миру
+        float line = tri(tV, vWP, normalize(vWN), 1.0 / 4.5);
+        float tint = vn3(vWP / 23.0 + 5.0);
+        vec3 vc = mix(vec3(1.0, 0.45, 0.12), vec3(0.2, 0.85, 0.9), step(0.7, tint));
+        totalEmissiveRadiance += vc * line * zone * 1.6 + vc * zone * 0.03;
+      }`);
 };
 scene.add(new THREE.Mesh(geo, mat));
 
 // свет: мягкий общий (стены видно), луч сверху из «окна», тёплые пятна — как фонари героев
+if (mine && view !== 'top') {
+  // шахта: почти темно; свет — фонарь героя, отсвет прожилок и красное зарево из ямы
+  scene.background.set(0x050405); scene.fog = new THREE.FogExp2(0x0d0809, +q.get('fog') || 0.04);
+  scene.add(new THREE.HemisphereLight(0x7a86a8, 0x1a1210, +q.get('amb') || 0.6));
+  const lantern = new THREE.PointLight(0xffd6a8, 28, 28, 1.5); lantern.position.set(0.25, 0.3, 0); camera.add(lantern); scene.add(camera);
+} else {
 scene.add(new THREE.HemisphereLight(0xb8c4e0, 0x2a2018, view === 'top' ? 0.9 : 0.5));
 const sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.position.set(40, 45, -18); scene.add(sun);
 for (const [x, z, c] of [[-14, -6, 0xffc890], [10, 8, 0x9fd8ff], [28, -4, 0xffc890]]) {
   const y = W.floorH(x, z) + 13, L = new THREE.PointLight(c, 90, 40, 1.4); L.position.set(x, y, z); scene.add(L);
+}
 }
 // яма: красное облако вместо дна — слои полупрозрачного тумана и красный свет снизу
 if (isNet) {
@@ -98,8 +133,12 @@ if (isNet) {
     m.position.set(P.c[0], P.cloud - i * 1.6 + (i ? 3.2 : -6), P.c[2]); m.renderOrder = i ? 2 : 0; scene.add(m);
   }
   const red = new THREE.PointLight(0xff3010, 260, 45, 1.2); red.position.set(P.c[0], P.cloud - 2, P.c[2]); scene.add(red);
+  if (mine) {   // зарево: несколько красных источников над облаком, и отсвет в конце каждой линии
+    for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2, L = new THREE.PointLight(0xff2a0c, 220, 55, 1.2); L.position.set(P.c[0] + Math.cos(a) * P.r[0] * 0.5, P.cloud + 4, P.c[2] + Math.sin(a) * P.r[2] * 0.5); scene.add(L); }
+    if (W.plan) for (const Ln of W.plan.lines) { const L = new THREE.PointLight(0xff3a18, 70, 26, 1.4); L.position.set(Ln.ledge[0] + 5, Ln.ledge[1] - 2, Ln.ledge[2]); scene.add(L); }
+  }
   const lamps = W.plan ? W.plan.lines.flatMap((L) => L.pts.slice(0, -1).map((p) => [p[0] + 6, p[1] + 5, p[2]])) : [[-40, 15, -15], [-18, 15, -12], [4, 15, -10], [26, 15, -9], [-46, -1, 17], [-22, -1, 14], [0, -1, 15], [24, -1, 12]];
-  for (const [x, y, z] of lamps) { const L = new THREE.PointLight(0xffd0a0, 60, 30, 1.4); L.position.set(x, y, z); scene.add(L); }
+  if (!mine) for (const [x, y, z] of lamps) { const L = new THREE.PointLight(0xffd0a0, 60, 30, 1.4); L.position.set(x, y, z); scene.add(L); }
 }
 // человечек для масштаба (1,6 м)
 const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.0, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff4a2a, emissive: 0x551100 }));
