@@ -163,7 +163,7 @@ export const LOOK = {
 //    deck — точное число (как колода у PEAK), mix — доли для заполнения бросками.
 export const CHAMBERS = {
   shaft: {
-    name: 'Ствол (по мотивам The Kiln)', palette: 'kiln',
+    name: 'Ствол (по мотивам The Kiln)', palette: 'kiln', defaultVariant: 'kiln', maxThick: 4.5,
     frame: { height: { v: 40, src: ['bezdna'], conf: 'tune' }, radius: { v: 8.5, src: ['study:12–25 H ширина'], conf: 'tune' },
       openCore: { v: 0.42, unit: 'доля радиуса', src: ['bezdna:Made in Abyss — видно вниз'], conf: 'tune' }, axisWander: 1.9 },
     route: { kind: 'spiral', stepDown: [0.75, 2.4], stepArc: [2.2, 3.8], upChance: 0.12, turnChance: 0.25, inset: [1.4, 2.4], src: ['exp', 'render:kiln'], conf: 'tune' },
@@ -195,4 +195,54 @@ export const VALIDATE = {
   sizeSpread: { v: [3.5, 8], src: ['glb.alpine', 'glb.mesa'], conf: 'measured' },
 };
 
-export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE };
+// ---------------------------------------------------------------------------
+// 7. Варианты постройки: сохранённые наборы настроек поверх рецепта камеры.
+//    Вариант меняет только то, что в нём указано: этапы (stages), палитру, предел толщины,
+//    свечение трещин и отдельные поля формаций (formations: { id: { поле: значение } }).
+//    result — что получилось на 10 сидах, когда вариант сохраняли. Выбор: generateShaft(seed, { variant: 'kiln' }),
+//    в просмотрщике minegen.html#variant=kiln.
+export const VARIANTS = {
+  kiln: {
+    chamber: 'shaft', name: 'Ствол как The Kiln', status: 'выбран', date: '2026-11-29',
+    decision: 'Андрюха: «Да хотелось бы как на скриншоте в пик», затем «сохрани как один из вариантов»',
+    idea: 'Скелет из 2–5 больших рёбер, верх ребра — площадка пути; глыбы толстые и их немного; светящиеся трещины и раскалённые валуны.',
+    palette: 'kiln', cracks: true, maxThick: 4.5, stages: null, formations: {},
+    result: { masses: '102–131', medianLength: '3,8–4,5 H', over10H: '4–14', LT: '2,2–2,7', bigRibs: '2–5', reachBottom: '10 из 10', ms: '280–1100' },
+    differs: ['рёбра короче, ствол 40 H', 'ребро под 38° встаёт редко', 'нет столба-сердцевины: середина пустая, чтобы видно вниз'],
+    pics: ['img/kiln-bylo-stalo.jpg', 'img/kiln-stvol-razrez.jpg'], src: ['render:kiln-krupno', 'scr:kiln-01', 'scr:kiln-02', 'study:Kiln 5 рёбер'],
+  },
+  rossyp: {
+    chamber: 'shaft', name: 'Россыпь плит (первый кодекс)', status: 'запасной', date: '2026-11-29',
+    decision: 'первая сборка по кодексу; после сравнения с PEAK заменена вариантом kiln',
+    idea: 'Много средних тонких плит, без больших рёбер; ступени плотно, ствол читается как россыпь.',
+    palette: 'frost', cracks: false, maxThick: 2.2,
+    stages: [
+      { id: 'landings', what: 'shelf', how: 'underRoute' },
+      { id: 'pillars', what: 'pillar', how: 'deck', count: [1, 2] },
+      { id: 'masses', what: 'mix', how: 'axisLine', throws: 240, mix: { shelf: 0.34, rib: 0.22, cluster: 0.18, scale: 0.12, overhang: 0.06, boulder: 0.08 } },
+      { id: 'seams', what: 'boulder', how: 'seam', throws: 60 },
+      { id: 'details', what: 'crystals', how: 'sides' },
+      { id: 'validate', what: 'path', how: 'voxel', voxel: 0.5, retries: 6 },
+    ],
+    formations: {
+      shelf: { aspect: { WL: [0.45, 0.85], TL: [0.14, 0.4] }, chip: [0.1, 0.35], size: { v: [3, 7], dist: 'logn' } },
+      rib: { aspect: { WL: [0.3, 0.6], TL: [0.12, 0.3] } },
+      scale: { sides: [4, 6], aspect: { WL: [0.6, 1.0], TL: [0.4, 0.8] }, taper: [0.85, 1.0], chip: [0.05, 0.2], size: { v: [3, 8], dist: 'logn' } },
+      overhang: { aspect: { WL: [0.5, 0.9], TL: [0.15, 0.3] }, size: { v: [4, 8], dist: 'logn' } },
+      boulder: { size: { v: [1, 3], dist: 'logn' }, glow: null },
+      cluster: { parts: [2, 4] },
+    },
+    result: { masses: '260–320', medianLength: '3,4–4,0 H', over10H: '0–4', LT: '3,1–3,6', bigRibs: '0–1', reachBottom: '10 из 10', ms: '330–930' },
+    differs: ['масс в 4–5 раз больше, чем в Kiln, и они вдвое мельче', 'камни тонкие, читаются как плиты', 'нет скелета из больших рёбер'],
+    pics: ['img/sravnenie-kiln-sboku.jpg'], src: ['exp', 'glb.alpine', 'glb.mesa'],
+  },
+};
+
+// формации с поправками варианта (поля варианта заменяют поля формации)
+export function formationsFor(variant) {
+  const over = (variant && variant.formations) || {}, out = {};
+  for (const [id, F] of Object.entries(FORMATIONS)) out[id] = over[id] ? { ...F, ...over[id] } : F;
+  return out;
+}
+
+export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE, VARIANTS };

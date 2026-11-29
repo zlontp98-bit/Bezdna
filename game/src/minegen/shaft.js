@@ -6,7 +6,7 @@
 // Формы масс — forms.js: у каждой своя, а воксели и сетка строятся из одной формы.
 // Без зависимостей: работает в браузере и в Node.
 
-import { HERO, LAWS, FORMATIONS, CHAMBERS, LOOK } from './codex.js';
+import { HERO, LAWS, CHAMBERS, LOOK, VARIANTS, formationsFor } from './codex.js';
 import { basis, makeForm, inside } from './forms.js';
 
 export const H = HERO.H.v;
@@ -48,7 +48,10 @@ function orientOf(r, F, kind) {
 function pickMix(r, mix) { let x = r() * Object.values(mix).reduce((p, q) => p + q, 0); for (const [k, w] of Object.entries(mix)) { x -= w; if (x <= 0) return k; } return Object.keys(mix)[0]; }
 
 export function generateShaft(seed = 1, opt = {}) {
-  const C = CHAMBERS.shaft, tries = C.stages.find((s) => s.id === 'validate').retries;
+  // вариант постройки (codex VARIANTS) накладывается поверх рецепта камеры
+  const base = CHAMBERS.shaft, vid = opt.variant && VARIANTS[opt.variant] ? opt.variant : base.defaultVariant, VR = VARIANTS[vid];
+  const C = { ...base, stages: VR.stages || base.stages, palette: VR.palette || base.palette, maxThick: VR.maxThick || base.maxThick, FM: formationsFor(VR), variant: vid };
+  const tries = C.stages.find((s) => s.id === 'validate').retries;
   let g;
   for (let attempt = 0; attempt < tries; attempt++) {
     g = build(seed + attempt * 1013, C, opt);
@@ -58,7 +61,7 @@ export function generateShaft(seed = 1, opt = {}) {
 }
 
 function build(seed, C, opt) {
-  const V = C.stages.find((s) => s.id === 'validate').voxel;
+  const V = C.stages.find((s) => s.id === 'validate').voxel, FORMATIONS = C.FM;
   const R0 = (opt.radius || C.frame.radius.v) * H, HT = (opt.height || C.frame.height.v) * H;
   const NX = Math.ceil((R0 * 2 + 12) / V), NZ = NX, NY = Math.ceil((HT + 4) / V);
   const ox = -NX * V / 2, oz = -NZ * V / 2;
@@ -142,7 +145,7 @@ function build(seed, C, opt) {
   }
   // форма формации kind, вылетающая из точки (hx,hy,hz) в стене внутрь по направлению dir (к оси)
   function formAtWall(kind, r, hx, hy, hz, dirOut, extraPitch = 0) {
-    const F = FORMATIONS[kind], L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.5 * H, 4.5 * H);
+    const F = FORMATIONS[kind], L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.5 * H, C.maxThick * H);
     const root = L * between(r, F.embed);
     const o = orientOf(r, F, kind), roll = o.roll;
     const pitch = (between(r, F.tilt ? F.tilt.v : [0, 10]) * Math.PI / 180) * (r() < 0.5 ? -1 : 1) * (o.mode === 'flat' ? 1 : 0.5) + extraPitch;
@@ -323,7 +326,7 @@ function build(seed, C, opt) {
   };
 
   return {
-    params: { R0, HT, V, ph, tilt, palette: C.palette }, axis, wallR, route, masses, crystals, report: { ...report, laws },
+    params: { R0, HT, V, ph, tilt, palette: C.palette, variant: C.variant }, axis, wallR, route, masses, crystals, report: { ...report, laws },
     stats: { masses: masses.length, ...stats },
     grid: { data: grid, NX, NY, NZ, ox, oz, V },
   };

@@ -19,11 +19,12 @@
 import * as THREE from './vendor/three.min.js';
 import { generateShaft, H } from './src/minegen/shaft.js';
 import { mesh } from './src/minegen/forms.js';
-import { LOOK, FORMATIONS } from './src/minegen/codex.js';
+import { LOOK, VARIANTS, formationsFor } from './src/minegen/codex.js';
 
 // Параметры из адреса: minegen.html#seed=3&view=side|top|hero|walk&cut=1
 const q = new URLSearchParams(location.hash.slice(1));
 let seed = +q.get('seed') || 1;
+let variant = q.get('variant') || '';   // вариант постройки из кодекса: kiln, rossyp
 let view = q.get('view') || 'orbit';
 let cut = q.get('cut') !== '0';
 const showWall = q.get('wall') !== '0', light = q.get('bg') === 'light';   // wall=0&bg=light — только массы на светлом фоне, для сравнения с рендерами PEAK   // разрез по умолчанию: видно ствол изнутри
@@ -90,10 +91,11 @@ function wallMesh(g) {
 // Цвет по нормали грани: верх, где можно стоять, — цвет «top» палитры яруса (закон topColor), бока — камень.
 function massesMesh(g) {
   const pal = q.get('pal') || g.params.palette, P = LOOK.palettes[pal] || LOOK.palettes.frost, pos = [], col = [], nor = [], glw = [];
+  const VR = VARIANTS[g.params.variant], FM = formationsFor(VR);
   const A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Vector3(), S = new THREE.Vector3();
   g.masses.forEach((m, mi) => {
     const { pos: p, idx } = mesh(m.f), c = new THREE.Vector3(...m.f.c), tint = 0.85 + 0.15 * hh(mi, 7) + (m.stage === 'landing' ? 0.08 : 0);
-    const hot = FORMATIONS[m.kind]?.glow === 'hot' ? 1 : 0;
+    const hot = FM[m.kind]?.glow === 'hot' ? 1 : 0;
     // гладкие нормали вершин (наружу) — для округлого вида; цвет «верх/бок» решает плоская нормаль грани
     const vn = new Float32Array(p.length), faces = [];
     for (let t = 0; t < idx.length; t += 3) {
@@ -113,14 +115,15 @@ function massesMesh(g) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('glow', new THREE.Float32BufferAttribute(glw, 1));
-  massMat = crackMat(P, LOOK.cracks);
+  massMat = VR.cracks ? crackMat(P, LOOK.cracks) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  if (!VR.cracks) geo.deleteAttribute('glow');
   return new THREE.Mesh(geo, massMat);
 }
 
 function build() {
   if (root) { scene.remove(root); root.traverse((o) => o.geometry && o.geometry.dispose()); }
   const t = performance.now();
-  G = generateShaft(seed);
+  G = generateShaft(seed, { variant });
   const genMs = Math.round(performance.now() - t);
   root = new THREE.Group(); scene.add(root);
   if (showWall) root.add(wallMesh(G));
@@ -152,20 +155,21 @@ function build() {
   hemi.intensity = view === 'hero' ? 0.55 : light ? 2.6 : 1.4;
   t0 = performance.now();
   const r = G.report;
-  document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1})<br>`
+  document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1}), вариант <b>${VARIANTS[G.params.variant].name}</b><br>`
     + `масс ${G.stats.masses}: ${Object.entries(G.stats.placed).map(([k, v]) => k + ' ' + v).join(', ')}; кристаллов ${G.crystals.length}<br>`
     + `отброшено: проход ${G.stats.rejected.route}, середина ${G.stats.rejected.core}, парят ${G.stats.rejected.float}, нет места сверху ${G.stats.rejected.head}<br>`
     + `законы: врастают ${Math.round(r.laws.embeddedShare * 100)} %, разброс размеров ${r.laws.sizeSpread}, плашмя / ребро / наклон ${r.laws.orientationMix.flat} / ${r.laws.orientationMix.edge} / ${r.laws.orientationMix.tilted}<br>`
     + `до дна: <b>${r.ok ? 'дошёл' : 'нет'}</b>, узлов маршрута ${r.nodesReached}/${r.nodes}, самый большой спуск ${r.maxDrop} м, доступно ${Math.round(r.reachRatio * 100)} % площадок<br>`
     + `генерация ${genMs} мс<br>`
-    + `<button id="prev">◀ сид</button><button id="next">сид ▶</button><button id="v">вид: ${view}</button>`;
+    + `<button id="prev">◀ сид</button><button id="next">сид ▶</button><button id="v">вид: ${view}</button><button id="var">вариант ▶</button>`;
   document.getElementById('prev').onclick = () => { seed = Math.max(1, seed - 1); upd(); };
   document.getElementById('next').onclick = () => { seed++; upd(); };
+  document.getElementById('var').onclick = () => { const vs = Object.keys(VARIANTS); variant = vs[(vs.indexOf(G.params.variant) + 1) % vs.length]; upd(); };
   document.getElementById('v').onclick = () => { const vs = ['orbit', 'side', 'top', 'hero']; view = vs[(vs.indexOf(view) + 1) % vs.length]; upd(); };
   window.__G = { report: { ...r, path: r.path.length }, stats: G.stats, genMs, attempt: G.attempt };
 }
-function upd() { location.hash = `seed=${seed}&view=${view}${cut ? '&cut=1' : ''}`; build(); }
-addEventListener('hashchange', () => { const p = new URLSearchParams(location.hash.slice(1)); if ((+p.get('seed') || 1) !== seed || p.get('view') !== view) { seed = +p.get('seed') || 1; view = p.get('view') || 'orbit'; build(); } });
+function upd() { location.hash = `seed=${seed}&view=${view}${cut ? '&cut=1' : ''}${variant ? '&variant=' + variant : ''}`; build(); }
+addEventListener('hashchange', () => { const p = new URLSearchParams(location.hash.slice(1)); if ((+p.get('seed') || 1) !== seed || p.get('view') !== view || (p.get('variant') || '') !== variant) { seed = +p.get('seed') || 1; view = p.get('view') || 'orbit'; variant = p.get('variant') || ''; build(); } });
 
 // ---- камера: вращение пальцем/мышью вокруг ствола ----
 let yaw = -1.57, pitchA = 0.15, dist = 75, drag = null;
