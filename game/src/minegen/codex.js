@@ -355,10 +355,63 @@ export const VARIANTS = {
 };
 
 // формации с поправками варианта (поля варианта заменяют поля формации)
+// ---------------------------------------------------------------------------
+// 9. Слитный рельеф (fused.js): земля, стены и глыбы — одно поле, без швов.
+// Андрюха 29.11: «в пик глыбы вырастают прямо из геометрии земли… глыбы на глыбе, с проходами между».
+// Размеры здесь в метрах.
+export const FUSED = {
+  cave: {
+    half: { v: [36, 17, 21], unit: 'м', src: ['bezdna'], conf: 'tune', note: 'полуразмеры куска пещеры X, Y, Z' },
+    wallAmp: { v: 6, unit: 'м', src: ['scr'], conf: 'tune', note: 'стены и свод выпирают и уходят — нет ровной стены' },
+    wallLen: { v: 14, unit: 'м', src: ['scr'], conf: 'tune' },
+  },
+  floor: {
+    base: { v: 1.5, unit: 'м', src: ['bezdna'], conf: 'tune' },
+    amp: { v: 3.5, unit: 'м', src: ['scr:alpy'], conf: 'tune', note: 'крупные бугры пола: земля не плоская' },
+    len: { v: 20, unit: 'м', src: ['scr'], conf: 'tune' },
+  },
+  warp: { amp: { v: 1.0, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'общий изгиб пространства, убирает прямые линии' }, len: { v: 16, unit: 'м', src: ['bezdna'], conf: 'tune' } },
+  blend: {
+    floor: { v: 2.6, unit: 'м', src: ['scr'], conf: 'tune', note: 'ширина мягкого шва глыба—земля: глыба «вырастает»' },
+    rock: { v: 1.3, unit: 'м', src: ['scr'], conf: 'tune', note: 'шов глыба—глыба' },
+  },
+  boulder: {
+    aspectX: { v: [0.85, 1.25], src: ['glb.alpine'], conf: 'derived' },
+    aspectZ: { v: [0.7, 1.05], src: ['glb.alpine'], conf: 'derived' },
+    aspectY: { v: [0.6, 0.95], src: ['glb.alpine'], conf: 'derived', note: 'глыбы ниже, чем шире' },
+    topCut: { v: [0.7, 0.95], src: ['scr'], conf: 'tune', note: 'срезанный верх: площадка, на которой стоят' },
+    tilt: { v: 14, unit: '°', src: ['scr'], conf: 'tune' },
+    cuts: { v: [3, 6], src: ['scr'], conf: 'tune', note: 'сколы — широкие плоские грани' },
+    cutDepth: { v: [0.68, 0.86], src: ['scr'], conf: 'tune', note: 'доля радиуса, где срезает скол' },
+    lump: { v: 0.15, src: ['scr'], conf: 'tune', note: 'комковатость: доля меньшего радиуса' },
+  },
+  giant: {
+    count: { v: [36, 46], src: ['bezdna'], conf: 'tune', note: 'плотно: глыбы и есть земля, пол виден только в проходах' },
+    size: { v: [5, 11.5], unit: 'м', src: ['scr:alpy'], conf: 'tune', note: 'радиус: глыбы 12–26 м в поперечнике' },
+    cluster: { v: 0.8, src: ['glb.alpine'], conf: 'tune', note: 'доля глыб, что ставятся вплотную к соседке' },
+    fuseShare: { v: 0.55, src: ['glb.alpine:70–82 % внутри соседа'], conf: 'derived', note: 'из них срастаются; остальные оставляют проход' },
+    sink: { v: [0.1, 0.3], src: ['glb.alpine'], conf: 'tune', note: 'доля высоты в земле' },
+  },
+  wallBoulder: { count: { v: [9, 13], src: ['bezdna'], conf: 'tune' }, size: { v: [5, 10], unit: 'м', src: ['scr'], conf: 'tune' }, out: { v: [0.2, 0.5], src: ['scr'], conf: 'tune', note: 'насколько выходит из стены' } },
+  stack: {
+    chance: { v: 0.85, src: ['glb.alpine:70–82 % внутри соседа'], conf: 'derived', note: '«глыба на глыбе»' },
+    count: { v: [1, 3], src: ['scr'], conf: 'tune' },
+    size: { v: [0.4, 0.75], src: ['scr'], conf: 'tune', note: 'доля размера родителя' },
+    sink: { v: [0.2, 0.4], src: ['glb.alpine'], conf: 'tune' },
+  },
+  rubble: { count: { v: [30, 45], src: ['bezdna'], conf: 'tune' }, size: { v: [1, 2.6], unit: 'м', src: ['scr'], conf: 'tune' }, sink: { v: [0.35, 0.6], src: ['scr'], conf: 'tune' } },
+  passage: {
+    min: { v: 2.8, unit: 'м', src: ['study'], conf: 'derived', note: 'между соседями либо проход не уже этого, либо они срастаются' },
+    fuseDepth: { v: 1.5, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'насколько глыбы заходят друг в друга, чтобы считаться сросшимися' },
+    fuseMax: { v: 0.45, src: ['glb.alpine'], conf: 'tune', note: 'но не глубже этой доли меньшего радиуса — иначе две глыбы сливаются в одну каплю' },
+  },
+  mesh: { cell: { v: 0.6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'шаг сетки макета; в игре 1–1,5 м (mines.js CS)' } },
+};
+
 export function formationsFor(variant) {
   const over = (variant && variant.formations) || {}, out = {};
   for (const [id, F] of Object.entries(FORMATIONS)) out[id] = over[id] ? { ...F, ...over[id] } : F;
   return out;
 }
 
-export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE, VARIANTS };
+export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE, VARIANTS, FUSED };
