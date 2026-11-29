@@ -25,7 +25,8 @@ import { LOOK } from './src/minegen/codex.js';
 const q = new URLSearchParams(location.hash.slice(1));
 let seed = +q.get('seed') || 1;
 let view = q.get('view') || 'orbit';
-let cut = q.get('cut') !== '0';   // разрез по умолчанию: видно ствол изнутри
+let cut = q.get('cut') !== '0';
+const showWall = q.get('wall') !== '0', light = q.get('bg') === 'light';   // wall=0&bg=light — только массы на светлом фоне, для сравнения с рендерами PEAK   // разрез по умолчанию: видно ствол изнутри
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -93,7 +94,8 @@ function build() {
   G = generateShaft(seed);
   const genMs = Math.round(performance.now() - t);
   root = new THREE.Group(); scene.add(root);
-  const wall = wallMesh(G); root.add(wall);
+  if (showWall) root.add(wallMesh(G));
+  if (light) { scene.background = new THREE.Color(0xbfe3ee); scene.fog.color.set(0xbfe3ee); }
   root.add(massesMesh(G));
   // кристаллы: несколько игл из одной точки
   const cg = new THREE.OctahedronGeometry(0.5, 0); cg.scale(0.35, 1.4, 0.35);
@@ -117,7 +119,7 @@ function build() {
   const glow = new THREE.PointLight(0xffd29a, 10, 9, 1.5); glow.position.y = 0.8; bot.add(glow);
   rockMat.clippingPlanes = cut && view === 'side' ? clip : [];
   root.traverse((o) => { if (o.isMesh && o.material !== rockMat && o !== bot) o.material.clippingPlanes = rockMat.clippingPlanes; });
-  hemi.intensity = view === 'hero' ? 0.55 : 1.4;
+  hemi.intensity = view === 'hero' ? 0.55 : light ? 2.6 : 1.4;
   t0 = performance.now();
   const r = G.report;
   document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1})<br>`
