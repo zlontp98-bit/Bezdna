@@ -65,8 +65,8 @@ export const LAWS = [
 export const FORMATIONS = {
   shelf: {
     name: 'Плита-полка', role: 'площадка отдыха и посадки; под ней ниша',
-    shape: 'slab', sides: [5, 9], aspect: { WL: [0.45, 0.85], TL: [0.14, 0.4] }, top: 'flat', taper: [0.7, 1.0], chip: [0.1, 0.35],
-    size: { v: [3, 7], dist: 'logn', src: ['study', 'glb.mesa'], conf: 'tune' },
+    shape: 'slab', sides: [5, 9], aspect: { WL: [0.5, 0.9], TL: [0.3, 0.6] }, top: 'flat', taper: [0.7, 1.0], chip: [0.15, 0.4],
+    size: { v: [3.5, 8], dist: 'logn', src: ['study', 'glb.mesa'], conf: 'tune' },
     tilt: { v: [0, 14], unit: '°', src: ['study'], conf: 'derived' },
     orient: { flat: 0.85, steep: 0.15 },
     place: 'wallRay', embed: [0.35, 0.55], walkTop: true,
@@ -74,12 +74,22 @@ export const FORMATIONS = {
   },
   rib: {
     name: 'Ребро на торце', role: 'закрывает обзор, заставляет обходить',
-    shape: 'slab', sides: [5, 8], aspect: { WL: [0.3, 0.6], TL: [0.12, 0.3] }, top: 'edge', taper: [0.6, 0.95], chip: [0.15, 0.4],
+    shape: 'slab', sides: [5, 8], aspect: { WL: [0.4, 0.7], TL: [0.25, 0.45] }, top: 'edge', taper: [0.6, 0.95], chip: [0.15, 0.4],
     size: { v: [4, 9], dist: 'logn', src: ['study'], conf: 'tune' },
     tilt: { v: [0, 38], unit: '°', src: ['study:Kiln 0° или 38°'], conf: 'measured' },
     orient: { edge: 0.85, steep: 0.15 },
     place: 'wallRay', embed: [0.35, 0.55],
     src: ['glb.alpine:42 % на ребре', 'glb.mesa:37 % на ребре', 'scr:alpy-glyby-06'],
+  },
+  kilnRib: {
+    name: 'Большое ребро Kiln', role: 'скелет ствола: широкая плита из стены за ось, сверху площадка, с конца — прыжок вниз',
+    shape: 'slab', sides: [5, 7], aspect: { WL: [0.3, 0.5], TL: [0.11, 0.18] }, top: 'flat', taper: [0.65, 0.9], chip: [0.15, 0.3],
+    size: { v: [11, 17], dist: 'uniform', src: ['study:Kiln 96×18×58 ≈ 56×11×34 H, ужато под ствол 40 H'], conf: 'tune' },
+    tilt: { v: [0, 38], unit: '°', src: ['study:Kiln наклон 0° или ≈38°'], conf: 'measured' },
+    tiltSet: { flat: 0.7, steep38: 0.3 }, reach: { v: [0.75, 1.15], unit: 'доля диаметра', src: ['render:kiln-krupno'], conf: 'derived' },
+    step: { v: [5, 8], unit: 'H по высоте', src: ['study:шаг 14–38 H, ужато'], conf: 'tune' }, alternate: true,
+    place: 'wallCantilever', embed: [0.15, 0.25], walkTop: true, perChamber: [4, 6],
+    src: ['render:kiln-krupno', 'scr:kiln-02', 'study:5 крупных рёбер на вариант'],
   },
   bridge: {
     name: 'Перемычка через пустоту', role: 'развилка верх / низ, вид на следующий ярус',
@@ -106,14 +116,14 @@ export const FORMATIONS = {
   boulder: {
     name: 'Валун на стыке', role: 'мелкий объём в швах, ступенька',
     shape: 'blob', sides: [7, 11], aspect: { WL: [0.7, 1.0], TL: [0.6, 0.9] }, top: 'round', taper: [0.8, 1.0], chip: [0.05, 0.2],
-    size: { v: [1, 3], dist: 'logn', src: ['study:горячие камни Kiln'], conf: 'tune' }, orient: { flat: 0.4, edge: 0.35, steep: 0.25 },
+    size: { v: [1.2, 3.2], dist: 'logn', src: ['study:горячие камни Kiln'], conf: 'tune' }, glow: 'hot', orient: { flat: 0.4, edge: 0.35, steep: 0.25 },
     place: 'seam', embed: [0.25, 0.45],
     src: ['render:kiln-krupno', 'scr:kaldera-01'],
   },
   scale: {
     name: 'Блок стены-чешуи', role: 'обязательный подъём с паузами',
-    shape: 'slab', sides: [4, 6], aspect: { WL: [0.6, 1.0], TL: [0.4, 0.8] }, top: 'flat', taper: [0.85, 1.0], chip: [0.05, 0.2],
-    size: { v: [3, 8], dist: 'logn', src: ['render:mesa-stena-krupno'], conf: 'tune' },
+    shape: 'slab', sides: [5, 7], aspect: { WL: [0.6, 1.0], TL: [0.55, 0.9] }, top: 'flat', taper: [0.75, 1.0], chip: [0.15, 0.35],
+    size: { v: [4, 9], dist: 'logn', src: ['render:mesa-stena-krupno'], conf: 'tune' },
     orient: { edge: 0.6, flat: 0.25, steep: 0.15 }, overlap: [0.5, 2], place: 'wallRay', embed: [0.4, 0.6], walkTop: true,
     src: ['render:mesa-stena-krupno', 'scr:mesa-perehod-02'],
   },
@@ -122,8 +132,8 @@ export const FORMATIONS = {
     place: 'span', perChamber: [0, 1], src: ['render:mesa-alpine-sboku'], conf: 'tune', size: { v: [8, 20], dist: 'uniform', src: ['render'], conf: 'tune' },
   },
   overhang: {
-    name: 'Навес', role: 'тесно под, просторно над', shape: 'slab', sides: [5, 8], aspect: { WL: [0.5, 0.9], TL: [0.15, 0.3] }, top: 'flat',
-    size: { v: [4, 8], dist: 'logn', src: ['scr:tropiki-09', 'scr:tropiki-14'], conf: 'tune' }, under: [2, 4], orient: { flat: 0.7, steep: 0.3 }, place: 'wallRay', embed: [0.4, 0.5],
+    name: 'Навес', role: 'тесно под, просторно над', shape: 'slab', sides: [5, 8], aspect: { WL: [0.5, 0.9], TL: [0.25, 0.45] }, top: 'flat',
+    size: { v: [5, 10], dist: 'logn', src: ['scr:tropiki-09', 'scr:tropiki-14'], conf: 'tune' }, under: [2, 4], orient: { flat: 0.7, steep: 0.3 }, place: 'wallRay', embed: [0.4, 0.5],
     src: ['scr:tropiki-09', 'scr:alpy-glyby-05'],
   },
   talus: {
@@ -137,11 +147,14 @@ export const FORMATIONS = {
 // 4. Вид: палитры ярусов и что светится.
 export const LOOK = {
   palettes: {
-    frost: { rock: [0.17, 0.19, 0.23], top: [0.16, 0.34, 0.33], glow: [0.37, 0.91, 1.0] },
-    iron: { rock: [0.22, 0.17, 0.14], top: [0.30, 0.25, 0.13], glow: [1.0, 0.55, 0.2] },
-    acid: { rock: [0.15, 0.17, 0.13], top: [0.20, 0.32, 0.12], glow: [0.55, 1.0, 0.3] },
+    frost: { rock: [0.17, 0.19, 0.23], top: [0.16, 0.34, 0.33], glow: [0.37, 0.91, 1.0], hot: [1.0, 0.45, 0.12] },
+    iron: { rock: [0.36, 0.24, 0.17], top: [0.42, 0.36, 0.2], glow: [1.0, 0.86, 0.6], hot: [1.0, 0.42, 0.1] },
+    kiln: { rock: [0.42, 0.27, 0.18], top: [0.5, 0.36, 0.22], glow: [1.0, 0.8, 0.5], hot: [1.0, 0.4, 0.08] },
+    acid: { rock: [0.15, 0.17, 0.13], top: [0.20, 0.32, 0.12], glow: [0.55, 1.0, 0.3], hot: [0.8, 1.0, 0.2] },
   },
   glow: { text: 'Светящиеся прожилки и кристаллы — ориентир пути в темноте', src: ['scr:kiln-01', 'scr:tropiki-temno-03'], conf: 'derived' },
+  cracks: { text: 'Светящиеся трещины по граням масс: рисуют контур камня в темноте', cell: { v: 3.2, unit: 'м', src: ['scr:kiln-01'], conf: 'tune' },
+    width: { v: 0.032, src: ['scr:kiln-01', 'scr:kiln-02'], conf: 'tune' }, hot: { v: 2.4, note: 'у раскалённых валунов ярче', src: ['scr:kiln-03'], conf: 'tune' }, src: ['scr:kiln-01', 'scr:kiln-03'], conf: 'derived' },
   crystalsPerMass: { v: [0.25, 0.55], src: ['bezdna'], conf: 'tune', note: 'больше у посадочных плит' },
 };
 
@@ -150,17 +163,17 @@ export const LOOK = {
 //    deck — точное число (как колода у PEAK), mix — доли для заполнения бросками.
 export const CHAMBERS = {
   shaft: {
-    name: 'Ствол (по мотивам The Kiln)', palette: 'frost',
+    name: 'Ствол (по мотивам The Kiln)', palette: 'kiln',
     frame: { height: { v: 40, src: ['bezdna'], conf: 'tune' }, radius: { v: 8.5, src: ['study:12–25 H ширина'], conf: 'tune' },
       openCore: { v: 0.42, unit: 'доля радиуса', src: ['bezdna:Made in Abyss — видно вниз'], conf: 'tune' }, axisWander: 1.9 },
     route: { kind: 'spiral', stepDown: [0.75, 2.4], stepArc: [2.2, 3.8], upChance: 0.12, turnChance: 0.25, inset: [1.4, 2.4], src: ['exp', 'render:kiln'], conf: 'tune' },
     stages: [
-      { id: 'landings', what: 'shelf', how: 'underRoute', note: 'посадочная плита под каждым узлом маршрута' },
-      { id: 'skeleton', what: 'bridge', how: 'deck', count: [1, 2], note: 'рёбра-перемычки через ствол (скелет Kiln), над маршрутом' },
+      { id: 'ribs', what: 'kilnRib', how: 'alternate', count: [4, 6], note: 'скелет Kiln: большие рёбра через ярус, сторона меняется, верх ребра = узел маршрута' },
+      { id: 'landings', what: 'shelf', how: 'underRoute', note: 'посадочная плита под узлом маршрута, если узел не лежит на ребре' },
       { id: 'pillars', what: 'pillar', how: 'deck', count: [1, 2] },
-      { id: 'masses', what: 'mix', how: 'axisLine', throws: 240, mix: { shelf: 0.34, rib: 0.22, cluster: 0.18, scale: 0.12, overhang: 0.06, boulder: 0.08 },
+      { id: 'masses', what: 'mix', how: 'axisLine', throws: 110, mix: { shelf: 0.26, rib: 0.14, cluster: 0.16, scale: 0.22, overhang: 0.1, boulder: 0.12 },
         note: 'линия по оси ствола, лучи наружу (линейный спаунер PEAK)' },
-      { id: 'seams', what: 'boulder', how: 'seam', throws: 60, note: 'валуны на стыках масс' },
+      { id: 'seams', what: 'boulder', how: 'seam', throws: 40, note: 'раскалённые валуны на стыках масс (горячие камни Kiln)' },
       { id: 'details', what: 'crystals', how: 'sides' },
       { id: 'validate', what: 'path', how: 'voxel', voxel: 0.5, retries: 6 },
     ],

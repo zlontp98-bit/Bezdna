@@ -19,7 +19,7 @@
 import * as THREE from './vendor/three.min.js';
 import { generateShaft, H } from './src/minegen/shaft.js';
 import { mesh } from './src/minegen/forms.js';
-import { LOOK } from './src/minegen/codex.js';
+import { LOOK, FORMATIONS } from './src/minegen/codex.js';
 
 // Параметры из адреса: minegen.html#seed=3&view=side|top|hero|walk&cut=1
 const q = new URLSearchParams(location.hash.slice(1));
@@ -37,11 +37,32 @@ scene.background = new THREE.Color(0x07080c);
 scene.fog = new THREE.FogExp2(0x0c0d14, 0.018);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
 
-let root = null, bot = null, G = null, t0 = performance.now();
-const clip = [new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)];
+let massMat = null, root = null, bot = null, G = null, t0 = performance.now();
+const clipA = (+new URLSearchParams(location.hash.slice(1)).get('ang') || 0) * Math.PI / 180;
+const clip = [new THREE.Plane(new THREE.Vector3(-Math.sin(clipA), 0, Math.cos(clipA)), 0)];
 
 // ---- материалы: камень тёмный, верх плит — мох (видно, где можно стоять), прожилки светятся ----
 const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true, side: THREE.DoubleSide });
+// материал масс: светящиеся трещины по граням (как в Kiln). Трещины — края ячеек 3D-шума Ворона в мировых координатах,
+// поэтому рисунок непрерывен по всей массе и не зависит от сетки. Атрибут glow: 1 у раскалённых валунов.
+function crackMat(P, cr) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlow = { value: new THREE.Color(...P.glow) }; sh.uniforms.uHot = { value: new THREE.Color(...P.hot) };
+    sh.uniforms.uCell = { value: 1 / cr.cell.v }; sh.uniforms.uW = { value: cr.width.v }; sh.uniforms.uHotK = { value: cr.hot.v };
+    sh.vertexShader = 'attribute float glow; varying float vGlow; varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vGlow = glow;');
+    sh.fragmentShader = `uniform vec3 uGlow, uHot; uniform float uCell, uW, uHotK; varying float vGlow; varying vec3 vWP;
+      vec3 h3(vec3 p){ p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p, vec3(269.5,183.3,246.1)), dot(p, vec3(113.5,271.9,124.6))); return fract(sin(p) * 43758.5453); }
+      float vedge(vec3 x){ vec3 n = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
+        for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 g = vec3(i, j, k), r = g + h3(n + g) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+        return sqrt(d2) - sqrt(d1); }
+      ` + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float e1 = vedge(vWP * uCell), e2 = vedge(vWP * uCell * 2.3 + 7.0);
+        float crack = (1.0 - smoothstep(uW * 0.4, uW, e1)) + 0.2 * (1.0 - smoothstep(uW * 0.3, uW * 0.8, e2));
+        totalEmissiveRadiance += mix(uGlow * 0.9, uHot * uHotK, vGlow) * crack + uHot * vGlow * 0.25;`);
+  };
+  return m;
+}
 const crystMat = (hue) => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hue, 0.8, 0.55), emissive: new THREE.Color().setHSL(hue, 0.9, 0.45), emissiveIntensity: 1.6, roughness: 0.3, flatShading: true });
 
 // гладкий шум по сетке (для неровной стены без полос)
@@ -50,13 +71,13 @@ function vn(x, y) { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy =
   const a = hh(i, j), b = hh(i + 1, j), c = hh(i, j + 1), d = hh(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
 function wallMesh(g) {
   const { HT } = g.params, NA = 96, dy = 0.9, NYr = Math.ceil(HT / dy) + 1;
-  const pos = [], col = [], idx = [];
+  const pos = [], col = [], idx = [], P = LOOK.palettes[q.get('pal') || g.params.palette] || LOOK.palettes.frost, sc = 1 / Math.max(...P.rock);
   for (let j = 0; j < NYr; j++) for (let i = 0; i <= NA; i++) {
     const y = Math.min(HT + 2, j * dy), a = i / NA * Math.PI * 2, [ax, az] = g.axis(y);
     const R = g.wallR(y, a) + 0.25 + 0.9 * vn(i * 0.45, j * 0.5) + 0.4 * vn(i * 1.3 + 9, j * 1.4);
     pos.push(ax + Math.cos(a) * R, y, az + Math.sin(a) * R);
     const k = 0.15 + 0.035 * vn(i * 0.3, j * 0.25) + 0.025 * Math.sin(y * 0.55 + vn(i * 0.2, j * 0.1) * 2);
-    col.push(k * 1.05, k * 0.95, k * 0.9);
+    col.push(k * 1.4 * P.rock[0] * sc, k * 1.4 * P.rock[1] * sc, k * 1.4 * P.rock[2] * sc);
   }
   for (let j = 0; j + 1 < NYr; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
   const geo = new THREE.BufferGeometry();
@@ -68,24 +89,32 @@ function wallMesh(g) {
 // все массы одной сеткой: форма из forms.mesh (та же, что даёт воксели и коллизии).
 // Цвет по нормали грани: верх, где можно стоять, — цвет «top» палитры яруса (закон topColor), бока — камень.
 function massesMesh(g) {
-  const P = LOOK.palettes[g.params.palette] || LOOK.palettes.frost, pos = [], col = [], nor = [];
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Vector3();
+  const pal = q.get('pal') || g.params.palette, P = LOOK.palettes[pal] || LOOK.palettes.frost, pos = [], col = [], nor = [], glw = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Vector3(), S = new THREE.Vector3();
   g.masses.forEach((m, mi) => {
-    const { pos: p, idx } = mesh(m.f), c = m.f.c, tint = 0.85 + 0.3 * hh(mi, 7) * 0.5 + (m.stage === 'landing' ? 0.12 : 0);
+    const { pos: p, idx } = mesh(m.f), c = new THREE.Vector3(...m.f.c), tint = 0.85 + 0.15 * hh(mi, 7) + (m.stage === 'landing' ? 0.08 : 0);
+    const hot = FORMATIONS[m.kind]?.glow === 'hot' ? 1 : 0;
+    // гладкие нормали вершин (наружу) — для округлого вида; цвет «верх/бок» решает плоская нормаль грани
+    const vn = new Float32Array(p.length), faces = [];
     for (let t = 0; t < idx.length; t += 3) {
       A.fromArray(p, idx[t] * 3); B.fromArray(p, idx[t + 1] * 3); Cc.fromArray(p, idx[t + 2] * 3);
-      N.subVectors(B, A).cross(M.subVectors(Cc, A)); if (N.lengthSq() < 1e-10) continue; N.normalize();
-      M.addVectors(A, B).add(Cc).multiplyScalar(1 / 3).sub(new THREE.Vector3(...c));
-      let flip = N.dot(M) < 0; if (flip) N.negate();
-      const verts = flip ? [A, Cc, B] : [A, B, Cc];
-      const top = N.y > 0.72, k = tint * (0.92 + 0.08 * hh(mi, t));
-      const rgb = top ? P.top.map((v) => v * (0.9 + 0.2 * hh(t, mi))) : P.rock.map((v) => v * k);
-      for (const v of verts) { pos.push(v.x, v.y, v.z); nor.push(N.x, N.y, N.z); col.push(...rgb); }
+      N.subVectors(B, A).cross(M.subVectors(Cc, A)); const area = N.length(); if (area < 1e-8) continue; N.divideScalar(area);
+      M.addVectors(A, B).add(Cc).multiplyScalar(1 / 3).sub(c); const flip = N.dot(M) < 0; if (flip) N.negate();
+      faces.push([flip ? [idx[t], idx[t + 2], idx[t + 1]] : [idx[t], idx[t + 1], idx[t + 2]], N.clone()]);
+      for (let q2 = 0; q2 < 3; q2++) { const v = idx[t + q2] * 3; vn[v] += N.x * area; vn[v + 1] += N.y * area; vn[v + 2] += N.z * area; }
+    }
+    for (const [tri, Nf] of faces) {
+      const top = Nf.y > 0.72, k = tint * (0.92 + 0.08 * hh(mi, tri[0]));
+      const rgb = top && !hot ? P.top.map((v) => v * (0.9 + 0.2 * hh(tri[1], mi))) : P.rock.map((v) => v * k * (hot ? 0.6 : 1));
+      for (const v of tri) { S.set(vn[v * 3], vn[v * 3 + 1], vn[v * 3 + 2]).normalize().multiplyScalar(0.6).addScaledVector(Nf, 0.4).normalize();
+        pos.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]); nor.push(S.x, S.y, S.z); col.push(...rgb); glw.push(hot); }
     }
   });
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return new THREE.Mesh(geo, rockMat);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('glow', new THREE.Float32BufferAttribute(glw, 1));
+  massMat = crackMat(P, LOOK.cracks);
+  return new THREE.Mesh(geo, massMat);
 }
 
 function build() {
@@ -106,7 +135,8 @@ function build() {
     root.add(grp);
   }
   // свет: тусклый общий, луч сверху, точечные огни у части кристаллов
-  const hemi = new THREE.HemisphereLight(0x8aa0c8, 0x2a2018, 0.55); root.add(hemi);
+  const warm = (q.get('pal') || G.params.palette) === 'kiln' || (q.get('pal') || G.params.palette) === 'iron';
+  const hemi = new THREE.HemisphereLight(warm ? 0xffd6b0 : 0x8aa0c8, warm ? 0x3a2216 : 0x2a2018, 0.55); root.add(hemi);
   const top = new THREE.SpotLight(0xcfe0ff, 900, 120, 0.55, 0.6, 1.6); top.position.set(0, G.params.HT + 30, 0); top.target.position.set(0, 0, 0); root.add(top, top.target);
   const lights = G.crystals.filter((_, i) => i % 3 === 0).slice(0, 14);
   for (const c of lights) { const L = new THREE.PointLight(c.hue < 0.6 ? 0x5fe8ff : 0xb98cff, 18, 14, 1.6); L.position.set(c.x + c.nx, c.y + 0.6, c.z + c.nz); root.add(L); }
@@ -117,7 +147,7 @@ function build() {
   bot = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, H - 0.7, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff7a52, emissive: 0x401008 }));
   root.add(bot);
   const glow = new THREE.PointLight(0xffd29a, 10, 9, 1.5); glow.position.y = 0.8; bot.add(glow);
-  rockMat.clippingPlanes = cut && view === 'side' ? clip : [];
+  rockMat.clippingPlanes = cut && view === 'side' ? clip : []; massMat.clippingPlanes = rockMat.clippingPlanes;
   root.traverse((o) => { if (o.isMesh && o.material !== rockMat && o !== bot) o.material.clippingPlanes = rockMat.clippingPlanes; });
   hemi.intensity = view === 'hero' ? 0.55 : light ? 2.6 : 1.4;
   t0 = performance.now();
@@ -156,7 +186,7 @@ function frame() {
   const tSec = (performance.now() - t0) / 1000 + (+q.get('t') || 0);
   const [bx, by, bz] = botAt(tSec); bot.position.set(bx, by + H / 2, bz); bot.visible = true;
   const HT = G.params.HT;
-  if (view === 'side') { scene.fog.density = 0.004; camera.position.set(0, HT * 0.5, -HT * 1.05); camera.lookAt(0, HT * 0.5, 0); camera.fov = 55; }
+  if (view === 'side') { const sa = (+q.get('ang') || 0) * Math.PI / 180; scene.fog.density = 0.004; camera.position.set(Math.sin(sa) * HT * 1.05, HT * 0.5, -Math.cos(sa) * HT * 1.05); camera.lookAt(0, HT * 0.5, 0); camera.fov = 55; }
   else if (view === 'top') { scene.fog.density = 0.006; camera.position.set(0.01, HT + 18, 0); camera.lookAt(0, 0, 0); camera.fov = 62; }
   else if (view === 'hero') {   // глазами бота: вперёд и немного вниз по пути
     scene.fog.density = 0.022; camera.fov = 70;

@@ -142,7 +142,7 @@ function build(seed, C, opt) {
   }
   // форма формации kind, вылетающая из точки (hx,hy,hz) в стене внутрь по направлению dir (к оси)
   function formAtWall(kind, r, hx, hy, hz, dirOut, extraPitch = 0) {
-    const F = FORMATIONS[kind], L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.5 * H, 2.2 * H);
+    const F = FORMATIONS[kind], L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.5 * H, 4.5 * H);
     const root = L * between(r, F.embed);
     const o = orientOf(r, F, kind), roll = o.roll;
     const pitch = (between(r, F.tilt ? F.tilt.v : [0, 10]) * Math.PI / 180) * (r() < 0.5 ? -1 : 1) * (o.mode === 'flat' ? 1 : 0.5) + extraPitch;
@@ -170,17 +170,34 @@ function build(seed, C, opt) {
         tryPlace('shelf', f, 'landing', { force: true });
       }
     },
-    // скелет: перемычки через ствол, оба конца в стене (как рёбра Kiln). Только над маршрутом с запасом.
-    skeleton(st, r) {
-      const F = FORMATIONS.bridge, n = Math.round(between(r, st.count));
-      for (let k = 0, tries = 0; k < n && tries < 40; tries++) {
-        const yy = between(r, [0.25, 0.85]) * HT, a2 = r() * TAU, b2 = a2 + Math.PI + (r() - 0.5) * 0.9;
-        const [x1, z1] = rayFromAxis(yy, a2), [x2, z2] = rayFromAxis(yy + (r() - 0.5) * 2, b2);
-        const span = Math.hypot(x2 - x1, z2 - z1), L = span * 1.25;
-        const Wd = between(r, [1.6, 2.6]) * H, T = between(r, [0.8, 1.3]) * H;
-        const c = [(x1 + x2) / 2, yy, (z1 + z2) / 2], yaw = Math.atan2(z2 - z1, x2 - x1);
-        const f = makeForm(F, r, c, basis(yaw, (r() - 0.5) * 0.2, (r() - 0.5) * 0.08), L, Wd, T);
-        if (tryPlace('bridge', f, 'skeleton', { minTouch: 0.08, walkTop: true })) k++;
+    // скелет Kiln: большие рёбра через ярус. Корень в стене напротив маршрута, конец подходит под узел маршрута,
+    // верх ребра = высота узла: ребро становится площадкой пути. Плоское или под 38° (пандус вверх к корню).
+    ribs(st, r) {
+      const F = FORMATIONS.kilnRib, n = Math.round(between(r, st.count));
+      let y = HT - between(r, [3, 6]) * H, placed = 0, lastSide = null;
+      for (let k = 0; k < n * 3 && placed < n && y > 4 * H; k++) {
+        // узел маршрута ближе всего к нужной высоте
+        let best = null; for (const p of route) if (!p.bottom && (!best || Math.abs(p.y - y) < Math.abs(best.y - y))) best = p;
+        if (!best) break;
+        const steep = pickMix(r, F.tiltSet) === 'steep38';
+        const side = best.a + Math.PI + (r() - 0.5) * 0.9;
+        if (lastSide !== null && Math.abs(Math.atan2(Math.sin(side - lastSide), Math.cos(side - lastSide))) < 1.2) { y -= 1.5 * H; continue; }
+        const [wx, wz] = rayFromAxis(best.y, side);
+        let ok = false;
+        for (const back of [0.3, 1.2, 2.2, 3.4]) {            // если задевает маршрут — укорачиваем конец
+          const dx = best.x - wx, dz = best.z - wz, D = Math.hypot(dx, dz), ux = dx / D, uz = dz / D;
+          const reach = Math.max(4 * H, D - back * H), root = reach * between(r, F.embed) + between(r, [2.5, 4]) * H, L = reach + root;
+          const Wd = clamp(L * between(r, F.aspect.WL), 3 * H, 7 * H), T = clamp(L * between(r, F.aspect.TL), 1.3 * H, 2.6 * H);
+          const pitch = steep ? 38 * Math.PI / 180 : (r() - 0.5) * 0.06;
+          // центр: от корня (в стене) к концу; верх конца на высоте узла
+          const cx = wx - ux * root + ux * L / 2, cz = wz - uz * root + uz * L / 2;
+          const yaw = Math.atan2(uz, ux) + Math.PI;            // ex смотрит к корню: наклон поднимает корень
+          const cy = best.y - T / 2 + Math.sin(pitch) * L / 2 - 0.15;
+          const f = makeForm(F, r, [cx, cy, cz], basis(yaw, pitch, (r() - 0.5) * 0.05), L, Wd, T);
+          f.topTilt = [0, 0];
+          if (tryPlace('kilnRib', f, 'ribs', { minTouch: 0.04 })) { ok = true; break; }
+        }
+        if (ok) { placed++; lastSide = side; y -= between(r, F.step.v) * H; } else y -= 1.2 * H;
       }
     },
     // столбы с головой у стены: 2–4 блока друг на друге, наверху широкий
