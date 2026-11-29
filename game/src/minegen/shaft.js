@@ -1,15 +1,19 @@
 // Генератор камеры-ствола (тип Shaft) для шахт Bezdna.
-// Своя реализация по docs/peak-research/09-arhitektura-generatora.md и 13-tretiy-zahod.md:
-//   1) оболочка ствола  2) маршрут вниз  3) посадочные плиты под маршрутом
-//   4) «броски» с оси ствола: луч наружу до стены или прошлой плиты, плита врастает в найденное
-//   5) детали (кристаллы в швах)  6) проверка проходимости по вокселям + починка.
-// Без зависимостей: работает и в браузере, и в Node (для тестов).
+// ВСЕ числа и правила берутся из codex.js (кодекс генерации). Здесь — только порядок действий:
+//   0) каркас ствола  1) маршрут вниз  2) этапы рецепта CHAMBERS.shaft.stages по очереди
+//   (посадочные плиты, скелет перемычек, столбы, броски с оси, валуны в швах, кристаллы)
+//   3) проверка проходимости по вокселям; если не прошли — следующий подсид.
+// Формы масс — forms.js: у каждой своя, а воксели и сетка строятся из одной формы.
+// Без зависимостей: работает в браузере и в Node.
 
-export const H = 1.6;                 // рост героя, м
-export const MOVE = { STEP: 0.5, MANTLE: 1.9, DROP: 6, JUMP_GAP: 2.5 };
+import { HERO, LAWS, FORMATIONS, CHAMBERS, LOOK } from './codex.js';
+import { basis, makeForm, inside } from './forms.js';
+
+export const H = HERO.H.v;
+export const MOVE = { STEP: HERO.step.v, MANTLE: HERO.mantle.v[1], DROP: HERO.dropMax.v, COMFORT: HERO.dropComfort.v };
 const TAU = Math.PI * 2;
+const law = (id) => LAWS.find((l) => l.id === id).v;
 
-// ---- случайные числа: свой поток на каждый этап (в отличие от PEAK, где поток общий) ----
 function mulberry32(a) {
   return function () {
     a = (a + 0x6d2b79f5) >>> 0; let t = a;
@@ -23,39 +27,49 @@ function hashStr(seed, s) {
   return h >>> 0;
 }
 export const stream = (seed, name) => mulberry32(hashStr(seed, name));
-const lognorm = (r, m, s) => m * Math.exp(s * Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(TAU * r()));
+const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(TAU * r());
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-
-// ---- параметры по умолчанию (в ростах героя, пересчитываются в метры) ----
-export const DEFAULTS = {
-  height: 40 * H,       // высота ствола
-  radius: 8.5 * H,      // средний радиус стены
-  throws: 220,          // сколько бросков с оси
-  openCore: 0.42,       // доля радиуса у оси, куда массы не заходят (пустая середина ствола)
-  voxel: 0.5,
-  shelfL: [3 * H, 7 * H], ribL: [4 * H, 9 * H],
-};
+const between = (r, [a, b]) => a + (b - a) * r();
+// длина массы по записи формации: логнормально между краями (разброс p90/p10 ≈ 4–7, закон sizeSpread)
+function sizeOf(r, F) {
+  const [a, b] = F.size.v;
+  if (F.size.dist !== 'logn') return between(r, [a, b]) * H;
+  const m = Math.sqrt(a * b), s = Math.log(b / a) / 1.8;
+  return clamp(m * Math.exp(s * gauss(r)), a * 0.7, b * 1.3) * H;
+}
+// положение массы по доле orient из формации: плашмя / на ребре / наклонно (закон lieStand)
+function orientOf(r, F, kind) {
+  const mode = F.orient ? pickMix(r, F.orient) : (F.top === 'edge' ? 'edge' : 'flat');
+  const sg = r() < 0.5 ? -1 : 1;
+  if (mode === 'edge') return { mode, roll: sg * (Math.PI / 2 + (r() - 0.5) * 0.3) };
+  if (mode === 'steep') return { mode, roll: sg * between(r, [25, 60]) * Math.PI / 180 };
+  return { mode, roll: (r() - 0.5) * 0.12 };
+}
+function pickMix(r, mix) { let x = r() * Object.values(mix).reduce((p, q) => p + q, 0); for (const [k, w] of Object.entries(mix)) { x -= w; if (x <= 0) return k; } return Object.keys(mix)[0]; }
 
 export function generateShaft(seed = 1, opt = {}) {
-  const P = { ...DEFAULTS, ...opt };
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const g = build(seed + attempt * 1013, P);
+  const C = CHAMBERS.shaft, tries = C.stages.find((s) => s.id === 'validate').retries;
+  let g;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    g = build(seed + attempt * 1013, C, opt);
     if (g.report.ok) return { ...g, seed, attempt };
-    if (attempt === 5) return { ...g, seed, attempt };
   }
+  return { ...g, seed, attempt: tries - 1 };
 }
 
-function build(seed, P) {
-  const V = P.voxel, R0 = P.radius, HT = P.height;
+function build(seed, C, opt) {
+  const V = C.stages.find((s) => s.id === 'validate').voxel;
+  const R0 = (opt.radius || C.frame.radius.v) * H, HT = (opt.height || C.frame.height.v) * H;
   const NX = Math.ceil((R0 * 2 + 12) / V), NZ = NX, NY = Math.ceil((HT + 4) / V);
-  const ox = -NX * V / 2, oz = -NZ * V / 2;           // начало сетки
-  const grid = new Uint8Array(NX * NY * NZ);           // 0 пусто, 1 стена, 2 плита
+  const ox = -NX * V / 2, oz = -NZ * V / 2;
+  const grid = new Uint8Array(NX * NY * NZ);           // 0 пусто, 1 стена, 2 масса
   const id = (i, j, k) => i + NX * (k + NZ * j);
 
-  // 1) оболочка: радиус стены зависит от высоты и угла, ось слегка гуляет
+  // 0) каркас: радиус стены зависит от высоты и угла, ось слегка гуляет
   const rw = stream(seed, 'wall');
   const ph = [rw() * TAU, rw() * TAU, rw() * TAU, rw() * TAU];
-  const tilt = [(rw() - 0.5) * 3, (rw() - 0.5) * 3];
+  const wander = C.frame.axisWander * H / 2;
+  const tilt = [(rw() - 0.5) * wander * 2, (rw() - 0.5) * wander * 2];
   const axis = (y) => [tilt[0] * Math.sin(y / HT * Math.PI + ph[0]), tilt[1] * Math.sin(y / HT * Math.PI * 1.3 + ph[1])];
   const wallR = (y, a) => R0 + 2.2 * Math.sin(a * 2 + y * 0.09 + ph[2]) + 1.4 * Math.sin(a * 5 - y * 0.21 + ph[3]) + 1.6 * Math.sin(y * 0.05 + ph[0]);
   for (let j = 0; j < NY; j++) {
@@ -71,111 +85,176 @@ function build(seed, P) {
     return grid[id(i, j, k)];
   };
 
-  // 2) маршрут: спираль вниз со сменой направления, спуски 1–4 м, иногда подъём
-  const rr = stream(seed, 'route');
+  // 1) маршрут: спираль вниз, шаги и повороты из рецепта
+  const RT = C.route, rr = stream(seed, 'route');
   const route = [];
   let a = rr() * TAU, y = HT - 2, dir = rr() < 0.5 ? 1 : -1, sinceTurn = 0;
   while (y > 1.5) {
-    const [ax, az] = axis(y), R = wallR(y, a), inset = 2.2 + rr() * 1.6;
+    const [ax, az] = axis(y), R = wallR(y, a), inset = between(rr, RT.inset) * H;
     route.push({ x: ax + Math.cos(a) * (R - inset), y, z: az + Math.sin(a) * (R - inset), a, inset });
-    const up = route.length > 3 && rr() < 0.12;              // редкий подъём: путь не только вниз
-    y -= up ? -(0.8 + rr() * 0.9) : 1.2 + rr() * 2.6;
-    a += dir * (3.6 + rr() * 2.4) / R;                       // шаг 3.6–6 м по дуге
-    if (++sinceTurn > 4 && rr() < 0.25) { dir = -dir; sinceTurn = 0; a += dir * 0.4; }
+    const up = route.length > 3 && rr() < RT.upChance;
+    y -= up ? -(0.5 + rr() * 0.55) * H : between(rr, RT.stepDown) * H;
+    a += dir * between(rr, RT.stepArc) * H / R;
+    if (++sinceTurn > 4 && rr() < RT.turnChance) { dir = -dir; sinceTurn = 0; a += dir * 0.4; }
   }
   route.push({ x: axis(1)[0], y: 1, z: axis(1)[1], a, inset: R0, bottom: true });
-
-  // капсулы прохода: между соседними узлами место для героя должно оставаться пустым
   const caps = [];
   for (let n = 0; n + 1 < route.length; n++) caps.push([route[n], route[n + 1]]);
   function inCapsule(x, y, z) {
     for (const [p, q] of caps) {
       const dx = q.x - p.x, dz = q.z - p.z, L2 = dx * dx + dz * dz || 1;
-      let t = ((x - p.x) * dx + (z - p.z) * dz) / L2; t = clamp(t, 0, 1);
+      const t = clamp(((x - p.x) * dx + (z - p.z) * dz) / L2, 0, 1);
       const cx = p.x + dx * t, cz = p.z + dz * t, fy = Math.max(p.y, q.y * t + p.y * (1 - t));
       if (Math.hypot(x - cx, z - cz) < 1.1 && y > fy + 0.05 && y < fy + 1.45 * H) return true;
     }
     return false;
   }
 
-  // ---- плита: ориентированная коробка с фасками; вокселизация ----
-  const slabs = [];
-  function makeSlab(kind, cx, cy, cz, ux, uz, L, Wd, T, pitch, stage) {
-    return { kind, c: [cx, cy, cz], u: [ux, uz], L, W: Wd, T, pitch, stage };
-  }
-  function slabCells(s) {
-    const out = []; const [cx, cy, cz] = s.c, [ux, uz] = s.u, vx = -uz, vz = ux;
-    const cp = Math.cos(s.pitch), sp = Math.sin(s.pitch), rad = Math.hypot(s.L, s.W, s.T) / 2 + V;
-    for (let yy = cy - rad; yy <= cy + rad; yy += V) for (let zz = cz - rad; zz <= cz + rad; zz += V) for (let xx = cx - rad; xx <= cx + rad; xx += V) {
-      const dx = xx - cx, dy = yy - cy, dz = zz - cz;
-      let al = dx * ux + dz * uz; const ac = dx * vx + dz * vz; let up = dy;
-      const al2 = al * cp + up * sp; up = -al * sp + up * cp; al = al2;
-      const wide = s.kind === 'rib' ? up : ac, thick = s.kind === 'rib' ? ac : up;
-      if (Math.abs(al) > s.L / 2 || Math.abs(wide) > s.W / 2 || Math.abs(thick) > s.T / 2) continue;
-      if (Math.abs(al) / (s.L / 2) + Math.abs(wide) / (s.W / 2) * 0.6 > 1.38) continue;   // скол углов
-      out.push([xx, yy, zz]);
-    }
+  // ---- масса: форма из forms.js + вокселизация той же формы ----
+  const masses = [];
+  const stats = { placed: {}, rejected: { route: 0, float: 0, head: 0, core: 0 } };
+  function cellsOf(f) {
+    // обходим только коробку вокруг повёрнутой массы, а не шар: плиты тонкие, так в разы быстрее
+    const out = [], [ex, ey, ez] = f.axes, hx = f.hx * 1.15, hy = f.hy * 1.05, hz = f.hz * 1.15, ext = [0, 0, 0];
+    for (let d = 0; d < 3; d++) ext[d] = Math.abs(ex[d]) * hx + Math.abs(ey[d]) * hy + Math.abs(ez[d]) * hz + V;
+    const snap = (v, o) => o + (Math.floor((v - o) / V) + 0.5) * V;
+    for (let yy = snap(f.c[1] - ext[1], 0); yy <= f.c[1] + ext[1]; yy += V) for (let zz = snap(f.c[2] - ext[2], oz); zz <= f.c[2] + ext[2]; zz += V) for (let xx = snap(f.c[0] - ext[0], ox); xx <= f.c[0] + ext[0]; xx += V)
+      if (inside(f, xx, yy, zz)) out.push([xx, yy, zz]);
     return out;
   }
-  function place(s, cells) {
+  // попытка поставить: проверки законов noFloat, route, (для площадок) «над верхом свободно»
+  function tryPlace(kind, f, stage, { walkTop = false, minTouch = law('noFloat'), force = false } = {}) {
+    const cells = cellsOf(f); if (!cells.length) return false;
+    let touch = 0, hit = false;
+    for (const [x, y2, z] of cells) { if (cell(x, y2, z)) touch++; if (!hit && inCapsule(x, y2, z)) hit = true; }
+    if (!force) {
+      if (hit) { stats.rejected.route++; return false; }
+      if (touch < cells.length * minTouch) { stats.rejected.float++; return false; }
+      if (walkTop) { let blocked = false; for (let h = f.hy + V; h < f.hy + 2 * H; h += V) if (cell(f.c[0], f.c[1] + h, f.c[2]) === 2) { blocked = true; break; } if (blocked) { stats.rejected.head++; return false; } }
+    }
     for (const [x, yy, z] of cells) {
       const i = Math.floor((x - ox) / V), j = Math.floor(yy / V), k = Math.floor((z - oz) / V);
       if (i >= 0 && j >= 0 && k >= 0 && i < NX && j < NY && k < NZ && !grid[id(i, j, k)]) grid[id(i, j, k)] = 2;
     }
-    slabs.push(s);
+    masses.push({ kind, stage, f, embedded: touch / cells.length, L: f.hx * 2, walkTop: !!FORMATIONS[kind]?.walkTop });
+    stats.placed[kind] = (stats.placed[kind] || 0) + 1;
+    return true;
   }
-
-  // 3) посадочные плиты под каждым узлом маршрута: корень в стене, верх = высота узла
-  const rl = stream(seed, 'landing');
-  for (const p of route) {
-    if (p.bottom) continue;
-    const ux = Math.cos(p.a), uz = Math.sin(p.a);
-    const L = p.inset + 1.6 + (p.inset + 1.6) * (0.35 + rl() * 0.15);       // от стены за узел + корень
-    const T = clamp(lognorm(rl, 1.0 * H, 0.3), 0.7 * H, 1.6 * H), Wd = clamp(2.2 * H + rl() * 1.6 * H, 2.2 * H, 4 * H);
-    const R = wallR(p.y, p.a), [ax, az] = axis(p.y), wallX = ax + ux * R, wallZ = az + uz * R;
-    const cx = wallX - ux * (L / 2 - (L - p.inset - 1.6)), cz = wallZ - uz * (L / 2 - (L - p.inset - 1.6));
-    const s = makeSlab('shelf', cx, p.y - T / 2, cz, ux, uz, L, Wd, T, (rl() - 0.5) * 0.08, 'landing');
-    place(s, slabCells(s));
+  // форма формации kind, вылетающая из точки (hx,hy,hz) в стене внутрь по направлению dir (к оси)
+  function formAtWall(kind, r, hx, hy, hz, dirOut, extraPitch = 0) {
+    const F = FORMATIONS[kind], L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.5 * H, 2.2 * H);
+    const root = L * between(r, F.embed);
+    const o = orientOf(r, F, kind), roll = o.roll;
+    const pitch = (between(r, F.tilt ? F.tilt.v : [0, 10]) * Math.PI / 180) * (r() < 0.5 ? -1 : 1) * (o.mode === 'flat' ? 1 : 0.5) + extraPitch;
+    const yaw = dirOut + (r() - 0.5) * 0.5;               // не строго от оси: массы чуть развёрнуты
+    const ux = Math.cos(dirOut), uz = Math.sin(dirOut);
+    const c = [hx - ux * (L / 2 - root), hy, hz - uz * (L / 2 - root)];
+    return { f: makeForm(F, r, c, basis(yaw + Math.PI, pitch, roll), L, Wd, T), L };
   }
+  const rayFromAxis = (yy, a2) => { const [ax, az] = axis(yy), ux = Math.cos(a2), uz = Math.sin(a2);
+    let r = 0; while (r < R0 + 6 && !cell(ax + ux * r, yy, az + uz * r)) r += V * 0.5; return [ax + ux * r, az + uz * r, ax, az]; };
+  const coreR = C.frame.openCore.v * R0;
 
-  // 4) броски с оси ствола (как линейный спаунер): луч наружу до первой твёрдой клетки
-  const rm = stream(seed, 'masses');
-  let rejRoute = 0, rejFloat = 0, rejHead = 0, rejCore = 0;
-  for (let n = 0; n < P.throws; n++) {
-    const yy = 3 + rm() * (HT - 6), a2 = rm() * TAU, ux = Math.cos(a2), uz = Math.sin(a2), [ax, az] = axis(yy);
-    let r = 0; while (r < R0 + 6 && !cell(ax + ux * r, yy, az + uz * r)) r += V * 0.5;
-    const hx = ax + ux * r, hz = az + uz * r;
-    const kind = rm() < 0.62 ? 'shelf' : 'rib';
-    const Lr = kind === 'shelf' ? P.shelfL : P.ribL;
-    const L = clamp(lognorm(rm, (Lr[0] + Lr[1]) / 2, 0.4), Lr[0], Lr[1]);
-    const Wd = L * (0.45 + rm() * 0.4), T = clamp(lognorm(rm, 1.1 * H, 0.35), 0.6 * H, 1.8 * H);
-    const root = L * (0.35 + rm() * 0.2);                    // насколько врастает в найденное
-    const pitch = kind === 'shelf' ? (rm() - 0.5) * 0.45 : (rm() - 0.5) * 1.3;
-    const s = makeSlab(kind, hx - ux * (L / 2 - root), yy, hz - uz * (L / 2 - root), ux, uz, L, Wd, T, pitch, 'mass');
-    const tip = Math.hypot(s.c[0] - ux * L / 2 - ax, s.c[2] - uz * L / 2 - az);   // конец плиты, ближний к оси
-    if (tip < P.openCore * R0) { rejCore++; continue; }       // середина ствола остаётся пустой: видно вниз, в бездну
-    const cells = slabCells(s); let touch = 0, hit = false;
-    for (const [x, y2, z] of cells) { if (cell(x, y2, z)) touch++; if (!hit && inCapsule(x, y2, z)) hit = true; }
-    if (hit) { rejRoute++; continue; }
-    if (touch < cells.length * 0.12) { rejFloat++; continue; }   // «парящий» камень
-    if (kind === 'shelf') {                                    // над полкой 2 H свободно, иначе это щель-ловушка
-      let blocked = false; for (let h = s.T / 2 + V; h < s.T / 2 + 2 * H; h += V) if (cell(s.c[0], s.c[1] + h, s.c[2]) === 2) { blocked = true; break; }
-      if (blocked) { rejHead++; continue; }
+  const STAGE = {
+    // посадочная плита под каждым узлом маршрута: корень в стене, верх = высота узла
+    landings(st, r) {
+      const F = FORMATIONS.shelf;
+      for (const p of route) {
+        if (p.bottom) continue;
+        const ux = Math.cos(p.a), uz = Math.sin(p.a), R = wallR(p.y, p.a), [ax, az] = axis(p.y);
+        const reach = p.inset + 1.0 * H, L = reach / (1 - between(r, [0.3, 0.42]));
+        const Wd = clamp(between(r, [2.2, 3.6]) * H, 2 * H, L * 1.2), T = clamp(between(r, [0.7, 1.4]) * H, 0.6 * H, 1.6 * H);
+        const wx = ax + ux * R, wz = az + uz * R, c = [wx - ux * (L / 2 - (L - reach)), p.y - T / 2, wz - uz * (L / 2 - (L - reach))];
+        const f = makeForm(F, r, c, basis(p.a + Math.PI + (r() - 0.5) * 0.3, (r() - 0.5) * 0.05, (r() - 0.5) * 0.04), L, Wd, T);
+        f.topTilt = [0, 0];                                  // верх посадочной плиты ровный: на неё садимся
+        tryPlace('shelf', f, 'landing', { force: true });
+      }
+    },
+    // скелет: перемычки через ствол, оба конца в стене (как рёбра Kiln). Только над маршрутом с запасом.
+    skeleton(st, r) {
+      const F = FORMATIONS.bridge, n = Math.round(between(r, st.count));
+      for (let k = 0, tries = 0; k < n && tries < 40; tries++) {
+        const yy = between(r, [0.25, 0.85]) * HT, a2 = r() * TAU, b2 = a2 + Math.PI + (r() - 0.5) * 0.9;
+        const [x1, z1] = rayFromAxis(yy, a2), [x2, z2] = rayFromAxis(yy + (r() - 0.5) * 2, b2);
+        const span = Math.hypot(x2 - x1, z2 - z1), L = span * 1.25;
+        const Wd = between(r, [1.6, 2.6]) * H, T = between(r, [0.8, 1.3]) * H;
+        const c = [(x1 + x2) / 2, yy, (z1 + z2) / 2], yaw = Math.atan2(z2 - z1, x2 - x1);
+        const f = makeForm(F, r, c, basis(yaw, (r() - 0.5) * 0.2, (r() - 0.5) * 0.08), L, Wd, T);
+        if (tryPlace('bridge', f, 'skeleton', { minTouch: 0.08, walkTop: true })) k++;
+      }
+    },
+    // столбы с головой у стены: 2–4 блока друг на друге, наверху широкий
+    pillars(st, r) {
+      const F = FORMATIONS.pillar, n = Math.round(between(r, st.count));
+      for (let k = 0, tries = 0; k < n && tries < 30; tries++) {
+        const hTot = sizeOf(r, F), y0 = between(r, [0.05, 0.6]) * HT, a2 = r() * TAU;
+        const [wx, wz, ax, az] = rayFromAxis(y0 + hTot / 2, a2), back = between(r, F.gapToWall) * H + between(r, F.thick) * H / 2;
+        const cx = wx - Math.cos(a2) * back, cz = wz - Math.sin(a2) * back;
+        const parts = Math.round(between(r, F.parts)), ph = hTot / parts;
+        let ok = 0;
+        for (let p = 0; p < parts; p++) {
+          const head = p === parts - 1, w = (head ? between(r, F.head) : between(r, F.thick)) * H;
+          const c = [cx + (r() - 0.5) * 0.4, y0 + ph * (p + 0.5), cz + (r() - 0.5) * 0.4];
+          const f = makeForm(FORMATIONS.cluster.sides ? FORMATIONS.shelf : FORMATIONS.shelf, r, c, basis(r() * TAU, (r() - 0.5) * 0.15, (r() - 0.5) * 0.15), w, w * between(r, [0.7, 1]), head ? ph * 0.6 : ph * 1.1);
+          if (tryPlace('pillar', f, 'pillars', { force: p > 0 && ok > 0, minTouch: p === 0 ? 0.05 : 0 })) ok++;
+          else if (p === 0) break;
+        }
+        if (ok) k++;
+      }
+    },
+    // основные массы: линия по оси ствола, лучи наружу; смесь формаций из рецепта
+    masses(st, r) {
+      for (let n = 0; n < st.throws; n++) {
+        const kind = pickMix(r, st.mix), yy = 3 + r() * (HT - 6), a2 = r() * TAU;
+        const [hx, hz, ax, az] = rayFromAxis(yy, a2);
+        if (kind === 'cluster') { cluster(r, hx, yy, hz, a2, ax, az); continue; }
+        const { f, L } = formAtWall(kind, r, hx, yy, hz, a2, kind === 'overhang' ? -0.1 : 0);
+        const tip = Math.hypot(f.c[0] - Math.cos(a2) * L / 2 - ax, f.c[2] - Math.sin(a2) * L / 2 - az);
+        if (tip < coreR) { stats.rejected.core++; continue; }
+        tryPlace(kind, f, 'mass', { walkTop: !!FORMATIONS[kind].walkTop });
+      }
+    },
+    // валуны на стыках: точка на краю уже поставленной массы, вплотную к стене или соседу
+    seams(st, r) {
+      const F = FORMATIONS.boulder, base = masses.slice();
+      for (let n = 0; n < st.throws && base.length; n++) {
+        const m = base[Math.floor(r() * base.length)], f0 = m.f, [ex, ey, ez] = f0.axes, s = r() < 0.5 ? 1 : -1;
+        const a = (r() - 0.2) * f0.hx, b = s * f0.hz * 0.95, h = f0.hy * (r() < 0.6 ? 1 : -0.6);
+        const c = [f0.c[0] + ex[0] * a + ez[0] * b + ey[0] * h, f0.c[1] + ex[1] * a + ez[1] * b + ey[1] * h, f0.c[2] + ex[2] * a + ez[2] * b + ey[2] * h];
+        const L = sizeOf(r, F), f = makeForm(F, r, c, basis(r() * TAU, (r() - 0.5) * 0.3, orientOf(r, F, 'boulder').roll), L, L * between(r, F.aspect.WL), L * between(r, F.aspect.TL));
+        const [ax, az] = axis(c[1]); if (Math.hypot(c[0] - ax, c[2] - az) < coreR) { stats.rejected.core++; continue; }
+        tryPlace('boulder', f, 'seams', { minTouch: 0.2 });
+      }
+    },
+  };
+  // группа «камень в камне»: главная масса + 2–4 вбитых в неё соседа (закон embed / neighbour)
+  function cluster(r, hx, yy, hz, a2, ax, az) {
+    const F = FORMATIONS.cluster, parts = Math.round(between(r, F.parts));
+    const main = formAtWall('shelf', r, hx, yy, hz, a2, 0);
+    const tip = Math.hypot(main.f.c[0] - Math.cos(a2) * main.L / 2 - ax, main.f.c[2] - Math.sin(a2) * main.L / 2 - az);
+    if (tip < coreR) { stats.rejected.core++; return; }
+    if (!tryPlace('cluster', main.f, 'mass')) return;
+    for (let p = 1; p < parts; p++) {
+      const sc = between(r, F.partScale), off = between(r, F.partOffset) * main.L, an = r() * TAU;
+      const kind = r() < 0.5 ? 'rib' : 'scale', o = orientOf(r, F, kind);
+      const c = [main.f.c[0] + Math.cos(an) * off, main.f.c[1] + (r() - 0.3) * main.f.hy * 2.5, main.f.c[2] + Math.sin(an) * off];
+      const [cx, cz] = axis(c[1]); if (Math.hypot(c[0] - cx, c[2] - cz) < coreR) continue;
+      const L = main.L * sc, FF = FORMATIONS[kind];
+      const f = makeForm(FF, r, c, basis(r() * TAU, (r() - 0.5) * 0.5, o.roll), L, L * between(r, FF.aspect.WL), clamp(L * between(r, FF.aspect.TL), 0.5 * H, 2 * H));
+      tryPlace('cluster', f, 'mass', { minTouch: 0.25 });
     }
-    place(s, cells);
   }
+  for (const st of C.stages) if (STAGE[st.id]) STAGE[st.id](st, stream(seed, 'stage:' + st.id));
 
-  // 5) детали: кристаллы на боковых гранях плит у маршрута (ориентиры в темноте)
-  const rd = stream(seed, 'details');
-  const crystals = [];
-  for (const s of slabs) {
-    if (rd() > (s.stage === 'landing' ? 0.55 : 0.25)) continue;
-    const side = rd() < 0.5 ? 1 : -1, vx = -s.u[1], vz = s.u[0];
-    const t = (rd() - 0.5) * s.L * 0.6;
-    crystals.push({ x: s.c[0] + s.u[0] * t + vx * side * s.W * 0.5, y: s.c[1] - s.T * 0.2, z: s.c[2] + s.u[1] * t + vz * side * s.W * 0.5,
-      nx: vx * side, nz: vz * side, size: 0.5 + rd() * 0.9, hue: rd() });
+  // кристаллы на боках масс: ориентиры в темноте (LOOK.crystalsPerMass)
+  const rd = stream(seed, 'details'), crystals = [], [cLo, cHi] = LOOK.crystalsPerMass.v;
+  for (const m of masses) {
+    if (rd() > (m.stage === 'landing' ? cHi : cLo)) continue;
+    const f = m.f, [ex, ey, ez] = f.axes, s = rd() < 0.5 ? 1 : -1, a = (rd() - 0.5) * f.hx * 0.8;
+    const b = s * f.hz * 0.9, h = -f.hy * 0.3;
+    crystals.push({ x: f.c[0] + ex[0] * a + ez[0] * b + ey[0] * h, y: f.c[1] + ex[1] * a + ez[1] * b + ey[1] * h, z: f.c[2] + ex[2] * a + ez[2] * b + ey[2] * h,
+      nx: ez[0] * s, nz: ez[2] * s, size: 0.5 + rd() * 0.9, hue: rd() });
   }
-
   // 6) проверка: где можно стоять, куда можно дойти от входа
   const report = validate();
   function validate() {
@@ -216,9 +295,19 @@ function build(seed, P) {
       nodes: route.length, nodesReached, maxDrop: +maxDrop.toFixed(1), path };
   }
 
+
+  // проверки законов кодекса по готовой камере
+  const Ls = masses.map((m) => m.L).sort((p, q) => p - q), free = masses.filter((m) => m.stage !== 'landing');
+  const pc = (q) => Ls[Math.min(Ls.length - 1, Math.floor(q * Ls.length))];
+  const laws = {
+    embeddedShare: +(masses.filter((m) => m.embedded > 0.15).length / Math.max(1, masses.length)).toFixed(2),
+    sizeSpread: +(pc(0.9) / Math.max(0.01, pc(0.1))).toFixed(1),
+    orientationMix: (() => { let fl = 0, ed = 0, sp = 0; for (const m of free) { const ey = m.f.axes[1][1]; if (Math.abs(ey) > 0.96) fl++; else if (Math.abs(ey) < 0.35) ed++; else sp++; } const n = Math.max(1, free.length); return { flat: +(fl / n).toFixed(2), edge: +(ed / n).toFixed(2), tilted: +(sp / n).toFixed(2) }; })(),
+  };
+
   return {
-    params: { R0, HT, V, ph, tilt }, axis, wallR, route, slabs, crystals, report,
-    stats: { slabs: slabs.length, landings: slabs.filter((s) => s.stage === 'landing').length, rejRoute, rejFloat, rejHead, rejCore },
+    params: { R0, HT, V, ph, tilt, palette: C.palette }, axis, wallR, route, masses, crystals, report: { ...report, laws },
+    stats: { masses: masses.length, ...stats },
     grid: { data: grid, NX, NY, NZ, ox, oz, V },
   };
 }

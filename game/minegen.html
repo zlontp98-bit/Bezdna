@@ -18,6 +18,8 @@
 <script type="module">
 import * as THREE from './vendor/three.min.js';
 import { generateShaft, H } from './src/minegen/shaft.js';
+import { mesh } from './src/minegen/forms.js';
+import { LOOK } from './src/minegen/codex.js';
 
 // Параметры из адреса: minegen.html#seed=3&view=side|top|hero|walk&cut=1
 const q = new URLSearchParams(location.hash.slice(1));
@@ -62,29 +64,27 @@ function wallMesh(g) {
   const m = new THREE.Mesh(geo, rockMat); return m;
 }
 
-function slabMesh(s) {
-  // коробка со сколотыми углами: восьмиугольник в плане (вдоль × поперёк), толщина вверх
-  const L = s.L / 2, W = s.W / 2, T = s.T / 2, cL = L * 0.22, cW = W * 0.35;
-  const ring = [[-L + cL, -W], [L - cL, -W], [L, -W + cW], [L, W - cW], [L - cL, W], [-L + cL, W], [-L, W - cW], [-L, -W + cW]];
-  const shape = new THREE.Shape(ring.map(([a, b]) => new THREE.Vector2(a, b)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: s.T, bevelEnabled: true, bevelSize: Math.min(0.35, T * 0.4), bevelThickness: Math.min(0.3, T * 0.35), bevelSegments: 1 });
-  geo.translate(0, 0, -T);                    // z: толщина
-  geo.rotateX(-Math.PI / 2);                  // толщина → вверх (y), поперёк → z
-  if (s.kind === 'rib') geo.rotateX(Math.PI / 2); // у ребра тонкая ось горизонтальна
-  const n = geo.attributes.normal, p = geo.attributes.position, col = [];
-  // цвет: сначала обычный камень, потом верхние грани — мох (по нормали в мировых координатах)
-  const m = new THREE.Mesh(geo, rockMat);
-  m.rotation.order = 'YXZ'; m.rotation.y = -Math.atan2(s.u[1], s.u[0]); m.rotation.z = s.pitch;
-  m.position.set(...s.c); m.updateMatrixWorld();
-  const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld), v = new THREE.Vector3();
-  const base = s.stage === 'landing' ? 0.24 : 0.2;
-  for (let i = 0; i < n.count; i++) {
-    v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
-    const top = v.y > 0.72, k = base + 0.05 * Math.sin(p.getX(i) * 2.1 + p.getZ(i));
-    if (top) col.push(0.12, 0.30 + 0.05 * Math.sin(p.getX(i)), 0.2); else col.push(k * 1.08, k * 0.97, k * 0.88);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return m;
+// все массы одной сеткой: форма из forms.mesh (та же, что даёт воксели и коллизии).
+// Цвет по нормали грани: верх, где можно стоять, — цвет «top» палитры яруса (закон topColor), бока — камень.
+function massesMesh(g) {
+  const P = LOOK.palettes[g.params.palette] || LOOK.palettes.frost, pos = [], col = [], nor = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Vector3();
+  g.masses.forEach((m, mi) => {
+    const { pos: p, idx } = mesh(m.f), c = m.f.c, tint = 0.85 + 0.3 * hh(mi, 7) * 0.5 + (m.stage === 'landing' ? 0.12 : 0);
+    for (let t = 0; t < idx.length; t += 3) {
+      A.fromArray(p, idx[t] * 3); B.fromArray(p, idx[t + 1] * 3); Cc.fromArray(p, idx[t + 2] * 3);
+      N.subVectors(B, A).cross(M.subVectors(Cc, A)); if (N.lengthSq() < 1e-10) continue; N.normalize();
+      M.addVectors(A, B).add(Cc).multiplyScalar(1 / 3).sub(new THREE.Vector3(...c));
+      let flip = N.dot(M) < 0; if (flip) N.negate();
+      const verts = flip ? [A, Cc, B] : [A, B, Cc];
+      const top = N.y > 0.72, k = tint * (0.92 + 0.08 * hh(mi, t));
+      const rgb = top ? P.top.map((v) => v * (0.9 + 0.2 * hh(t, mi))) : P.rock.map((v) => v * k);
+      for (const v of verts) { pos.push(v.x, v.y, v.z); nor.push(N.x, N.y, N.z); col.push(...rgb); }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.Mesh(geo, rockMat);
 }
 
 function build() {
@@ -94,7 +94,7 @@ function build() {
   const genMs = Math.round(performance.now() - t);
   root = new THREE.Group(); scene.add(root);
   const wall = wallMesh(G); root.add(wall);
-  for (const s of G.slabs) root.add(slabMesh(s));
+  root.add(massesMesh(G));
   // кристаллы: несколько игл из одной точки
   const cg = new THREE.OctahedronGeometry(0.5, 0); cg.scale(0.35, 1.4, 0.35);
   for (const c of G.crystals) {
@@ -121,15 +121,16 @@ function build() {
   t0 = performance.now();
   const r = G.report;
   document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1})<br>`
-    + `плит ${G.stats.slabs} (посадочных ${G.stats.landings}), кристаллов ${G.crystals.length}<br>`
-    + `отброшено: проход ${G.stats.rejRoute}, середина ${G.stats.rejCore}, парят ${G.stats.rejFloat}, нет места сверху ${G.stats.rejHead}<br>`
+    + `масс ${G.stats.masses}: ${Object.entries(G.stats.placed).map(([k, v]) => k + ' ' + v).join(', ')}; кристаллов ${G.crystals.length}<br>`
+    + `отброшено: проход ${G.stats.rejected.route}, середина ${G.stats.rejected.core}, парят ${G.stats.rejected.float}, нет места сверху ${G.stats.rejected.head}<br>`
+    + `законы: врастают ${Math.round(r.laws.embeddedShare * 100)} %, разброс размеров ${r.laws.sizeSpread}, плашмя / ребро / наклон ${r.laws.orientationMix.flat} / ${r.laws.orientationMix.edge} / ${r.laws.orientationMix.tilted}<br>`
     + `до дна: <b>${r.ok ? 'дошёл' : 'нет'}</b>, узлов маршрута ${r.nodesReached}/${r.nodes}, самый большой спуск ${r.maxDrop} м, доступно ${Math.round(r.reachRatio * 100)} % площадок<br>`
     + `генерация ${genMs} мс<br>`
     + `<button id="prev">◀ сид</button><button id="next">сид ▶</button><button id="v">вид: ${view}</button>`;
   document.getElementById('prev').onclick = () => { seed = Math.max(1, seed - 1); upd(); };
   document.getElementById('next').onclick = () => { seed++; upd(); };
   document.getElementById('v').onclick = () => { const vs = ['orbit', 'side', 'top', 'hero']; view = vs[(vs.indexOf(view) + 1) % vs.length]; upd(); };
-  window.__G = { report: r, stats: G.stats, genMs, attempt: G.attempt };
+  window.__G = { report: { ...r, path: r.path.length }, stats: G.stats, genMs, attempt: G.attempt };
 }
 function upd() { location.hash = `seed=${seed}&view=${view}${cut ? '&cut=1' : ''}`; build(); }
 addEventListener('hashchange', () => { const p = new URLSearchParams(location.hash.slice(1)); if ((+p.get('seed') || 1) !== seed || p.get('view') !== view) { seed = +p.get('seed') || 1; view = p.get('view') || 'orbit'; build(); } });

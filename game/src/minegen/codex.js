@@ -1,0 +1,185 @@
+// КОДЕКС ГЕНЕРАЦИИ ШАХТ BEZDNA — единственный источник чисел и правил.
+// Генератор (shaft.js и будущие камеры) берёт параметры ТОЛЬКО отсюда.
+// Документ docs/peak-research/15-kodeks.md собирается из этого файла командой
+//   node docs/peak-research/experiments/codex.mjs doc
+// и руками не правится.
+//
+// Как устроена запись числа: { v: значение или [мин, макс], src: [...], conf }
+//   src  — откуда число: ключи из SOURCES ниже (+ имя скриншота или файла после двоеточия)
+//   conf — насколько ему верить: fact (прямой источник), measured (наше измерение),
+//          derived (вывод из измерений), tune (стартовое значение, подбирать на телефоне)
+// Все размеры — в H (рост героя), если не сказано иное. 1 H = 1,6 м.
+
+export const SOURCES = {
+  'glb.alpine': 'Замеры геометрии PEAK Alpine 114, 1795 камней (03-izmereniya.md §1)',
+  'glb.mesa': 'Замеры геометрии PEAK Mesa 116, 929 основных масс (03-izmereniya.md §2)',
+  'render': 'Рендеры qWojtpl, 40 островов, 320 снимков (03-izmereniya.md §3)',
+  'study': 'Bezdna_PEAK_terrain_study.md из Cave Kit (03-izmereniya.md §4)',
+  'peak.code': 'Устройство генератора PEAK по коду (13-tretiy-zahod.md §2)',
+  'peak.phys': 'Физика PEAK по коду (13-tretiy-zahod.md §3)',
+  'dev': 'Слова разработчиков PEAK (02-kak-ustroen-peak.md, 12-vtoroy-zahod.md)',
+  'scr': 'Скриншоты PEAK (14-skrinshoty.md, папка skrinshoty/)',
+  'exp': 'Наши эксперименты (10-eksperimenty.md)',
+  'bezdna': 'Код и решения Bezdna (player.js, решения Андрюхи)',
+};
+
+// ---------------------------------------------------------------------------
+// 1. Герой: пределы движения. Проверка проходимости использует только их.
+export const HERO = {
+  H: { v: 1.6, unit: 'м', src: ['bezdna:player.js'], conf: 'derived' },
+  step: { v: 0.5, unit: 'м', src: ['bezdna:player.js STEP'], conf: 'fact' },
+  mantle: { v: [0.45, 1.9], unit: 'м', src: ['bezdna:player.js MANTLE'], conf: 'fact' },
+  jumpHeight: { v: 1.64, unit: 'м', src: ['bezdna:player.js JUMP 9.4, GRAV 27'], conf: 'derived' },
+  walkSlope: { v: 42, unit: '°', src: ['bezdna:player.js MAX_SLOPE'], conf: 'fact' },
+  dropComfort: { v: 2.5, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'спуск больше — дороже в поиске пути' },
+  dropMax: { v: 6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'урона от падения нет, но больше 6 м — уже не путь' },
+  headroom: { v: 1.4, src: ['bezdna'], conf: 'tune', note: 'свободно над клеткой, чтобы встать' },
+  climbWalls: { v: false, src: ['bezdna:решение 15.11'], conf: 'fact', note: 'по стенам не лезем; в PEAK лезут всё круче 50°' },
+  peakStandMax: { v: 50, unit: '°', src: ['peak.phys'], conf: 'fact', note: 'для сравнения: в PEAK стоять можно до 50°, хвататься от 50° до 170°' },
+};
+
+// ---------------------------------------------------------------------------
+// 2. Законы: общие правила для любой камеры. У каждого есть проверка (check),
+//    которую считает генератор и пишет в отчёт.
+export const LAWS = [
+  { id: 'embed', text: 'Каждая масса врастает в стену или в соседа', v: [0.35, 0.55], unit: 'доля длины в корне',
+    target: 'центр внутри соседа у 70–82 % крупных масс', src: ['glb.alpine', 'glb.mesa', 'dev', 'peak.code:PSM_RayDirectionOffset'], conf: 'measured', check: 'embeddedShare' },
+  { id: 'noFloat', text: 'Нет камня без опоры', v: 0.12, unit: 'мин. доля объёма в породе', src: ['exp', 'scr'], conf: 'tune', check: 'floating' },
+  { id: 'sizeSpread', text: 'Размеры разные: p90/p10 длины всех масс, включая валуны в швах', v: [4, 7], src: ['glb.alpine', 'glb.mesa'], conf: 'measured', check: 'sizeSpread' },
+  { id: 'neighbour', text: 'Сосед того же порядка размера', v: [0.5, 2.0], unit: 'отношение размеров', src: ['glb.alpine', 'glb.mesa'], conf: 'measured' },
+  { id: 'lieStand', text: 'Плашмя / на ребре / наклонно (без посадочных плит: они плоские по замыслу)', v: { flat: [0.30, 0.47], edge: [0.37, 0.42], steep: [0.09, 0.16] }, src: ['glb.alpine', 'glb.mesa'], conf: 'measured', check: 'orientationMix' },
+  { id: 'stick', text: 'Налипание: следующий бросок может попасть в прошлую массу', v: true, src: ['peak.code:syncTransforms', 'exp'], conf: 'fact' },
+  { id: 'route', text: 'Сначала маршрут, потом камни; капсула маршрута пустая', v: true, src: ['exp'], conf: 'measured', note: 'без маршрута 0 из 8 сидов, с маршрутом 6–10 из 10' },
+  { id: 'topColor', text: 'Верх, где можно стоять, другого цвета (мох, снег, песок)', v: true, src: ['peak.code:_TopColor', 'scr:tropiki-05', 'scr:alpy-sneg-01'], conf: 'fact' },
+  { id: 'seams', text: 'Мелочь — в швах и у корней, почти не пересекается', v: 1, unit: 'пересечений на камень', src: ['glb.mesa'], conf: 'measured' },
+  { id: 'noStair', text: 'Нет лестницы из одинаковых полок', v: 3, unit: 'макс. подряд похожих', src: ['study', 'render'], conf: 'derived' },
+  { id: 'unique', text: 'Каждая масса со своей формой: число граней, скол, сужение, наклон верха', v: true, src: ['scr', 'glb.mesa'], conf: 'derived' },
+  { id: 'frame', text: 'Каркас камеры постоянный, раскладка масс по сиду', v: [0.83, 0.97], unit: 'совпадение силуэта', src: ['render'], conf: 'measured' },
+  { id: 'streams', text: 'Свой поток случайных чисел у каждого этапа', v: true, src: ['peak.code', 'bezdna'], conf: 'fact', note: 'в PEAK поток общий, мы делаем лучше' },
+];
+
+// ---------------------------------------------------------------------------
+// 3. Формации. shape — какой построитель формы, place — как ставится (тип «пушки»).
+//    size: [мин, макс] длины в H; dist — как распределена (logn = логнормально).
+//    orient — доли положений: flat плашмя, edge на ребре, steep наклонно 25–60° (закон lieStand).
+export const FORMATIONS = {
+  shelf: {
+    name: 'Плита-полка', role: 'площадка отдыха и посадки; под ней ниша',
+    shape: 'slab', sides: [5, 9], aspect: { WL: [0.45, 0.85], TL: [0.14, 0.4] }, top: 'flat', taper: [0.7, 1.0], chip: [0.1, 0.35],
+    size: { v: [3, 7], dist: 'logn', src: ['study', 'glb.mesa'], conf: 'tune' },
+    tilt: { v: [0, 14], unit: '°', src: ['study'], conf: 'derived' },
+    orient: { flat: 0.85, steep: 0.15 },
+    place: 'wallRay', embed: [0.35, 0.55], walkTop: true,
+    src: ['glb.alpine:32 % плоских', 'scr:tropiki-05', 'scr:alpy-sneg-07', 'render:kiln'],
+  },
+  rib: {
+    name: 'Ребро на торце', role: 'закрывает обзор, заставляет обходить',
+    shape: 'slab', sides: [5, 8], aspect: { WL: [0.3, 0.6], TL: [0.12, 0.3] }, top: 'edge', taper: [0.6, 0.95], chip: [0.15, 0.4],
+    size: { v: [4, 9], dist: 'logn', src: ['study'], conf: 'tune' },
+    tilt: { v: [0, 38], unit: '°', src: ['study:Kiln 0° или 38°'], conf: 'measured' },
+    orient: { edge: 0.85, steep: 0.15 },
+    place: 'wallRay', embed: [0.35, 0.55],
+    src: ['glb.alpine:42 % на ребре', 'glb.mesa:37 % на ребре', 'scr:alpy-glyby-06'],
+  },
+  bridge: {
+    name: 'Перемычка через пустоту', role: 'развилка верх / низ, вид на следующий ярус',
+    shape: 'beam', sides: [6, 8], aspect: { WL: [0.08, 0.16], TL: [0.06, 0.12] }, top: 'flat', taper: [0.55, 0.8], chip: [0.1, 0.25],
+    size: { v: [10, 22], dist: 'uniform', src: ['study:Kiln рёбра'], conf: 'tune' },
+    tilt: { v: [0, 20], unit: '°', src: ['study'], conf: 'tune' },
+    place: 'span', embed: [0.15, 0.25], walkTop: true, perChamber: [1, 2],
+    src: ['render:kiln-krupno', 'study:5 крупных рёбер на Kiln'],
+  },
+  pillar: {
+    name: 'Столб с головой', role: 'щель «за ребром», ориентир',
+    shape: 'stack', parts: [2, 4], size: { v: [4, 10], dist: 'uniform', src: ['study'], conf: 'tune' },
+    thick: [1, 2], head: [2, 3.5], gapToWall: [0.6, 1.0],
+    place: 'floorUp', embed: [0.2, 0.35], walkTop: true, perChamber: [1, 3],
+    src: ['scr:tropiki-den-06', 'scr:mesa-perehod-01'],
+  },
+  cluster: {
+    name: 'Группа «камень в камне»', role: 'объём стены из нескольких вбитых масс',
+    shape: 'cluster', parts: [2, 4], orient: { flat: 0.3, edge: 0.55, steep: 0.15 }, partScale: [0.5, 1.0], partOffset: [0.2, 0.4],
+    size: { v: [3, 8], dist: 'logn', src: ['glb.alpine', 'glb.mesa'], conf: 'tune' },
+    place: 'wallRay', embed: [0.4, 0.6],
+    src: ['glb.alpine:центр внутри соседа 70 %', 'glb.mesa:82 %', 'scr:alpy-glyby-01', 'scr:alpy-sneg-09'],
+  },
+  boulder: {
+    name: 'Валун на стыке', role: 'мелкий объём в швах, ступенька',
+    shape: 'blob', sides: [7, 11], aspect: { WL: [0.7, 1.0], TL: [0.6, 0.9] }, top: 'round', taper: [0.8, 1.0], chip: [0.05, 0.2],
+    size: { v: [1, 3], dist: 'logn', src: ['study:горячие камни Kiln'], conf: 'tune' }, orient: { flat: 0.4, edge: 0.35, steep: 0.25 },
+    place: 'seam', embed: [0.25, 0.45],
+    src: ['render:kiln-krupno', 'scr:kaldera-01'],
+  },
+  scale: {
+    name: 'Блок стены-чешуи', role: 'обязательный подъём с паузами',
+    shape: 'slab', sides: [4, 6], aspect: { WL: [0.6, 1.0], TL: [0.4, 0.8] }, top: 'flat', taper: [0.85, 1.0], chip: [0.05, 0.2],
+    size: { v: [3, 8], dist: 'logn', src: ['render:mesa-stena-krupno'], conf: 'tune' },
+    orient: { edge: 0.6, flat: 0.25, steep: 0.15 }, overlap: [0.5, 2], place: 'wallRay', embed: [0.4, 0.6], walkTop: true,
+    src: ['render:mesa-stena-krupno', 'scr:mesa-perehod-02'],
+  },
+  arch: {
+    name: 'Арка', role: 'гребень-путь и окно', shape: 'chain', parts: [8, 15], span: [8, 20], thick: [1, 2],
+    place: 'span', perChamber: [0, 1], src: ['render:mesa-alpine-sboku'], conf: 'tune', size: { v: [8, 20], dist: 'uniform', src: ['render'], conf: 'tune' },
+  },
+  overhang: {
+    name: 'Навес', role: 'тесно под, просторно над', shape: 'slab', sides: [5, 8], aspect: { WL: [0.5, 0.9], TL: [0.15, 0.3] }, top: 'flat',
+    size: { v: [4, 8], dist: 'logn', src: ['scr:tropiki-09', 'scr:tropiki-14'], conf: 'tune' }, under: [2, 4], orient: { flat: 0.7, steep: 0.3 }, place: 'wallRay', embed: [0.4, 0.5],
+    src: ['scr:tropiki-09', 'scr:alpy-glyby-05'],
+  },
+  talus: {
+    name: 'Осыпь', role: 'мягкий переход, мелкие ступени', shape: 'blob', sides: [5, 8], aspect: { WL: [0.4, 0.9], TL: [0.25, 0.6] },
+    size: { v: [0.3, 1.5], dist: 'logn', src: ['glb.mesa:материал 1, L/T 3,7'], conf: 'measured' }, place: 'seam', embed: [0.1, 0.3],
+    src: ['glb.mesa'],
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 4. Вид: палитры ярусов и что светится.
+export const LOOK = {
+  palettes: {
+    frost: { rock: [0.17, 0.19, 0.23], top: [0.16, 0.34, 0.33], glow: [0.37, 0.91, 1.0] },
+    iron: { rock: [0.22, 0.17, 0.14], top: [0.30, 0.25, 0.13], glow: [1.0, 0.55, 0.2] },
+    acid: { rock: [0.15, 0.17, 0.13], top: [0.20, 0.32, 0.12], glow: [0.55, 1.0, 0.3] },
+  },
+  glow: { text: 'Светящиеся прожилки и кристаллы — ориентир пути в темноте', src: ['scr:kiln-01', 'scr:tropiki-temno-03'], conf: 'derived' },
+  crystalsPerMass: { v: [0.25, 0.55], src: ['bezdna'], conf: 'tune', note: 'больше у посадочных плит' },
+};
+
+// ---------------------------------------------------------------------------
+// 5. Рецепты камер: порядок этапов. Каждый этап — что ставим, сколько, какой «пушкой».
+//    deck — точное число (как колода у PEAK), mix — доли для заполнения бросками.
+export const CHAMBERS = {
+  shaft: {
+    name: 'Ствол (по мотивам The Kiln)', palette: 'frost',
+    frame: { height: { v: 40, src: ['bezdna'], conf: 'tune' }, radius: { v: 8.5, src: ['study:12–25 H ширина'], conf: 'tune' },
+      openCore: { v: 0.42, unit: 'доля радиуса', src: ['bezdna:Made in Abyss — видно вниз'], conf: 'tune' }, axisWander: 1.9 },
+    route: { kind: 'spiral', stepDown: [0.75, 2.4], stepArc: [2.2, 3.8], upChance: 0.12, turnChance: 0.25, inset: [1.4, 2.4], src: ['exp', 'render:kiln'], conf: 'tune' },
+    stages: [
+      { id: 'landings', what: 'shelf', how: 'underRoute', note: 'посадочная плита под каждым узлом маршрута' },
+      { id: 'skeleton', what: 'bridge', how: 'deck', count: [1, 2], note: 'рёбра-перемычки через ствол (скелет Kiln), над маршрутом' },
+      { id: 'pillars', what: 'pillar', how: 'deck', count: [1, 2] },
+      { id: 'masses', what: 'mix', how: 'axisLine', throws: 240, mix: { shelf: 0.34, rib: 0.22, cluster: 0.18, scale: 0.12, overhang: 0.06, boulder: 0.08 },
+        note: 'линия по оси ствола, лучи наружу (линейный спаунер PEAK)' },
+      { id: 'seams', what: 'boulder', how: 'seam', throws: 60, note: 'валуны на стыках масс' },
+      { id: 'details', what: 'crystals', how: 'sides' },
+      { id: 'validate', what: 'path', how: 'voxel', voxel: 0.5, retries: 6 },
+    ],
+    src: ['render:kiln-krupno', 'scr:kiln-01', 'scr:kiln-02', 'peak.code:PropSpawner_Line'],
+  },
+  wall: { name: 'Стена-чешуя (Mesa)', palette: 'iron', status: 'план', stages: ['route', 'scale deck', 'arch 1', 'pillars', 'details', 'validate'], src: ['render:mesa-stena-krupno'] },
+  rubble: { name: 'Мостовая над опасным дном (Caldera)', palette: 'iron', status: 'план', openFromAbove: { v: [0.02, 0.06], src: ['render'], conf: 'measured' }, src: ['scr:kaldera-01'] },
+  hall: { name: 'Зал с островами (Gloom)', palette: 'acid', status: 'план', openFromAbove: { v: [0.52, 0.69], src: ['render'], conf: 'measured' } },
+  gallery: { name: 'Галерея с выносом (Tropics)', palette: 'acid', status: 'план', src: ['scr:tropiki-09'] },
+};
+
+// ---------------------------------------------------------------------------
+// 6. Проверка: что считаем «хорошей» камерой.
+export const VALIDATE = {
+  reachBottom: { v: true, src: ['bezdna'], conf: 'fact' },
+  maxDropOnPath: { v: 6, unit: 'м', src: ['bezdna'], conf: 'tune' },
+  minReachShare: { v: 0.6, unit: 'доля площадок', src: ['exp'], conf: 'tune' },
+  embeddedShare: { v: [0.6, 0.9], src: ['glb.alpine', 'glb.mesa'], conf: 'measured', note: 'доля масс, у которых заметная часть внутри соседа или стены' },
+  sizeSpread: { v: [3.5, 8], src: ['glb.alpine', 'glb.mesa'], conf: 'measured' },
+};
+
+export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE };
