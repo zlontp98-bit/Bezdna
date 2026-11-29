@@ -17,6 +17,8 @@ export const U = {
   uAbyssB: { value: new THREE.Color(0.17, 0.30, 0.38) },
   uFogDen: { value: 0.0021 },
   uTime: { value: 0 },
+  uPit: { value: new THREE.Vector4(0, 0, 1, 0) },    // яма пещеры (cave.js): центр xz, ось ямы (cos, sin)
+  uPitR: { value: new THREE.Vector4(1, 1, -1e4, 0) }, // полуоси вдоль и поперёк, высота красного облака
   uSat: { value: 1 },
   uZenith: { value: new THREE.Color(0.22, 0.47, 0.86) },
   uShadow: { value: null },
@@ -145,6 +147,7 @@ uniform vec3 uSun, uSunCol, uAmbHi, uAmbLo, uFogCol, uAbyssA, uAbyssB;
 uniform float uFogDen, uTime, uExt, uSat;
 uniform vec3 uZenith;
 uniform vec4 uLure;
+uniform vec4 uPit, uPitR;
 #define GLOW_N ${GLOW_N}
 uniform vec4 uGlowP[8]; uniform vec3 uGlowC[8]; uniform vec4 uGlowB;
 uniform sampler2D uShadow, uShadowH, uNoise, uDetail, uLeaf, uBark, uWater, uWet;
@@ -186,23 +189,21 @@ vec3 waterTex(vec2 xz, float speed){
   vec3 b = texture2D(uWater, q * vec2(-0.53, 0.53) + vec2(0.31, -uTime * speed * 0.55)).rgb; // второй слой чуть другим масштабом и медленнее
   return a * 0.62 + b * 0.38;
 }
-// Воздух шахт: тёплая тёмная дымка в ходах; в Красной пропасти (центр 150, −25, полуоси 52 × 46 — как в
-// mines.js CHASM) — красный свет снизу и лежащий красный туман у дна (−322 м): плотность по высоте —
-// экспонента, её интеграл вдоль луча считается точно, без шагов.
-// насколько точка в лавовой пещере (0..1) и уровень лавы в ней
+// Воздух пещеры: тёплая тёмная дымка в ходах; в яме (cave.js PIT, uPit/uPitR) — красный свет снизу и
+// лежащее красное облако (uPitR.z): плотность по высоте — экспонента, её интеграл вдоль луча считается точно, без шагов.
 vec3 mineFog(vec3 c, vec3 w, float d){
-  vec2 C = vec2(150.0, -25.0), R = vec2(52.0, 46.0);
-  float ce = length((w.xz - C) / R);
-  float inCh = 1.0 - smoothstep(0.92, 1.3, ce);
-  // свет снизу: чем ближе к туману, тем краснее и ярче (стены подсвечены как от лавы)
-  float red = inCh * (0.12 * smoothstep(-170.0, -240.0, w.y) + 0.9 * smoothstep(-240.0, -318.0, w.y));
+  vec2 dp = w.xz - uPit.xy;
+  float ce = length(vec2(dot(dp, uPit.zw), dot(dp, vec2(-uPit.w, uPit.z))) / uPitR.xy);
+  float inCh = 1.0 - smoothstep(0.92, 1.6, ce), yc = uPitR.z;
+  // свет снизу: чем ближе к облаку, тем краснее и ярче (стены подсвечены снизу)
+  float red = inCh * (0.12 * smoothstep(yc + 70.0, yc + 22.0, w.y) + 0.9 * smoothstep(yc + 22.0, yc - 4.0, w.y));
   c += (c*1.6 + 0.04) * vec3(1.0, 0.22, 0.07) * red * 1.3;
-  // в пропасти воздух — светящаяся красная мгла: дальнее тонет в красном, ближнее — тёмный силуэт
-  float den = mix(0.016, 0.0085, inCh);
-  vec3 fc = mix(vec3(0.15, 0.18, 0.23), mix(vec3(0.30, 0.06, 0.04), vec3(0.85, 0.18, 0.06), smoothstep(-200.0, -312.0, w.y)), inCh);
+  // в яме воздух — светящаяся красная мгла: дальнее тонет в красном, ближнее — тёмный силуэт
+  float den = mix(0.03, 0.0085, inCh);
+  vec3 fc = mix(vec3(0.05, 0.032, 0.034), mix(vec3(0.30, 0.06, 0.04), vec3(0.85, 0.18, 0.06), smoothstep(yc + 40.0, yc + 6.0, w.y)), inCh);
   c = mix(c, fc, 1.0 - exp(-d * den));
   if (inCh > 0.0) {
-    float y0 = -322.0, H = 8.0;
+    float y0 = yc, H = 8.0;
     float ya = cameraPosition.y - y0, yb = w.y - y0;
     if (min(ya, yb) < 40.0) {
       float dy = yb - ya;
@@ -234,11 +235,11 @@ vec3 applyFog(vec3 c, vec3 w){
 #endif
   // чем глубже, тем темнее: свет сверху туда почти не доходит
   c *= mix(1.0, 0.86, smoothstep(-12.0, -60.0, w.y));
-  // Шахты под озером (mines.js): камера ниже −190 м и не в колодце шахты — там совсем темно,
+  // Пещера после озера (cave.js): камера ниже −190 м и не в колодце шахты — там совсем темно,
   // светят только фонари, кристаллы, фонарик героя и красный туман пропасти
   float mineK = (1.0-smoothstep(-173.0,-160.0,cameraPosition.y)) * smoothstep(52.0, 64.0, length(cameraPosition.xz));
   // Warm lamps sit on a cooler local shadow floor, even in low-power mode.
-  c += mineK * (c*0.16 + vec3(0.06,0.075,0.10));
+  c += mineK * (c*0.16 + vec3(0.03,0.026,0.026));
   float deep = smoothstep(-18.0, -70.0, w.y);
   // Тёплый свет фонарика: освещает всё вокруг героя метров на семь, но не слепит.
   //  — вплотную к лампочке (сам герой, его голова) свет втрое слабее — герой виден, но не горит;

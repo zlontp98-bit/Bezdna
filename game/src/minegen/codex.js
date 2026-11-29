@@ -432,7 +432,7 @@ export const FUSED = {
       cuts: { v: [7, 10], src: ['scr:alpy-granenaya-glyba', 'scr:alpy-navisanie-granyami'], conf: 'tune' },
       cutDepth: { v: [0.5, 0.75], src: ['scr:alpy-granenaya-glyba'], conf: 'tune' }, edge: { v: 0.03, src: ['scr:alpy-granenaya-glyba'], conf: 'tune', note: 'скругление ребра, доля радиуса' } },
   },
-  mesh: { cell: { v: 0.6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'шаг сетки макета; в игре 1–1,5 м (mines.js CS)' } },
+  mesh: { cell: { v: 0.6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'шаг сетки макета; в игре 1,2 м (cave.js CELL)' } },
 };
 
 // ---------------------------------------------------------------------------

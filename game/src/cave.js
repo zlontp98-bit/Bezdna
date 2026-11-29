@@ -1,0 +1,230 @@
+// ПЕЩЕРА ПОСЛЕ ОЗЕРА: слитный рельеф из minegen (cave2.js + fused.js), одинаковый у всех игроков.
+// Оба туннеля от озера ведут в неё (A — на верхнюю линию, B — на среднюю). Ходы 16–22 м, залы,
+// спуски уступами, щели, которые вдруг открываются в огромное, яма с красным облаком и полками по стенам
+// (упал в облако — смерть, просыпаешься на последнем уступе), нижняя линия и колодец по глыбам до −350 м,
+// внизу завал (будущий вход дальше). Ни лестниц, ни обстановки — только камень.
+//
+// Пещера задана сразу в координатах мира. Поле считается на разреженной сетке 1,2 м (sparse.js: только
+// кубики у стенок) понемногу каждый кадр, пока герой наверху; когда готово — сетка поверхности кусками
+// по 30 м (камера отсекает невидимые и дальние) и пол под ногами (terrainAt → setMineSpace).
+// Первые метры туннелей у озера (арка и труба) рисует tunnels.js, поле там повторяет их ход точно.
+import * as THREE from '../vendor/three.min.js';
+import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './terrain.js';
+import { chunkMesh } from './chunks.js';
+import { buildCave2 } from './minegen/cave2.js';
+import { sparseJob } from './minegen/sparse.js';
+import { U, mat, LITE } from './shaders.js';
+
+// Пещера одна на всех: seed выбран заранее, проверен ботом (все узлы проходятся пешком)
+export const CAVE_SEED = 3, CELL = 1.2, CHUNK = 30;
+export const MINE_LIGHTS = [];
+export const TUBE_T = 6;   // до этого места по туннелю ход рисует tunnels.js (труба), дальше — пещера
+export const PIT = { x: 0, z: 0, rx: 1, rz: 1, ca: 1, sa: 0, cloud: -1e9 };
+let W = null, J = null, G = null, group = null;
+const meshes = [];
+
+// ---- ход туннеля у устья: точная форма хода игры (стены — суперэллипс, как у трубы tunnels.js) ----
+// d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 11 м плавно переходит в ход пещеры)
+function tubeField(x, y, z) {
+  for (const T of TUNNELS) {
+    if (!T.ready) continue;
+    const [t, w] = tunLocal(T, x, z);
+    if (t < -3 || t > 11) continue;
+    const tt = Math.max(0, t), c = tunC(T, tt), hw = tunHW(T, tt), H = tunH(T, tt), u = w - c;
+    if (Math.abs(u) > hw + 10) continue;
+    const f = tunFloor(T, tt, w), e = Math.sqrt((u / hw) ** 4 + Math.max(0, (y - f) / H) ** 2);
+    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.3, t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф
+    return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 4)) };
+  }
+  return null;
+}
+// треугольник в первых метрах туннеля — его рисует труба tunnels.js
+function inTube(x, y, z) {
+  for (const T of TUNNELS) {
+    const [t, w] = tunLocal(T, x, z);
+    if (t < TUBE_T && t > -6 && Math.abs(w - tunC(T, Math.max(0, t))) < tunHW(T, Math.max(0, t)) + 5 && y < T.F0 + T.H * 2.2) return true;
+  }
+  return false;
+}
+
+// ---- пол под ногами: поле с сетки, ищем пол под точкой ----
+function caveSpace(x, z, y) {
+  if (!G) return null;
+  const b = G.b;
+  if (x < b.x[0] || x > b.x[1] || z < b.z[0] || z > b.z[1] || y > b.y[1] - G.cell) return null;
+  if (y < b.y[0]) return b.y[0] - 60;
+  const s0 = G.sample(x, y, z);
+  if (s0 < 0) {
+    // ноги в камне: если выше (до 3 м) воздух — это уступ (перешагнуть, залезть или, если герой сам
+    // оказался в камне, вытолкнуть его наверх); выше — стена. Раньше смотрели только на 0,6 м: застрявшего
+    // в глыбе героя рельеф выкидывал на поверхность
+    let yp = y, sp = s0;
+    for (let yy = y + 0.6; yy < y + 3.05; yy += 0.6) {
+      const s = G.sample(x, yy, z);
+      if (s >= 0) return yp + (yy - yp) * sp / (sp - s);
+      yp = yy; sp = s;
+    }
+    return null;
+  }
+  // в воздухе: вниз шагами сетки до камня
+  let yp = y, sp = s0;
+  for (let yy = y - G.cell; yy > b.y[0]; yy -= G.cell) {
+    const s = G.sample(x, yy, z);
+    if (s < 0) return yy + (yp - yy) * s / (s - sp);
+    yp = yy; sp = s;
+  }
+  return b.y[0] - 60;                                   // пола нет — падаешь
+}
+
+// ---- вид: тёмная пещера (как в макете fused.html, look=mine) ----
+// стены — влажный камень, пол — крошка, верх глыб — корка; в щелях темнее (AO по полю);
+// пятнами светятся прожилки (маска cave-veins). Свет — слабый общий, фонарь героя и красное зарево ямы (applyFog).
+// У устьев туннелей светлее: туда ещё доходит свет из шахты (стык с трубой tunnels.js).
+function caveMaterial() {
+  const ld = new THREE.TextureLoader(), tx = (f) => { const t = ld.load('./assets/minegen/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  return mat({
+    defines: LITE ? { LITE: 1 } : {},
+    uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') } },
+    vertexShader: /* glsl */ `
+      attribute vec2 aB; varying vec2 vB; varying vec3 vW; varying vec3 vN;
+      void main(){ vW = position; vN = normal; vB = aB; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tF, tC, tV, tR;
+      varying vec2 vB; varying vec3 vW; varying vec3 vN;
+      float tri(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy*s).r*w.x + texture2D(t, p.xz*s).r*w.y + texture2D(t, p.xy*s).r*w.z; }
+      void main(){
+        vec3 n = normalize(vN);
+        if (!gl_FrontFacing) n = -n;
+        vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
+        // средние яркости текстур: 0.344 камень, 0.343 пол, 0.51 корка (codex LOOK.textures)
+        float rk = tri(tR, vW, w, 0.2) / 0.344;
+        #ifndef LITE
+        rk = rk*0.6 + tri(tR, vW, w, 0.526) / 0.344 * 0.4;
+        #endif
+        float up = smoothstep(0.55, 0.8, n.y), isB = step(0.25, vB.y), cr = 1.0, t = rk;
+        if (up > 0.01) {
+          float fl = texture2D(tF, vW.xz / 3.0).r / 0.343;
+          cr = texture2D(tC, vW.xz / 3.5).r / 0.51;
+          t = mix(rk, mix(fl, cr, isB), up);
+        }
+        float ao = 1.0 - vB.x, h = vB.y > 0.25 ? (vB.y - 0.5) * 2.0 : 0.5;
+        float k = (0.35 + 0.65*pow(ao, 1.3)) * (0.72 + 0.56*h);
+        vec3 alb = vec3(0.16*(1.0 + 0.08*(h - 0.5)), 0.162, 0.18*(1.0 - 0.08*(h - 0.5))) * k * max(0.0, 1.0 + 1.5*(t - 1.0));
+        alb = mix(alb, vec3(0.3, 0.28, 0.25) * cr * (0.5 + alb.g*2.0), up * isB * 0.6);
+        alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
+        float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
+        vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 2.4*mouth);
+        // прожилки: только пятнами и почти не на полу
+        float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth);
+        if (zone > 0.0) {
+          float line = tri(tV, vW, w, 1.0/4.5);
+          vec3 vc = mix(vec3(1.0, 0.45, 0.12), vec3(0.2, 0.85, 0.9), step(0.7, vnoise(vW.xz/23.0 + 5.0 + vW.y*0.03)));
+          c += vc * (line * 1.6 + 0.03) * zone;
+        }
+        gl_FragColor = vec4(applyFog(c, vW), 1.0);
+      }`,
+  });
+}
+// красное облако вместо дна ямы: плоскость под облаком; цвет даёт красная мгла (mineFog)
+function pitFloor() {
+  const g = new THREE.CircleGeometry(1, 48); g.rotateX(-Math.PI / 2);
+  g.scale(PIT.rx * 1.15, 1, PIT.rz * 1.15);
+  const m = new THREE.Mesh(g, mat({
+    vertexShader: /* glsl */ `varying vec3 vW; void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+    fragmentShader: /* glsl */ `varying vec3 vW; void main(){ gl_FragColor = vec4(applyFog(vec3(0.55, 0.08, 0.03), vW), 1.0); }`,
+  }));
+  m.position.set(PIT.x, PIT.cloud - 7, PIT.z);
+  return m;
+}
+
+// ---- сборка: сразу только план; поле и сетка — понемногу (caveTick) ----
+export function buildMines(scene) {
+  const t0 = performance.now();
+  W = buildCave2(CAVE_SEED, { tube: tubeField });
+  const P = W.plan.pit;
+  Object.assign(PIT, { x: P.c[0], z: P.c[2], rx: P.r[0], rz: P.r[2], ca: 1, sa: 0, cloud: P.cloud });
+  if (U.uPit) { U.uPit.value.set(PIT.x, PIT.z, 1, 0); U.uPitR.value.set(PIT.rx, PIT.rz, PIT.cloud, 0); }
+  group = new THREE.Group(); group.userData.mine = true;
+  group.add(pitFloor());
+  scene.add(group);
+  J = sparseJob(W, CELL);
+  buildMines.world = W; buildMines.job = J;
+  buildMines.stats = { seed: CAVE_SEED, boulders: W.boulders.length, ms: Math.round(performance.now() - t0) };
+  return buildMines.stats;
+}
+buildMines.finish = () => caveTick(Infinity);
+
+// шаг стройки: ms — сколько можно потратить в этом кадре. true — пещера готова
+export function caveTick(ms) {
+  if (G) return true;
+  if (!J) return false;
+  if (!J.step(ms)) return false;
+  const t0 = performance.now();
+  G = J.G;
+  makeMeshes();
+  setMineSpace(caveSpace);
+  Object.assign(buildMines.stats, { evals: J.evals, bricks: J.bricks, chunks: meshes.length, tris: J.idx.length / 3, meshMs: Math.round(performance.now() - t0) });
+  console.log('> пещера готова', JSON.stringify(buildMines.stats));
+  return true;
+}
+export const caveProgress = () => (G ? 1 : J ? J.progress() : 0);
+
+// треугольники — по кускам 30 м (по центру треугольника), у каждого куска свои вершины (индексная сетка)
+function makeMeshes() {
+  const pos = J.pos, nor = J.nor, ao = J.ao, who = J.who, idx = J.idx, b = G.b, buckets = new Map();
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b1 = idx[t + 1] * 3, c1 = idx[t + 2] * 3;
+    const cx = (pos[a] + pos[b1] + pos[c1]) / 3, cy = (pos[a + 1] + pos[b1 + 1] + pos[c1 + 1]) / 3, cz = (pos[a + 2] + pos[b1 + 2] + pos[c1 + 2]) / 3;
+    if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz)) continue;
+    const key = Math.floor((cx - b.x[0]) / CHUNK) + ',' + Math.floor((cy - b.y[0]) / CHUNK) + ',' + Math.floor((cz - b.z[0]) / CHUNK);
+    let l = buckets.get(key); if (!l) buckets.set(key, l = []);
+    l.push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  const material = caveMaterial(), remap = new Int32Array(pos.length / 3).fill(-1);
+  for (const list of buckets.values()) {
+    const vs = [];
+    for (const v of list) if (remap[v] < 0) { remap[v] = vs.length; vs.push(v); }
+    const n = vs.length, p = new Float32Array(n * 3), q = new Float32Array(n * 3), ab = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const v = vs[i];
+      p[i * 3] = pos[v * 3]; p[i * 3 + 1] = pos[v * 3 + 1]; p[i * 3 + 2] = pos[v * 3 + 2];
+      q[i * 3] = nor[v * 3]; q[i * 3 + 1] = nor[v * 3 + 1]; q[i * 3 + 2] = nor[v * 3 + 2];
+      ab[i * 2] = 1 - ao[v];                            // aB.x — затенение щелей (AO по полю)
+      const w = who[v]; ab[i * 2 + 1] = w < 0 ? 0 : 0.5 + 0.5 * (((w * 2654435761) >>> 0) / 4294967296);   // aB.y — глыба (оттенок) или 0 — земля
+    }
+    const ix = n > 65535 ? new Uint32Array(list.length) : new Uint16Array(list.length);
+    for (let i = 0; i < list.length; i++) ix[i] = remap[list[i]];
+    for (const v of vs) remap[v] = -1;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(q, 3));
+    g.setAttribute('aB', new THREE.BufferAttribute(ab, 2));
+    g.setIndex(new THREE.BufferAttribute(ix, 1));
+    const m = chunkMesh(g, material);
+    m.userData.mine = true; m.userData.r = g.boundingSphere.radius;
+    m.layers.set(1);                                    // слой «под землёй» (main.js setupZones: L_UNDER)
+    group.add(m); meshes.push(m);
+  }
+  buildMines.meshes = meshes;
+}
+// дальние куски не рисуем: в пещере темно и дымно, дальше ~100 м всё равно ничего не видно
+const VIEW = LITE ? 85 : 115;
+export function caveCull(cam) {
+  for (const m of meshes) m.visible = cam.y < -120 && m.position.distanceTo(cam) - m.userData.r < VIEW;
+}
+
+// камень ли в точке мира (по сетке поля)
+export function caveSolid(x, y, z) {
+  if (!G) return false;
+  const b = G.b;
+  if (x < b.x[0] || x > b.x[1] || y < b.y[0] || y > b.y[1] || z < b.z[0] || z > b.z[1]) return false;
+  return G.sample(x, y, z) < 0;
+}
+// смерть: упал в красное облако ямы (в колодце облака нет — там до −350 м спускаются по глыбам)
+export function inDeadlyFog(p) {
+  if (!W || p.y > PIT.cloud + 0.5) return false;
+  return Math.hypot((p.x - PIT.x) / PIT.rx, (p.z - PIT.z) / PIT.rz) < 1.3;
+}
+// точки пещеры в мире (для ботов и проверок): пещера уже в мировых координатах
+export const caveToWorld = (p) => [p[0], p[1], p[2]];
+export const mineFloor = (x, z, y) => caveSpace(x, z, y);

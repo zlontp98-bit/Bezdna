@@ -54,7 +54,7 @@ export function planCave(seed, attempt = 0) {
       if (kind === 'crack') cracks.push({ from: [a[0], a[1], a[2] + Math.sign(b[2] - a[2]) * up.hw * 0.5], to: [b[0], b[1], b[2] - Math.sign(b[2] - a[2]) * dn.hw * 0.4], hw: R(r, V(C.crack.hw)), hh: 6, step: R(r, V(C.crack.step)) });
       else {
         const wy = b[1] + R(r, V(C.window.height)), side = Math.sign(a[2] - b[2]);
-        windows.push({ from: [b[0], wy, b[2] + side * dn.hw * 0.6], to: [a[0], a[1], a[2] - side * up.hw * 0.4], base: [b[0] + 2, b[1], b[2] - side * 1.5], hw: 2.4, hh: 2.6 });
+        windows.push({ from: [b[0], wy, b[2] + side * dn.hw * 0.6], to: [a[0], a[1], a[2] - side * up.hw * 0.4], base: [b[0] + 2, b[1], b[2] - side * 1.5], hw: 2.8, hh: 3.4 });   // окно с запасом: в игре сетка 1,2 м
       }
     }
   }
@@ -82,18 +82,22 @@ export function planCave(seed, attempt = 0) {
 }
 
 // ---- поле ----
-export function buildCave(seed = 1, attempt = 0) {
+// opts.air(x, y, z) — доп. воздух (вход из туннеля игры): > 0 внутри, без шума стен
+export function buildCave(seed = 1, attempt = 0, opts = {}) {
   const P = planCave(seed, attempt), r = rng(seed * 104729 + attempt * 7 + 7), S = seed * 17 + attempt;
   const segs = [];
   for (const L of P.lines) for (let i = 0; i + 1 < L.pts.length; i++) segs.push({ a: L.pts[i], b: L.pts[i + 1], hw: L.hw, hh: L.hh, kind: 'line' });
   for (const c of P.cracks) segs.push({ a: c.from, b: c.to, hw: c.hw, hh: c.hh, kind: 'crack', step: c.step });
-  for (const w of P.windows) segs.push({ a: w.from, b: w.to, hw: w.hw, hh: w.hh, kind: 'window' });
+  for (const w of P.windows) {   // окно: сперва ровный порог на высоте окна (с верхней ступени — подтянуться), потом подъём к верхней линии
+    const dx = w.to[0] - w.from[0], dz = w.to[2] - w.from[2], L = Math.hypot(dx, dz) || 1, m = [w.from[0] + dx / L * 3.5, w.from[1], w.from[2] + dz / L * 3.5];
+    segs.push({ a: w.from, b: m, hw: w.hw, hh: w.hh, kind: 'window' }, { a: m, b: w.to, hw: w.hw, hh: w.hh, kind: 'window', step: V(CAVE.crack.step)[0] });   // подъём уступами, как щель
+  }
   for (const [a, b] of P.farWindows) segs.push({ a, b, hw: 3.2, hh: 3.2, kind: 'far' });
   for (const s of segs) { s.x0 = Math.min(s.a[0], s.b[0]) - s.hw - 6; s.x1 = Math.max(s.a[0], s.b[0]) + s.hw + 6; s.z0 = Math.min(s.a[2], s.b[2]) - s.hw - 6; s.z1 = Math.max(s.a[2], s.b[2]) + s.hw + 6; s.y0 = Math.min(s.a[1], s.b[1]) - 4; s.y1 = Math.max(s.a[1], s.b[1]) + s.hh * 2 + 4; }
   const segAir = (s, x, y, z) => {
     const g = segInfo([x, y, z], s.a, s.b);
     let fy = g.fy;
-    if (s.kind === 'crack') { const n = Math.max(1, Math.round(Math.abs(s.a[1] - s.b[1]) / s.step)); fy = s.a[1] + (s.b[1] - s.a[1]) * Math.min(1, Math.floor(g.t * n + 0.5) / n); }
+    if (s.step) { const n = Math.max(1, Math.round(Math.abs(s.a[1] - s.b[1]) / s.step)); fy = s.a[1] + (s.b[1] - s.a[1]) * Math.min(1, Math.floor(g.t * n + 0.5) / n); }
     if (s.kind === 'line') fy += 1.1 * fbm(x / 9, 0.3, z / 9, S + 5);
     const cy = fy + s.hh * 0.55;
     return smax((Math.hypot(g.hd / s.hw, (y - cy) / s.hh) - 1) * Math.min(s.hw, s.hh), fy - y, 0.8);
@@ -104,7 +108,7 @@ export function buildCave(seed = 1, attempt = 0) {
   // ---- глыбы и формы ----
   const B = [], extra = [];   // extra — формы со своим полем (столбы в яме)
   const add = (tier, sz, x, y, z, ex) => { const b = makeBoulder(r, tier, sz, x, y, z, { id: B.length, ...ex }); B.push(b); return b; };
-  const pts = [...P.chokes.map((c) => c.at), ...P.windows.flatMap((w) => [w.base, w.to]), ...P.cracks.flatMap((c) => [c.from, c.to]), ...P.lines.map((L) => L.ledge)];
+  const pts = [...P.chokes.map((c) => c.at), ...P.windows.flatMap((w) => [w.base, w.to]), ...P.cracks.flatMap((c) => [c.from, c.to]), ...P.lines.map((L) => L.ledge), P.entry];
   const nearNode = (x, y) => pts.some((q) => Math.abs(x - q[0]) < 8 && Math.abs(y - q[1]) < 4);
   const C = CAVE;
   for (const s of segs) {
@@ -142,10 +146,12 @@ export function buildCave(seed = 1, attempt = 0) {
   }
   // окна: ступени-глыбы под ними
   for (const w of P.windows) {
-    const [bx, by, bz] = w.base, [wx, wy, wz] = w.from, n = Math.ceil((wy - by) / 1.6);
+    // ступени идут от основания до самого порога окна (последняя — вплотную к стене под ним)
+    const dx = w.to[0] - w.from[0], dz = w.to[2] - w.from[2], dl = Math.hypot(dx, dz) || 1;
+    const [bx, by, bz] = w.base, wy = w.from[1], wx = w.from[0] + dx / dl * 1.5, wz = w.from[2] + dz / dl * 1.5, n = Math.ceil((wy - by) / 1.6);
     for (let i = 1; i <= n; i++) {
-      const t = i / (n + 0.6), top = by + (wy - by) * i / n - 0.1;
-      const b = add(1, 2.2 + (n - i) * 0.4, bx + (wx - bx) * t * 0.5 + 2.2 * (i % 2 ? 1 : -1), 0, bz + (wz - bz) * t * 0.5, { cuts: [] }); b.top = 0.8; b.tilt = 0;
+      const t = i / n, top = by + (wy - by) * i / n - 0.1;
+      const b = add(1, 2.2 + (n - i) * 0.4, bx + (wx - bx) * t + 1.2 * (i % 2 ? 1 : -1) * (1 - t), 0, bz + (wz - bz) * t, { cuts: [] }); b.top = 0.8; b.tilt = 0;
       b.y = top - b.ry * b.top;
     }
   }
@@ -169,8 +175,14 @@ export function buildCave(seed = 1, attempt = 0) {
   const field = (x0, y, z0, out) => {
     const x = x0 + 1.2 * n3(x0 / 12, y / 12, z0 / 12, S + 21), z = z0 + 1.2 * n3(x0 / 12, y / 12, z0 / 12, S + 22);
     let air = pitAir(x, y, z);
-    for (const s of segs) { if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1 || y < s.y0 - 6 || y > s.y1 + 6) continue; air = smin(air, segAir(s, x, y, z), s.kind === 'line' ? 3 : 1.2); }
-    air += V(C.wall.amp) * fbm(x / V(C.wall.len), y / V(C.wall.len), z / V(C.wall.len), S + 3);
+    let quiet = 0;   // у окна шум стен почти гасим: иначе он ломает уступы подъёма (выше подтягивания)
+    for (const s of segs) {
+      if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1 || y < s.y0 - 6 || y > s.y1 + 6) continue;
+      air = smin(air, segAir(s, x, y, z), s.kind === 'line' ? 3 : 1.2);
+      if (s.kind === 'window') quiet = Math.max(quiet, Math.min(1, Math.max(0, 1 - (segInfo([x, y, z], s.a, s.b).hd - s.hw) / 3)));
+    }
+    air += V(C.wall.amp) * fbm(x / V(C.wall.len), y / V(C.wall.len), z / V(C.wall.len), S + 3) * (1 - 0.8 * quiet);
+    if (opts.air) { const ta = opts.air(x0, y, z0); if (ta > -8) air = smin(air, -ta, 2); }   // air тут < 0 в воздухе
     let d = -air, who = -1, best = d;
     for (const e of extra) if (x > e.box[0] && x < e.box[1] && z > e.box[2] && z < e.box[3]) d = smin(d, e.f(x, y, z), 2);
     const list = buck.get(Math.floor(x / CB) * 1000 + Math.floor(z / CB));
@@ -210,10 +222,10 @@ export function reachNodes(M, C, nodes) {
 }
 
 // собрать пещеру по seed: попытки, пока все узлы не проходятся пешком (не больше tries)
-export function buildValidCave(seed, cell, meshFused, walkCheck, tries = 6) {
+export function buildValidCave(seed, cell, meshFused, walkCheck, tries = 6, opts = {}) {
   let last = null;
   for (let at = 0; at < tries; at++) {
-    const W = buildCave(seed, at), M = meshFused(W, cell), P = W.plan;
+    const W = buildCave(seed, at, opts), M = meshFused(W, cell), P = W.plan;
     const C = walkCheck(W, M, [P.entry[0] + 2, P.entry[2]]), nodes = reachNodes(M, C, caveNodes(P));
     last = { W, M, C, nodes, attempt: at };
     if (nodes.every((n) => n.ok)) return last;
