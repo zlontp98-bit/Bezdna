@@ -25,7 +25,7 @@ import { planDeep, Deep, deepRocks } from './deep.js';
 import { Jellies } from './jelly.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
-import { buildMines, MINE_LIGHTS, inDeadlyFog } from './cave.js';
+import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull } from './cave.js';
 import { buildVines } from './vines.js';
 import { buildLanterns, buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -159,7 +159,7 @@ async function build() {
   buildTunnels(scene);         // два больших туннеля из шахты у дна: арка в стене, ход полого вниз, глыбы по стенам
   await loadStep(44, 'Роем пещеру…');
   const underFrom = scene.children.length;
-  console.log('> пещера', JSON.stringify(buildMines(scene)));   // пещера после озера: вход из конца первого туннеля, линии, щели, окна, яма с красным облаком
+  console.log('> пещера', JSON.stringify(buildMines(scene)));   // пещера после озера: план сразу, поле и сетка — понемногу каждый кадр (caveTick)
   const underObjs = scene.children.slice(underFrom);
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
@@ -678,6 +678,9 @@ function frame(now) {
   clouds.rotation.y += dt * 0.003;
 
   updateZones();
+  // пещера строится понемногу (на телефоне всего ~15 с работы): наверху — 6 мс в кадр, в провале — 20 мс, а если герой уже ушёл в туннель — сразу целиком
+  { const p = player.pos, deepIn = p.y < -165 && Math.hypot(p.x, p.z) > 62;
+    if (caveTick(deepIn ? Infinity : p.y < -60 ? 20 : 6)) caveCull(camera.position); }
   renderer.render(scene, camera);
   hands.render(renderer, camera);
   updateSound(dt, player, camera, !falling && !creative.on); // руки от первого лица — поверх всего
