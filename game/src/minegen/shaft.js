@@ -222,6 +222,63 @@ function build(seed, C, opt) {
         if (ok) k++;
       }
     },
+    // Альпы: огромные глыбы из стены; у части — сосед вдоль стены через щель-«камин» 1–2 H
+    blocks(st, r) {
+      const F = FORMATIONS.block;
+      for (let n = 0; n < st.throws; n++) {
+        const yy = 3 + r() * (HT - 6), a2 = r() * TAU, [hx, hz, ax, az] = rayFromAxis(yy, a2);
+        const { f, L } = formAtWall('block', r, hx, yy, hz, a2);
+        const tip = Math.hypot(f.c[0] - Math.cos(a2) * L / 2 - ax, f.c[2] - Math.sin(a2) * L / 2 - az);
+        if (tip < coreR) { stats.rejected.core++; continue; }
+        if (!tryPlace('block', f, 'blocks', { walkTop: true })) continue;
+        if (r() > st.pairChance) continue;
+        // сосед: вдоль стены на полширины + щель + полширины следующей, высота ± 1,5 H
+        const R = Math.hypot(hx - ax, hz - az), gap = between(r, F.chimney.v) * H, s2 = r() < 0.5 ? 1 : -1;
+        const a3 = a2 + s2 * (f.hz + gap + f.hz) / R, y3 = yy + (r() - 0.5) * 3 * H, [h3x, h3z] = rayFromAxis(y3, a3);
+        const nb = formAtWall('block', r, h3x, y3, h3z, a3);
+        tryPlace('block', nb.f, 'blocks', { walkTop: true, minTouch: 0.1 });
+      }
+    },
+    // Mesa: стена покрыта блоками-чешуёй внахлёст — ряды по высоте, в ряду шаг по окружности (сетка как WallPieceSpawner)
+    scales(st, r) {
+      const F = FORMATIONS.scale;
+      for (let yy = 2 + r() * 2; yy < HT - 2; yy += between(r, st.rowStep) * H) {
+        const R = R0, cols = Math.max(6, Math.round(TAU * R / (between(r, st.colStep) * H))), off = r() * TAU;
+        for (let c = 0; c < cols; c++) {
+          const a2 = off + (c + (r() - 0.5) * 0.5) / cols * TAU, y2 = yy + (r() - 0.5) * 0.8 * H, [hx, hz, ax, az] = rayFromAxis(y2, a2);
+          const L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.8 * H, C.maxThick * H);
+          const out = between(r, st.stickOut) * H, ux = Math.cos(a2), uz = Math.sin(a2);
+          const o = orientOf(r, F, 'scale'), pitch = (between(r, F.tilt.v) * Math.PI / 180) * (r() < 0.5 ? -1 : 1);
+          const cc = [hx - ux * (out - L / 2), y2, hz - uz * (out - L / 2)];
+          const f = makeForm(F, r, cc, basis(a2 + Math.PI + (r() - 0.5) * 0.3, pitch, o.roll), L, Wd, T);
+          tryPlace('scale', f, 'scales', { walkTop: true, minTouch: 0.2 });
+        }
+      }
+    },
+    // Тропики: глыбы торчком у стены (длинная ось почти вертикальна)
+    columns(st, r) {
+      const F = FORMATIONS.column;
+      for (let n = 0; n < st.throws; n++) {
+        const L = sizeOf(r, F), Wd = L * between(r, F.aspect.WL), T = clamp(L * between(r, F.aspect.TL), 0.8 * H, C.maxThick * H);
+        const y0 = 1 + r() * (HT - L - 2), a2 = r() * TAU, [hx, hz] = rayFromAxis(y0 + L / 2, a2), ux = Math.cos(a2), uz = Math.sin(a2);
+        const into = T * between(r, F.embed);
+        const pitch = between(r, F.tilt.v) * Math.PI / 180;
+        const cc = [hx - ux * (T / 2 - into), y0 + L / 2, hz - uz * (T / 2 - into)];
+        const f = makeForm(F, r, cc, basis(a2 + Math.PI / 2 + (r() - 0.5) * 0.6, pitch * (r() < 0.5 ? 1 : -1), Math.PI / 2 + (r() - 0.5) * 0.3), L, Wd, T);
+        tryPlace('column', f, 'columns', { minTouch: 0.06 });
+      }
+    },
+    // Тропики: 1–2 огромных навеса в верхней части ствола
+    canopy(st, r) {
+      const F = { ...FORMATIONS.overhang, size: { v: st.size, dist: 'uniform' } }, n = Math.round(between(r, st.count));
+      for (let k = 0, tries = 0; k < n && tries < 20; tries++) {
+        const yy = between(r, [0.72, 0.9]) * HT, a2 = r() * TAU, [hx, hz] = rayFromAxis(yy, a2);
+        const L = sizeOf(r, F), Wd = L * between(r, [0.6, 0.9]), T = clamp(L * 0.18, 1.2 * H, 2.6 * H), root = L * 0.3, ux = Math.cos(a2), uz = Math.sin(a2);
+        const cc = [hx - ux * (L / 2 - root), yy, hz - uz * (L / 2 - root)];
+        const f = makeForm(F, r, cc, basis(a2 + Math.PI, -0.08 - r() * 0.1, (r() - 0.5) * 0.1), L, Wd, T);
+        if (tryPlace('overhang', f, 'canopy', { minTouch: 0.05 })) k++;
+      }
+    },
     // основные массы: линия по оси ствола, лучи наружу; смесь формаций из рецепта
     masses(st, r) {
       for (let n = 0; n < st.throws; n++) {

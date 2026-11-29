@@ -46,21 +46,24 @@ const clip = [new THREE.Plane(new THREE.Vector3(-Math.sin(clipA), 0, Math.cos(cl
 const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true, side: THREE.DoubleSide });
 // материал масс: светящиеся трещины по граням (как в Kiln). Трещины — края ячеек 3D-шума Ворона в мировых координатах,
 // поэтому рисунок непрерывен по всей массе и не зависит от сетки. Атрибут glow: 1 у раскалённых валунов.
-function crackMat(P, cr) {
+function crackMat(P, cr, opt = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = { value: new THREE.Color(...P.glow) }; sh.uniforms.uHot = { value: new THREE.Color(...P.hot) };
-    sh.uniforms.uCell = { value: 1 / cr.cell.v }; sh.uniforms.uW = { value: cr.width.v }; sh.uniforms.uHotK = { value: cr.hot.v };
+    sh.uniforms.uCell = { value: 1 / cr.cell.v }; sh.uniforms.uW = { value: cr.width.v }; sh.uniforms.uHotK = { value: cr.hot.v }; sh.uniforms.uCrack = { value: opt.cracks === false ? 0 : 1 }; sh.uniforms.uStrata = { value: opt.strata || 0 };
     sh.vertexShader = 'attribute float glow; varying float vGlow; varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vGlow = glow;');
-    sh.fragmentShader = `uniform vec3 uGlow, uHot; uniform float uCell, uW, uHotK; varying float vGlow; varying vec3 vWP;
+    sh.fragmentShader = `uniform vec3 uGlow, uHot; uniform float uCell, uW, uHotK, uCrack, uStrata; varying float vGlow; varying vec3 vWP;
       vec3 h3(vec3 p){ p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p, vec3(269.5,183.3,246.1)), dot(p, vec3(113.5,271.9,124.6))); return fract(sin(p) * 43758.5453); }
       float vedge(vec3 x){ vec3 n = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
         for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 g = vec3(i, j, k), r = g + h3(n + g) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
         return sqrt(d2) - sqrt(d1); }
-      ` + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        // слоистый камень (Mesa): полосы по высоте в мировых координатах
+        float yy = vWP.y; diffuseColor.rgb *= 1.0 + uStrata * (sin(yy * 1.9 + sin(yy * 0.37) * 2.0) + 0.5 * sin(yy * 5.3 + 1.7));`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uCrack > 0.5) {
         float e1 = vedge(vWP * uCell), e2 = vedge(vWP * uCell * 2.3 + 7.0);
         float crack = (1.0 - smoothstep(uW * 0.4, uW, e1)) + 0.2 * (1.0 - smoothstep(uW * 0.3, uW * 0.8, e2));
-        totalEmissiveRadiance += mix(uGlow * 0.9, uHot * uHotK, vGlow) * crack + uHot * vGlow * 0.25;`);
+        totalEmissiveRadiance += mix(uGlow * 0.9, uHot * uHotK, vGlow) * crack + uHot * vGlow * 0.25; }`);
   };
   return m;
 }
@@ -108,15 +111,15 @@ function massesMesh(g) {
     for (const [tri, Nf] of faces) {
       const top = Nf.y > 0.72, k = tint * (0.92 + 0.08 * hh(mi, tri[0]));
       const rgb = top && !hot ? P.top.map((v) => v * (0.9 + 0.2 * hh(tri[1], mi))) : P.rock.map((v) => v * k * (hot ? 0.6 : 1));
-      for (const v of tri) { S.set(vn[v * 3], vn[v * 3 + 1], vn[v * 3 + 2]).normalize().multiplyScalar(0.6).addScaledVector(Nf, 0.4).normalize();
-        pos.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]); nor.push(S.x, S.y, S.z); col.push(...rgb); glw.push(hot); }
+      for (const v of tri) { const band = 1;
+        S.set(vn[v * 3], vn[v * 3 + 1], vn[v * 3 + 2]).normalize().multiplyScalar(0.6).addScaledVector(Nf, 0.4).normalize();
+        pos.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]); nor.push(S.x, S.y, S.z); col.push(rgb[0] * band, rgb[1] * band, rgb[2] * band); glw.push(hot); }
     }
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('glow', new THREE.Float32BufferAttribute(glw, 1));
-  massMat = VR.cracks ? crackMat(P, LOOK.cracks) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
-  if (!VR.cracks) geo.deleteAttribute('glow');
+  massMat = crackMat(P, LOOK.cracks, { cracks: !!VR.cracks, strata: VR.strata ? P.strata || 0.15 : 0 });
   return new THREE.Mesh(geo, massMat);
 }
 
@@ -138,8 +141,8 @@ function build() {
     root.add(grp);
   }
   // свет: тусклый общий, луч сверху, точечные огни у части кристаллов
-  const warm = (q.get('pal') || G.params.palette) === 'kiln' || (q.get('pal') || G.params.palette) === 'iron';
-  const hemi = new THREE.HemisphereLight(warm ? 0xffd6b0 : 0x8aa0c8, warm ? 0x3a2216 : 0x2a2018, 0.55); root.add(hemi);
+  const pal0 = q.get('pal') || G.params.palette, warm = ['kiln', 'iron', 'mesa'].includes(pal0);
+  const hemi = new THREE.HemisphereLight(warm ? 0xffd6b0 : pal0 === 'alpine' ? 0xf2f6ff : 0x8aa0c8, warm ? 0x3a2216 : 0x2a2018, 0.55); root.add(hemi);
   const top = new THREE.SpotLight(0xcfe0ff, 900, 120, 0.55, 0.6, 1.6); top.position.set(0, G.params.HT + 30, 0); top.target.position.set(0, 0, 0); root.add(top, top.target);
   const lights = G.crystals.filter((_, i) => i % 3 === 0).slice(0, 14);
   for (const c of lights) { const L = new THREE.PointLight(c.hue < 0.6 ? 0x5fe8ff : 0xb98cff, 18, 14, 1.6); L.position.set(c.x + c.nx, c.y + 0.6, c.z + c.nz); root.add(L); }
