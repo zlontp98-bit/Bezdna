@@ -106,7 +106,8 @@ export function propMaterial() {
         float cd = distance(vW, cameraPosition);
         // Камни (vStone = 1) не тают вовсе: они твёрдые, камера их и так не пускает внутрь, а вплотную
         // (от первого лица, у стены) рассыпались в «матрицу» из точек: вплотную (от первого лица, у стены) они рассыпались в «матрицу» из точек
-        if (vProp > 0.5 && cd < 2.4 && !(vStone > 0.5 && vStone < 1.5)) {
+        // Стволы деревьев (vStone 2.5…3.5) тоже не тают: они твёрдые, камера в них не заходит; тают только кроны, грибы и кусты
+        if (vProp > 0.5 && cd < 2.4 && !(vStone > 0.5 && vStone < 1.5) && !(vStone > 2.5 && vStone < 3.5)) {
           const float fadeR = 2.4;
           float dth = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           if (dth > smoothstep(fadeR * 0.375, fadeR, cd)) discard;
@@ -603,7 +604,7 @@ const GRASS_VS = /* glsl */ `
   uniform sampler2D uHmap; uniform vec3 uCenter, uPlayer; uniform float uS;
   attribute vec4 aOff;
   varying vec3 vW; varying vec3 vC; varying float vSh;
-  const float GRASS_H = 1.35;
+  const float GRASS_H = 0.68;
   void main(){
     vec2 base = aOff.xy + uS * floor((uCenter.xz - aOff.xy)/uS + 0.5);
     float dist = distance(base, uCenter.xz);
@@ -627,7 +628,7 @@ const GRASS_VS = /* glsl */ `
     // Раньше здесь был скачок: когда камера выше 2.5 м над землёй (смотрим вниз), к множителю
     // прибавлялась единица и вся трава с цветами становилась почти вдвое выше (до ×1.8), а стоило
     // посмотреть вверх (камера опускается) — снова обычная. Теперь высота одна при любом наклоне;
-    // GRASS_H — общая высота травы и цветов (между прежними «низкой» ×1 и «высокой» ×1.8).
+    // GRASS_H — общая высота травы и цветов (была 1.35; уменьшена вдвое: трава закрывала обзор).
     k *= GRASS_H * mix(0.2, 1.0, smoothstep(0.6, 3.5, distance(vec3(base.x, hm.r + 0.3, base.y), cameraPosition)));
     float a = aOff.z * 6.2831;
     vec2 dir = vec2(cos(a), sin(a));

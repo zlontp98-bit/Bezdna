@@ -461,7 +461,9 @@ function updateCamera(dt, inp) {
     camera.position.copy(camSm);
     camera.lookAt(camSm.x + fx, camSm.y + fy, camSm.z + fz);
     fpHands(dt);
-    setNear(0.05); setRockSides(true);
+    // Скалу рисуем с обеих сторон только когда глаза у самого камня (лезем, протиснулись в щель). Раньше от первого
+    // лица это было включено всегда, и земля у подножия утёса (задние грани рельефа) выходила чёрной.
+    setNear(0.05); setRockSides(player.climbing || !found || camBlocked(camSm.x, camSm.y, camSm.z, 0.7));
     return;
   }
   // Третье лицо — как в обычных играх: камера на «штанге» за героем. Из головы героя назад пускаем

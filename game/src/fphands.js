@@ -59,8 +59,9 @@ function buildHand(mat, side) {
 // Инструменты в правой руке от первого лица — рисунки из инвентаря, сложенные из кубиков (toolvox.js).
 // Свой материал: у рук он окрашен в цвет героя, а дерево и сталь должны остаться собой; свет запечён в цвет граней.
 function buildTools() {
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-  const shade = (x, y, z) => 0.6 + 0.4 * Math.max(0, y * 0.75 + z * 0.45 - x * 0.15) + (x * x > 0.5 ? -0.08 : 0);
+  // toneMapped: false — иначе кинематографичное сжатие цвета делает рисунок блёклым, не таким, как в меню
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false });
+  const shade = (x, y, z) => 0.94 + 0.12 * Math.max(0, y * 0.75 + z * 0.45 - x * 0.15) - (x * x > 0.5 ? 0.1 : 0);
   const out = {};
   for (const id of TOOL_IDS) { const m = toolMesh(id, mat, shade); m.visible = false; out[id] = m; }
   return out;
@@ -81,6 +82,14 @@ export function buildHands() {
     const g = tools[id];
     const d = new THREE.Vector3(...aim[id]).normalize().applyQuaternion(restQ.clone().invert());
     g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+    if (id === 'axe') {
+      // лезвие (на значке оно справа, +x) смотрит вперёд, чуть наружу, чтобы рисунок всё же было видно
+      const fwd = new THREE.Vector3(0.7, 0, -0.7).applyQuaternion(restQ.clone().invert());
+      fwd.addScaledVector(d, -fwd.dot(d)).normalize();
+      const xl = new THREE.Vector3(1, 0, 0).applyQuaternion(g.quaternion);
+      const ang = Math.atan2(new THREE.Vector3().crossVectors(xl, fwd).dot(d), xl.dot(fwd));
+      g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(d, ang));
+    }
     g.position.set(0, 0.05, -0.02);
     g.scale.setScalar(0.85); // от первого лица инструмент ближе к глазам — чуть меньше, чтобы не закрывал экран
     H[1].hand.add(g);
