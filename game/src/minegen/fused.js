@@ -9,17 +9,43 @@ const V = (o) => o.v;
 // ---- случайные числа и шум ----
 export function rng(seed) { let s = (seed >>> 0) || 1; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function h3(i, j, k, s) { let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 2147483647 & 0x5bd1e995) + Math.imul(s, 1442695041)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296 * 2 - 1; }
-function n3(x, y, z, s = 0) {
+export function n3(x, y, z, s = 0) {
   const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), fx = x - i, fy = y - j, fz = z - k;
   const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
   const L = (a, b, t) => a + (b - a) * t;
   return L(L(L(h3(i, j, k, s), h3(i + 1, j, k, s), u), L(h3(i, j + 1, k, s), h3(i + 1, j + 1, k, s), u), v),
            L(L(h3(i, j, k + 1, s), h3(i + 1, j, k + 1, s), u), L(h3(i, j + 1, k + 1, s), h3(i + 1, j + 1, k + 1, s), u), v), w);
 }
-const fbm = (x, y, z, s) => n3(x, y, z, s) * 0.62 + n3(x * 2.03, y * 2.03, z * 2.03, s + 7) * 0.27 + n3(x * 4.1, y * 4.1, z * 4.1, s + 13) * 0.11;
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-const smax = (a, b, k) => -smin(-a, -b, k);
+export const fbm = (x, y, z, s) => n3(x, y, z, s) * 0.62 + n3(x * 2.03, y * 2.03, z * 2.03, s + 7) * 0.27 + n3(x * 4.1, y * 4.1, z * 4.1, s + 13) * 0.11;
+export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+export const smax = (a, b, k) => -smin(-a, -b, k);
 const R = (r, a) => a[0] + (a[1] - a[0]) * r();
+
+// ---- одна глыба: эллипсоид, комки, срезанный верх, сколы ----
+export function makeBoulder(r, tier, sz, x, y, z, extra = {}) {
+  const F = FUSED;
+  const rx = sz * R(r, V(F.boulder.aspectX)), rz = sz * R(r, V(F.boulder.aspectZ)), ry = sz * R(r, V(F.boulder.aspectY));
+  const cuts = [], n = Math.round(R(r, V(F.boulder.cuts)));
+  // сколы: несколько плоскостей срезают бока — камень, а не капля (широкие грани, как у валунов PEAK)
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, e = (r() - 0.35) * 1.1, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
+    cuts.push([nx, ny, nz, Math.hypot(rx * nx, ry * ny, rz * nz) * R(r, V(F.boulder.cutDepth))]);
+  }
+  return { tier, x, y, z, rx, ry, rz, yaw: r() * Math.PI, tilt: (r() - 0.5) * V(F.boulder.tilt) * Math.PI / 180,
+    top: R(r, V(F.boulder.topCut)), lump: V(F.boulder.lump), id: 0, cuts, ...extra };
+}
+export function boulderD(b, x, y, z) {
+  let dx = x - b.x, dy = y - b.y, dz = z - b.z;
+  const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let lx = dx * c + dz * s, lz = -dx * s + dz * c;
+  const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); const ly = dy * ct - lx * st; lx = lx * ct + dy * st;
+  const k0 = Math.hypot(lx / b.rx, ly / b.ry, lz / b.rz), k1 = Math.hypot(lx / (b.rx * b.rx), ly / (b.ry * b.ry), lz / (b.rz * b.rz));
+  let d = k0 * (k0 - 1) / (k1 || 1e-6);                          // приближённое расстояние до эллипсоида
+  const m = Math.min(b.rx, b.ry, b.rz), w = m * 0.75;
+  d += b.lump * m * fbm(x / w, y / w, z / w, b.id * 3 + 5);       // комковатость: не яйцо, а камень
+  d = smax(d, ly - b.ry * b.top, m * 0.3);                       // срезанный верх — на нём стоят
+  for (const c2 of b.cuts) d = smax(d, lx * c2[0] + ly * c2[1] + lz * c2[2] - c2[3], m * 0.12);
+  return d;
+}
 
 // ---- сборка мира ----
 export function buildFused(seed = 1, opt = {}) {
@@ -55,20 +81,7 @@ export function buildFused(seed = 1, opt = {}) {
     }
     return true;
   };
-  const make = (tier, sz, x, z, y, extra = {}) => {
-    const rx = sz * R(r, V(F.boulder.aspectX)), rz = sz * R(r, V(F.boulder.aspectZ)), ry = sz * R(r, V(F.boulder.aspectY));
-    return { tier, x, y, z, rx, ry, rz, yaw: r() * Math.PI, tilt: (r() - 0.5) * V(F.boulder.tilt) * Math.PI / 180,
-      top: R(r, V(F.boulder.topCut)), lump: V(F.boulder.lump), id: B.length, cuts: cutsFor(rx, ry, rz), ...extra };
-  };
-  // сколы: несколько плоскостей срезают бока — камень, а не капля (широкие грани, как у валунов PEAK)
-  function cutsFor(rx, ry, rz) {
-    const out = [], n = Math.round(R(r, V(F.boulder.cuts)));
-    for (let i = 0; i < n; i++) {
-      const a = r() * Math.PI * 2, e = (r() - 0.35) * 1.1, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
-      out.push([nx, ny, nz, Math.hypot(rx * nx, ry * ny, rz * nz) * R(r, V(F.boulder.cutDepth))]);
-    }
-    return out;
-  }
+  const make = (tier, sz, x, z, y, extra = {}) => makeBoulder(r, tier, sz, x, y, z, { id: B.length, ...extra });
   // ярус 1 — гиганты, растут из пола
   let tries = 0;
   const n1 = Math.round(R(r, V(F.giant.count)));
@@ -121,19 +134,6 @@ export function buildFused(seed = 1, opt = {}) {
     B.push(b); i++;
   }
 
-  // поле одной глыбы
-  const boulderD = (b, x, y, z) => {
-    let dx = x - b.x, dy = y - b.y, dz = z - b.z;
-    const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let lx = dx * c + dz * s, lz = -dx * s + dz * c;
-    const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); const ly = dy * ct - lx * st; lx = lx * ct + dy * st;
-    const k0 = Math.hypot(lx / b.rx, ly / b.ry, lz / b.rz), k1 = Math.hypot(lx / (b.rx * b.rx), ly / (b.ry * b.ry), lz / (b.rz * b.rz));
-    let d = k0 * (k0 - 1) / (k1 || 1e-6);                          // приближённое расстояние до эллипсоида
-    const m = Math.min(b.rx, b.ry, b.rz), w = m * 0.75;
-    d += b.lump * m * fbm(x / w, y / w, z / w, b.id * 3 + 5);       // комковатость: не яйцо, а камень
-    d = smax(d, ly - b.ry * b.top, m * 0.3);                       // срезанный верх — на нём стоят
-    for (const c of b.cuts) d = smax(d, lx * c[0] + ly * c[1] + lz * c[2] - c[3], m * 0.12);
-    return d;
-  };
   // корзины по XZ, чтобы не считать все глыбы в каждой точке
   const CB = 8, pad = kFloor + 2, buck = new Map();
   for (const b of B) {
@@ -208,13 +208,13 @@ export function meshFused(W, cell = V(FUSED.mesh.cell)) {
 }
 
 // ---- проверка пути: от входа (−X) до выхода (+X) пешком, с подтягиванием и спуском ----
-export function walkCheck(W, M) {
+export function walkCheck(W, M, start = [-W.HX + 2, 0]) {
   const { val, nx, ny, nz, cell, b } = M.grid, I = (i, j, k) => (k * ny + j) * nx + i;
-  const solid = (i, j, k) => i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz || val[I(i, j, k)] < 0;
+  const solid = (i, j, k) => j < 0 ? false : i < 0 || k < 0 || i >= nx || j >= ny || k >= nz || val[I(i, j, k)] < 0;
   const head = Math.ceil(HERO.H.v * 1.1 / cell), up = Math.floor(HERO.mantle.v[1] / cell), down = Math.floor(HERO.dropMax.v / cell);
   const stand = (i, j, k) => !solid(i, j, k) && solid(i, j - 1, k) && (() => { for (let h = 1; h <= head; h++) if (solid(i, j + h, k)) return false; return true; })();
   const seen = new Uint8Array(nx * ny * nz), qu = [];
-  const i0 = Math.round((-W.HX + 2 - b.x[0]) / cell), k0 = Math.round((0 - b.z[0]) / cell);
+  const i0 = Math.round((start[0] - b.x[0]) / cell), k0 = Math.round((start[1] - b.z[0]) / cell);
   for (let kk = k0 - 4; kk <= k0 + 4; kk++) for (let j = 0; j < ny; j++) if (stand(i0, j, kk)) { seen[I(i0, j, kk)] = 1; qu.push(I(i0, j, kk)); }
   let reach = 0, far = -1e9;
   for (let h = 0; h < qu.length; h++) {

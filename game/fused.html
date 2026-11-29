@@ -19,6 +19,7 @@
 // Адрес: fused.html#seed=1&view=orbit|top|hero|close|cam&cam=x,y,z,lx,ly,lz&roof=0&tex=0&pal=kiln
 import * as THREE from './vendor/three.min.js';
 import { buildFused, meshFused, walkCheck } from './src/minegen/fused.js';
+import { buildNet, netCheck } from './src/minegen/net.js';
 import { LOOK } from './src/minegen/codex.js';
 
 const q = new URLSearchParams(location.hash.slice(1));
@@ -41,7 +42,9 @@ const loader = new THREE.TextureLoader(), T = {};
 const tex = (f) => T[f] || (T[f] = Object.assign(loader.load('./assets/minegen/' + f), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 }));
 const TX = LOOK.textures.files;
 
-const W = buildFused(seed), t0 = performance.now(), M = meshFused(W, +q.get('cell') || undefined), C = walkCheck(W, M);
+const isNet = q.get('map') === 'net';
+const W = isNet ? buildNet(seed) : buildFused(seed), t0 = performance.now(), M = meshFused(W, +q.get('cell') || (isNet ? 0.8 : undefined)), C = walkCheck(W, M, isNet ? [-58, -14] : undefined);
+const NC = isNet ? netCheck(W, M, C) : null;
 const ms = Math.round(performance.now() - t0);
 
 // цвет вершины: оттенок своей глыбы (разные камни читаются), темнее в щелях (AO)
@@ -57,7 +60,7 @@ geo.setAttribute('normal', new THREE.BufferAttribute(M.nor, 3));
 geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
 
-const clip = view === 'top' || !roof ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), W.HY * (+q.get('clip') || 1.6))] : [];
+const clip = view === 'top' || !roof ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), isNet ? (+q.get('clipy') || 19) : W.HY * (+q.get('clip') || 1.6))] : [];
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, clippingPlanes: clip });
 mat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, { tS: { value: tex(TX.side.f) }, tW: { value: tex(TX.wall.f) }, tT: { value: tex(TX.moss.f) },
@@ -83,19 +86,31 @@ const sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.position.set(40, 45, 
 for (const [x, z, c] of [[-14, -6, 0xffc890], [10, 8, 0x9fd8ff], [28, -4, 0xffc890]]) {
   const y = W.floorH(x, z) + 13, L = new THREE.PointLight(c, 90, 40, 1.4); L.position.set(x, y, z); scene.add(L);
 }
+// яма: красное облако вместо дна — слои полупрозрачного тумана и красный свет снизу
+if (isNet) {
+  const P = W.NET.pit;
+  for (let i = 0; i < 6; i++) {
+    const g = new THREE.CircleGeometry(Math.max(P.r[0], P.r[2]) * 1.25, 48); g.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.01, 0.9, 0.42 - i * 0.04), transparent: true, opacity: i === 0 ? 1 : 0.22, depthWrite: i === 0, fog: false }));
+    m.position.set(P.c[0], P.cloud - i * 1.6 + (i ? 3.2 : -6), P.c[2]); m.renderOrder = i ? 2 : 0; scene.add(m);
+  }
+  const red = new THREE.PointLight(0xff3010, 260, 45, 1.2); red.position.set(P.c[0], P.cloud - 2, P.c[2]); scene.add(red);
+  for (const [x, y, z] of [[-40, 15, -15], [-18, 15, -12], [4, 15, -10], [26, 15, -9], [-46, -1, 17], [-22, -1, 14], [0, -1, 15], [24, -1, 12]]) { const L = new THREE.PointLight(0xffd0a0, 60, 30, 1.4); L.position.set(x, y, z); scene.add(L); }
+}
 // человечек для масштаба (1,6 м)
 const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.0, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff4a2a, emissive: 0x551100 }));
 function standY(x, z) { let air = false; for (let y = W.HY * 1.7; y > W.bounds.y[0]; y -= 0.2) { const s = W.field(x, y, z) < 0; if (s && air) return y + 0.2; air = !s; } return 0; }
-const mx = -W.HX + 9, mz = 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
+const mx = isNet ? -54 : -W.HX + 9, mz = isNet ? -14 : 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
 
 function at(s) { const v = s.split(',').map(Number); camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); }
 if (q.get('cam')) at(q.get('cam'));
+else if (view === 'top' && isNet) { camera.position.set(12, 150, 60); camera.lookAt(12, -6, 4); }
 else if (view === 'top') { camera.position.set(0, 95, 38); camera.lookAt(0, 0, 0); }
 else if (view === 'hero') { const y = standY(-W.HX + 4, 0); camera.position.set(-W.HX + 4, y + 1.6, 0); camera.lookAt(0, y + 4, 0); }
 else if (view === 'close') { camera.position.set(-6, 10, 20); camera.lookAt(0, 6, 0); }
 else { camera.position.set(-40, 55, 50); camera.lookAt(0, 2, 0); }
 
-document.getElementById('ui').innerHTML = `Слитный рельеф · seed ${seed} · глыб ${W.boulders.length} · ${(M.idx.length / 3 / 1000).toFixed(0)}k треуг. · ${ms} мс · путь ${C.ok ? 'есть' : 'нет'}
+document.getElementById('ui').innerHTML = `Слитный рельеф · seed ${seed} · глыб ${W.boulders.length} · ${(M.idx.length / 3 / 1000).toFixed(0)}k треуг. · ${ms} мс · путь ${isNet ? Object.entries(NC).map(([k, v]) => k + ': ' + (v ? 'да' : 'НЕТ')).join(', ') : C.ok ? 'есть' : 'нет'}
   <br><button onclick="location.hash='seed=${seed + 1}&view=${view}';location.reload()">другой seed</button>`;
 function size() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
@@ -105,7 +120,9 @@ addEventListener('pointerup', () => drag = null);
 addEventListener('pointermove', (e) => { if (!drag) return; a += (e.clientX - drag[0]) * 0.005; drag = [e.clientX, e.clientY];
   const r = Math.hypot(camera.position.x, camera.position.z); camera.position.x = Math.cos(a + 2.4) * r; camera.position.z = Math.sin(a + 2.4) * r; camera.lookAt(0, 6, 0); });
 renderer.setAnimationLoop(() => renderer.render(scene, camera));
-window.__G = { W, M, C, ms };
+window.__G = { W, M, C, ms, NC };
+// экранные координаты точек (для подписей на карте)
+window.__proj = (pts) => pts.map((p) => { const v = new THREE.Vector3(...p).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; });
 </script>
 </body>
 </html>
