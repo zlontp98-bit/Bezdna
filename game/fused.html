@@ -21,6 +21,7 @@ import * as THREE from './vendor/three.min.js';
 import { buildFused, meshFused, walkCheck } from './src/minegen/fused.js';
 import { buildNet, netCheck } from './src/minegen/net.js';
 import { buildGallery } from './src/minegen/shapes.js';
+import { buildValidCave } from './src/minegen/cave.js';
 import { LOOK } from './src/minegen/codex.js';
 
 const q = new URLSearchParams(location.hash.slice(1));
@@ -43,9 +44,10 @@ const loader = new THREE.TextureLoader(), T = {};
 const tex = (f) => T[f] || (T[f] = Object.assign(loader.load('./assets/minegen/' + f), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 }));
 const TX = LOOK.textures.files;
 
-const isNet = q.get('map') === 'net', isGal = q.get('map') === 'shapes';
-const W = isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), t0 = performance.now(), M = meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = isGal ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
-const NC = isNet ? netCheck(W, M, C) : null;
+const isCave = q.get('map') === 'cave', isNet = q.get('map') === 'net' || isCave, isGal = q.get('map') === 'shapes';
+const t0 = performance.now(), CV = isCave ? buildValidCave(seed, +q.get('cell') || 0.8, meshFused, walkCheck) : null;
+const W = CV ? CV.W : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
+const NC = CV ? Object.fromEntries(CV.nodes.map((n) => [n.name, n.ok])) : isNet ? netCheck(W, M, C) : null;
 const ms = Math.round(performance.now() - t0);
 
 // цвет вершины: оттенок своей глыбы (разные камни читаются), темнее в щелях (AO)
@@ -96,12 +98,13 @@ if (isNet) {
     m.position.set(P.c[0], P.cloud - i * 1.6 + (i ? 3.2 : -6), P.c[2]); m.renderOrder = i ? 2 : 0; scene.add(m);
   }
   const red = new THREE.PointLight(0xff3010, 260, 45, 1.2); red.position.set(P.c[0], P.cloud - 2, P.c[2]); scene.add(red);
-  for (const [x, y, z] of [[-40, 15, -15], [-18, 15, -12], [4, 15, -10], [26, 15, -9], [-46, -1, 17], [-22, -1, 14], [0, -1, 15], [24, -1, 12]]) { const L = new THREE.PointLight(0xffd0a0, 60, 30, 1.4); L.position.set(x, y, z); scene.add(L); }
+  const lamps = W.plan ? W.plan.lines.flatMap((L) => L.pts.slice(0, -1).map((p) => [p[0] + 6, p[1] + 5, p[2]])) : [[-40, 15, -15], [-18, 15, -12], [4, 15, -10], [26, 15, -9], [-46, -1, 17], [-22, -1, 14], [0, -1, 15], [24, -1, 12]];
+  for (const [x, y, z] of lamps) { const L = new THREE.PointLight(0xffd0a0, 60, 30, 1.4); L.position.set(x, y, z); scene.add(L); }
 }
 // человечек для масштаба (1,6 м)
 const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.0, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff4a2a, emissive: 0x551100 }));
 function standY(x, z) { let air = false; for (let y = W.HY * 1.7; y > W.bounds.y[0]; y -= 0.2) { const s = W.field(x, y, z) < 0; if (s && air) return y + 0.2; air = !s; } return 0; }
-const mx = isNet ? -54 : isGal ? W.items[+q.get('shape') || 0].at[0] - 9 : -W.HX + 9, mz = isNet ? -14 : isGal ? W.items[+q.get('shape') || 0].at[2] + 6 : 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
+const mx = W.plan ? W.plan.entry[0] + 4 : isNet ? -54 : isGal ? W.items[+q.get('shape') || 0].at[0] - 9 : -W.HX + 9, mz = W.plan ? W.plan.entry[2] : isNet ? -14 : isGal ? W.items[+q.get('shape') || 0].at[2] + 6 : 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
 
 function at(s) { const v = s.split(',').map(Number); camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); }
 if (q.get('cam')) at(q.get('cam'));

@@ -434,10 +434,44 @@ export const FUSED = {
   mesh: { cell: { v: 0.6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'шаг сетки макета; в игре 1–1,5 м (mines.js CS)' } },
 };
 
+// ---------------------------------------------------------------------------
+// 10. План пещеры (cave.js): линии на разной высоте и узлы-задачи. Андрюха 29.11: завалы, лазы, щели вниз,
+// окна наверху в другую линию, яма с красным облаком без дна; без лестниц и подпорок — только камень.
+export const CAVE = {
+  area: { x: { v: [-70, 40], unit: 'м', src: ['bezdna'], conf: 'tune', note: 'от входа до края ямы' } },
+  lines: {
+    count: { v: [2, 3], src: ['bezdna:решение 29.11'], conf: 'tune', note: '2–3 линии пещеры' },
+    top: { v: 12, unit: 'м', src: ['bezdna'], conf: 'tune' },
+    drop: { v: [13, 17], unit: 'м', src: ['bezdna'], conf: 'tune', note: 'насколько следующая линия ниже' },
+    gap: { v: [24, 30], unit: 'м', src: ['bezdna'], conf: 'tune', note: 'между осями линий в плане' },
+    wander: { v: 6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'изгиб линии в стороны' },
+    hw: { v: [5.5, 7.5], unit: 'м', src: ['study'], conf: 'tune', note: 'полуширина хода' },
+    hh: { v: [5.5, 7], unit: 'м', src: ['study'], conf: 'tune' },
+  },
+  links: { spacing: { v: 16, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'между узлами вдоль x' }, extra: { v: 0.5, src: ['bezdna'], conf: 'tune', note: 'шанс третьей связи между парой линий' } },
+  crack: { hw: { v: [1.6, 2.2], unit: 'м', src: ['scr:mesa-kanyon-schel'], conf: 'tune', note: 'щель шириной 3,2–4,4 м' }, step: { v: [1.3, 1.7], unit: 'м', src: ['bezdna:player.js MANTLE'], conf: 'derived', note: 'уступ — не выше подтягивания 1,9 м' } },
+  window: { height: { v: [5, 7], unit: 'м', src: ['bezdna:решение 29.11'], conf: 'tune', note: 'окно над полом нижней линии; под ним ступени-глыбы по 1,6 м' } },
+  choke: { count: { v: [1, 2], src: ['bezdna:решение 29.11'], conf: 'tune' }, gap: { v: [2.5, 3], unit: 'м', src: ['bezdna:player.js'], conf: 'tune', note: 'лаз под глыбой; присяда нет, поэтому с запасом над ростом 1,6 м' } },
+  pit: {
+    x: { v: [54, 62], unit: 'м', src: ['bezdna'], conf: 'tune' }, rx: { v: [16, 20], unit: 'м', src: ['bezdna'], conf: 'tune' }, rz: { v: [24, 30], unit: 'м', src: ['bezdna'], conf: 'tune' },
+    cloudBelow: { v: 14, unit: 'м', src: ['bezdna:решение 29.11'], conf: 'tune', note: 'облако ниже пола нижней линии; дна нет' },
+    farWindows: { v: [3, 5], src: ['bezdna:решение 29.11'], conf: 'tune', note: 'окна на дальней стене, туда не попасть' },
+    pillars: { v: [2, 4], src: ['scr:kiln-stolby-griby-01', 'scr:kiln-stolby-griby-02'], conf: 'tune', note: 'грибы и шпили растут из облака' },
+  },
+  fill: {
+    step: { v: [5, 9], unit: 'м', src: ['bezdna'], conf: 'tune', note: 'шаг глыб вдоль хода' },
+    size: { v: [2.8, 6.2], unit: 'м', src: ['bezdna'], conf: 'tune' },
+    arch: { v: 0.08, src: ['scr:alpy-peshchera-pod-glyboy'], conf: 'tune', note: 'доля мест, где поперёк хода — перемычка-арка' },
+    cornice: { v: 0.12, src: ['scr:alpy-karniz-snizu'], conf: 'tune', note: 'доля карнизов из стены' },
+    faceted: { v: 0.25, src: ['scr:alpy-granenaya-glyba'], conf: 'tune', note: 'доля гранёных глыб' },
+  },
+  wall: { amp: { v: 2.6, unit: 'м', src: ['bezdna'], conf: 'tune' }, len: { v: 9, unit: 'м', src: ['bezdna'], conf: 'tune' } },
+};
+
 export function formationsFor(variant) {
   const over = (variant && variant.formations) || {}, out = {};
   for (const [id, F] of Object.entries(FORMATIONS)) out[id] = over[id] ? { ...F, ...over[id] } : F;
   return out;
 }
 
-export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE, VARIANTS, FUSED };
+export const CODEX = { SOURCES, HERO, LAWS, FORMATIONS, LOOK, CHAMBERS, VALIDATE, VARIANTS, FUSED, CAVE };

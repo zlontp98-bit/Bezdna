@@ -7,7 +7,7 @@ import { rng, n3, fbm, smin, smax, makeBoulder, boulderD } from './fused.js';
 const SH = FUSED.shapes, V = (o) => o.v, R = (r, a) => a[0] + (a[1] - a[0]) * r();
 
 // вертикальная ножка с профилем радиуса rad(t), t = 0 низ … 1 верх
-function stemD(x, y, z, cx, cz, y0, y1, rad, s) {
+export function stemD(x, y, z, cx, cz, y0, y1, rad, s) {
   const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
   const w = 1 + 0.18 * n3(x / 2.2, y / 2.2, z / 2.2, s);   // неровная кора камня
   const dr = Math.hypot(x - cx, z - cz) - rad(t) * w;
