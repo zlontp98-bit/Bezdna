@@ -10,7 +10,7 @@ import { HERO, LAWS, CHAMBERS, LOOK, VARIANTS, formationsFor } from './codex.js'
 import { basis, makeForm, inside } from './forms.js';
 
 export const H = HERO.H.v;
-export const MOVE = { STEP: HERO.step.v, MANTLE: HERO.mantle.v[1], DROP: HERO.dropMax.v, COMFORT: HERO.dropComfort.v };
+export const MOVE = { STEP: HERO.step.v, MANTLE: HERO.mantle.v[1], DROP: HERO.dropMax.v, COMFORT: HERO.dropComfort.v, GAP: HERO.jumpGap.v };
 const TAU = Math.PI * 2;
 const law = (id) => LAWS.find((l) => l.id === id).v;
 
@@ -50,7 +50,7 @@ function pickMix(r, mix) { let x = r() * Object.values(mix).reduce((p, q) => p +
 export function generateShaft(seed = 1, opt = {}) {
   // вариант постройки (codex VARIANTS) накладывается поверх рецепта камеры
   const base = CHAMBERS.shaft, vid = opt.variant && VARIANTS[opt.variant] ? opt.variant : base.defaultVariant, VR = VARIANTS[vid];
-  const C = { ...base, stages: VR.stages || base.stages, palette: VR.palette || base.palette, maxThick: VR.maxThick || base.maxThick, FM: formationsFor(VR), variant: vid };
+  const C = { ...base, lava: VR.lava || null, stages: VR.stages || base.stages, palette: VR.palette || base.palette, maxThick: VR.maxThick || base.maxThick, FM: formationsFor(VR), variant: vid };
   const tries = C.stages.find((s) => s.id === 'validate').retries;
   let g;
   for (let attempt = 0; attempt < tries; attempt++) {
@@ -91,8 +91,9 @@ function build(seed, C, opt) {
   // 1) маршрут: спираль вниз, шаги и повороты из рецепта
   const RT = C.route, rr = stream(seed, 'route');
   const route = [];
+  const LAVA = C.lava ? C.lava.level.v * H : 0, ZONE = C.lava ? LAVA + C.lava.zone.v * H : 0;
   let a = rr() * TAU, y = HT - 2, dir = rr() < 0.5 ? 1 : -1, sinceTurn = 0;
-  while (y > 1.5) {
+  while (y > (C.lava ? ZONE : 1.5)) {
     const [ax, az] = axis(y), R = wallR(y, a), inset = between(rr, RT.inset) * H;
     route.push({ x: ax + Math.cos(a) * (R - inset), y, z: az + Math.sin(a) * (R - inset), a, inset });
     const up = route.length > 3 && rr() < RT.upChance;
@@ -100,7 +101,7 @@ function build(seed, C, opt) {
     a += dir * between(rr, RT.stepArc) * H / R;
     if (++sinceTurn > 4 && rr() < RT.turnChance) { dir = -dir; sinceTurn = 0; a += dir * 0.4; }
   }
-  route.push({ x: axis(1)[0], y: 1, z: axis(1)[1], a, inset: R0, bottom: true });
+  route.push({ x: axis(1)[0], y: C.lava ? LAVA + 1.2 * H : 1, z: axis(1)[1], a, inset: R0, bottom: true });
   const caps = [];
   for (let n = 0; n + 1 < route.length; n++) caps.push([route[n], route[n + 1]]);
   function inCapsule(x, y, z) {
@@ -279,10 +280,28 @@ function build(seed, C, opt) {
         if (tryPlace('overhang', f, 'canopy', { minTouch: 0.05 })) k++;
       }
     },
+    // Кальдера: дно заливаем лавой (клетки 3 — не опора), сверху мостовая из плоских островов со щелями на прыжок
+    lava(st, r) {
+      const F = FORMATIONS.island, top = Math.ceil(LAVA / V);
+      for (let j = 2; j < top; j++) for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) if (!grid[id(i, j, k)]) grid[id(i, j, k)] = 3;
+      const isl = [];
+      for (let t = 0; t < st.tries; t++) {
+        const D = sizeOf(r, F), [ax, az] = axis(LAVA), ang = r() * TAU, R = wallR(LAVA, ang) - D * 0.25, rad = Math.sqrt(r()) * R;
+        const x = ax + Math.cos(ang) * rad, z = az + Math.sin(ang) * rad;
+        const gap = between(r, F.gap.v) * H;
+        if (isl.some((o) => Math.hypot(o.x - x, o.z - z) < (o.D + D) / 2 * 0.86 + gap * 0.5 && Math.hypot(o.x - x, o.z - z) < (o.D + D) / 2 + gap)) continue;
+        const h = LAVA + between(r, C.lava.islandTop) * H, T = h + 0.5;          // от пола до верха
+        const f = makeForm(F, r, [x, T / 2, z], basis(r() * TAU, 0, 0), D, D * between(r, F.aspect.WL), T);
+        f.topTilt = [0, 0];
+        if (tryPlace('island', f, 'lava', { force: true })) isl.push({ x, z, D });
+      }
+      stats.islands = isl.length;
+    },
     // основные массы: линия по оси ствола, лучи наружу; смесь формаций из рецепта
     masses(st, r) {
       for (let n = 0; n < st.throws; n++) {
         const kind = pickMix(r, st.mix), yy = 3 + r() * (HT - 6), a2 = r() * TAU;
+        if (C.lava && yy < ZONE + 1.5 * H) continue;
         const [hx, hz, ax, az] = rayFromAxis(yy, a2);
         if (kind === 'cluster') { cluster(r, hx, yy, hz, a2, ax, az); continue; }
         const { f, L } = formAtWall(kind, r, hx, yy, hz, a2, kind === 'overhang' ? -0.1 : 0);
@@ -338,11 +357,11 @@ function build(seed, C, opt) {
     const HEAD = Math.ceil(1.4 * H / V);
     const stand = new Uint8Array(NX * NY * NZ);
     for (let j = 1; j < NY - HEAD; j++) for (let k = 1; k < NZ - 1; k++) for (let i = 1; i < NX - 1; i++) {
-      if (grid[id(i, j, k)] || !grid[id(i, j - 1, k)]) continue;
+      const below = grid[id(i, j - 1, k)]; if (grid[id(i, j, k)] || !below || below === 3) continue;
       let ok = true; for (let h = 1; h < HEAD; h++) if (grid[id(i, j + h, k)]) { ok = false; break; }
       if (ok) stand[id(i, j, k)] = 1;
     }
-    const UP = Math.round(MOVE.MANTLE / V), DOWN = Math.round(MOVE.DROP / V);
+    const UP = Math.round(MOVE.MANTLE / V), DOWN = Math.round(MOVE.DROP / V), JC = Math.floor(MOVE.GAP / V) + 1;
     const near = (p) => { let best = -1, bd = 1e9; const pj = Math.round(p.y / V);
       for (let j = Math.max(1, pj - 6); j < Math.min(NY, pj + 6); j++) for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) { const c = id(i, j, k); if (!stand[c]) continue;
         const d = Math.hypot(ox + (i + .5) * V - p.x, j * V - p.y, oz + (k + .5) * V - p.z); if (d < bd) { bd = d; best = c; } } return [best, bd]; };
@@ -359,7 +378,12 @@ function build(seed, C, opt) {
           for (let dj = -DOWN; dj <= UP; dj++) { const j2 = j + dj; if (j2 < 1 || j2 >= NY) continue; const n = id(i2, j2, k2); if (!stand[n]) continue;
             let ok = true; const top = Math.max(j, j2) + HEAD - 1; for (let jj = j2; jj <= top; jj++) if (grid[id(i2, jj, k2)]) { ok = false; break; } if (!ok) continue;
             const dm = -dj * V, step = dj * V > MOVE.STEP ? 1.5 + dj * V : dm > 2.5 ? 2 + dm * 2 : 1;
-            const nd = d + step; if (nd < cost[n]) { cost[n] = nd; prev[n] = c; push(n, nd); } } } }
+            const nd = d + step; if (nd < cost[n]) { cost[n] = nd; prev[n] = c; push(n, nd); } }
+          // прыжок через щель (только у варианта с лавой): 2..GAP клеток по прямой, приземление не выше старта + 0,5 м
+          if (C.lava) for (let dist = 2; dist <= JC; dist++) { const i3 = i + di * dist, k3 = k + dk * dist; if (i3 < 1 || k3 < 1 || i3 >= NX - 1 || k3 >= NZ - 1) break;
+            let blocked = false; for (let jj = j; jj < j + HEAD; jj++) if (grid[id(i3, jj, k3)] === 1 || grid[id(i3, jj, k3)] === 2) { blocked = true; break; } if (blocked && dist > 2) break;
+            for (let dj = 1; dj >= -4; dj--) { const j3 = j + dj; if (j3 < 1) continue; const n = id(i3, j3, k3); if (!stand[n]) continue;
+              const nd = d + 3 + dist; if (nd < cost[n]) { cost[n] = nd; prev[n] = c; push(n, nd); } break; } } } }
     }
     let total = 0, reach = 0, lowest = 1e9, bottomCell = -1;
     for (let c = 0; c < stand.length; c++) if (stand[c]) { total++; if (prev[c] !== -2) { reach++; const yv = Math.floor(c / (NX * NZ)) * V; if (yv < lowest) { lowest = yv; bottomCell = c; } } }
@@ -368,7 +392,11 @@ function build(seed, C, opt) {
     path.reverse();
     let maxDrop = 0; for (let n = 1; n < path.length; n++) maxDrop = Math.max(maxDrop, path[n - 1][1] - path[n][1]);
     let nodesReached = 0; for (const p of route) { const [c, d] = near(p); if (c >= 0 && d < 2.5 && prev[c] !== -2) nodesReached++; }
-    return { ok: lowest < 3, standCells: total, reachable: reach, reachRatio: +(reach / Math.max(1, total)).toFixed(2), lowest: +lowest.toFixed(1),
+    // у Кальдеры цель — острова: дойти до них и обойти большую часть мостовой прыжками
+    let islandTops = 0, islandReach = 0;
+    if (C.lava) for (let c = 0; c < stand.length; c++) if (stand[c]) { const yv = Math.floor(c / (NX * NZ)) * V; if (yv > LAVA && yv < LAVA + 2.2 * H) { islandTops++; if (prev[c] !== -2) islandReach++; } }
+    const islandShare = islandTops ? islandReach / islandTops : 0;
+    return { ok: C.lava ? lowest < LAVA + 2.2 * H && islandShare > 0.5 : lowest < 3, islandShare: +islandShare.toFixed(2), standCells: total, reachable: reach, reachRatio: +(reach / Math.max(1, total)).toFixed(2), lowest: +lowest.toFixed(1),
       nodes: route.length, nodesReached, maxDrop: +maxDrop.toFixed(1), path };
   }
 
@@ -383,7 +411,7 @@ function build(seed, C, opt) {
   };
 
   return {
-    params: { R0, HT, V, ph, tilt, palette: C.palette, variant: C.variant }, axis, wallR, route, masses, crystals, report: { ...report, laws },
+    params: { R0, HT, V, ph, tilt, palette: C.palette, variant: C.variant, lava: C.lava ? LAVA : null }, axis, wallR, route, masses, crystals, report: { ...report, laws },
     stats: { masses: masses.length, ...stats },
     grid: { data: grid, NX, NY, NZ, ox, oz, V },
   };

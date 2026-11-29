@@ -31,6 +31,7 @@ export const HERO = {
   mantle: { v: [0.45, 1.9], unit: 'м', src: ['bezdna:player.js MANTLE'], conf: 'fact' },
   jumpHeight: { v: 1.64, unit: 'м', src: ['bezdna:player.js JUMP 9.4, GRAV 27'], conf: 'derived' },
   walkSlope: { v: 42, unit: '°', src: ['bezdna:player.js MAX_SLOPE'], conf: 'fact' },
+  jumpGap: { v: 2.5, unit: 'м', src: ['bezdna:player.js WALK 5.2, JUMP 9.4, GRAV 27 → 0,7 с в воздухе'], conf: 'derived', note: 'щель, которую перепрыгивают с шага; с бегом до 6 м' },
   dropComfort: { v: 2.5, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'спуск больше — дороже в поиске пути' },
   dropMax: { v: 6, unit: 'м', src: ['bezdna'], conf: 'tune', note: 'урона от падения нет, но больше 6 м — уже не путь' },
   headroom: { v: 1.4, src: ['bezdna'], conf: 'tune', note: 'свободно над клеткой, чтобы встать' },
@@ -152,6 +153,13 @@ export const FORMATIONS = {
     place: 'wallStand', embed: [0.15, 0.3], walkTop: true,
     src: ['study:Tropics', 'scr:tropiki-01', 'scr:tropiki-05', 'render:tropics-roots-sboku'],
   },
+  island: {
+    name: 'Остров в лаве', role: 'мостовая Кальдеры: плоский верх, щели между островами на прыжок',
+    shape: 'slab', sides: [6, 9], aspect: { WL: [0.75, 1.0], TL: [0.5, 1.0] }, top: 'flat', taper: [0.85, 1.0], chip: [0.1, 0.25],
+    size: { v: [3, 5.5], dist: 'uniform', src: ['render:caldera-krupno:острова 15–23 H, разброс малый; ужато под ствол'], conf: 'tune' },
+    tint: [0.42, 0.38, 0.4], gap: { v: [0.3, 1.1], unit: 'H', src: ['scr:kaldera-01:«на прыжок или чуть больше»'], conf: 'derived' },
+    place: 'lavaPave', walkTop: true, src: ['scr:kaldera-01', 'render:caldera-krupno', 'render:kiln-krupno'],
+  },
   talus: {
     name: 'Осыпь', role: 'мягкий переход, мелкие ступени', shape: 'blob', sides: [5, 8], aspect: { WL: [0.4, 0.9], TL: [0.25, 0.6] },
     size: { v: [0.3, 1.5], dist: 'logn', src: ['glb.mesa:материал 1, L/T 3,7'], conf: 'measured' }, place: 'seam', embed: [0.1, 0.3],
@@ -221,6 +229,26 @@ export const VALIDATE = {
 //    result — что получилось на 10 сидах, когда вариант сохраняли. Выбор: generateShaft(seed, { variant: 'kiln' }),
 //    в просмотрщике minegen.html#variant=kiln.
 export const VARIANTS = {
+  kaldera: {
+    chamber: 'shaft', name: 'Кальдера: ствол из озера лавы', status: 'проба', date: '2026-11-29',
+    decision: 'Андрюха: «А вот тот лавовый биом», выбрал «Дно ствола — лава»',
+    idea: 'Верх как Kiln (рёбра, толстые глыбы, трещины). Внизу озеро лавы и мостовая из плоских островов со щелями на прыжок; лава не опора.',
+    palette: 'kiln', cracks: true, maxThick: 4.5,
+    lava: { level: { v: 1.0, unit: 'H над полом', src: ['bezdna'], conf: 'tune' }, islandTop: [0.4, 1.8], zone: { v: 3.5, unit: 'H над лавой: выше — обычный ствол', src: ['bezdna'], conf: 'tune' } },
+    stages: [
+      { id: 'ribs', what: 'kilnRib', how: 'alternate', count: [3, 5] },
+      { id: 'landings', what: 'shelf', how: 'underRoute' },
+      { id: 'lava', what: 'island', how: 'lavaPave', tries: 900 },
+      { id: 'masses', what: 'mix', how: 'axisLine', throws: 90, mix: { shelf: 0.26, rib: 0.14, cluster: 0.16, scale: 0.22, overhang: 0.1, boulder: 0.12 } },
+      { id: 'seams', what: 'boulder', how: 'seam', throws: 30 },
+      { id: 'details', what: 'crystals', how: 'sides' },
+      { id: 'validate', what: 'path', how: 'voxel', voxel: 0.5, retries: 6 },
+    ],
+    formations: {},
+    result: { masses: '90–115', medianLength: '—', over10H: '—', LT: '—', bigRibs: '2–4', reachBottom: '10 из 10 (островов 9–16, обойдено прыжками 57–100 %)', ms: '280–880' },
+    differs: ['лавы видно больше, чем в Caldera (там 2–6 %): острова реже', 'острова 3–5,5 H, в Caldera 15–23 H', 'нет огня и столбов-шпилей над лавой'],
+    pics: ['img/variant-kaldera.jpg'], src: ['scr:kaldera-01', 'render:caldera-krupno', 'render:kiln-krupno'],
+  },
   alpy: {
     chamber: 'shaft', name: 'Альпы: груда глыб с «каминами»', status: 'проба', date: '2026-11-29',
     decision: 'Андрюха выбрал «Альпы, Mesa, Тропики» после сравнения с Kiln',
