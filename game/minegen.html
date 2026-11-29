@@ -82,7 +82,7 @@ function crackMat(P, cr, opt = {}) {
         if (uCrack > 0.5) {
         float e1 = vedge(vWP * uCell), e2 = vedge(vWP * uCell * 2.3 + 7.0);
         float crack = (1.0 - smoothstep(uW * 0.4, uW, e1)) + 0.2 * (1.0 - smoothstep(uW * 0.3, uW * 0.8, e2));
-        totalEmissiveRadiance += mix(uGlow * 0.9, uHot * uHotK, vGlow) * crack + uHot * vGlow * 0.25; }`);
+        totalEmissiveRadiance += mix(uGlow * 0.6, uHot * uHotK, vGlow) * crack + uHot * vGlow * 0.25; }`);
   };
   return m;
 }
@@ -148,7 +148,7 @@ function massesMesh(g) {
 function build() {
   if (root) { scene.remove(root); root.traverse((o) => o.geometry && o.geometry.dispose()); }
   const t = performance.now();
-  G = generateShaft(seed, { variant });
+  G = generateShaft(seed, { variant, radius: +q.get('r') || undefined });
   const genMs = Math.round(performance.now() - t);
   root = new THREE.Group(); scene.add(root);
   if (showWall) root.add(wallMesh(G));
@@ -191,7 +191,15 @@ function build() {
   const glow = new THREE.PointLight(0xffd29a, 10, 9, 1.5); glow.position.y = 0.8; bot.add(glow);
   rockMat.clippingPlanes = view === 'lava' && G.params.lava !== null ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), G.params.lava + 4.2)] : cut && view === 'side' ? clip : []; massMat.clippingPlanes = rockMat.clippingPlanes; if (wallMat) wallMat.clippingPlanes = rockMat.clippingPlanes;
   root.traverse((o) => { if (o.isMesh && o.material !== rockMat && o !== bot) o.material.clippingPlanes = rockMat.clippingPlanes; });
-  hemi.intensity = view === 'hero' ? 0.55 : light ? 2.6 : 1.4;
+  hemi.intensity = view === 'hero' ? 0.55 : view === 'cam' ? 1.15 : light ? 2.6 : 1.4;
+  // разметка пути: зелёный — идти, жёлтый — залезть, оранжевый — спрыгнуть, красный — большой спуск, голубой — перепрыгнуть щель
+  if (q.get('marks')) {
+    const P = G.report.path, sg = new THREE.SphereGeometry(0.32, 10, 8), mats = {};
+    const mk = (c) => mats[c] || (mats[c] = new THREE.MeshBasicMaterial({ color: c }));
+    for (let i = 1; i < P.length; i++) { const dy = P[i][1] - P[i - 1][1], dh = Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]);
+      const c = dh > 0.75 ? 0x4fd8ff : dy > 0.5 ? 0xffe14a : dy < -2.5 ? 0xff3b3b : dy < -0.5 ? 0xff9a3a : null;
+      if (c === null) continue; const m = new THREE.Mesh(sg, mk(c)); m.scale.setScalar(view === 'cam' ? 0.55 : 1.6); m.position.set(P[i][0], P[i][1] + 0.6, P[i][2]); root.add(m); }
+  }
   t0 = performance.now();
   const r = G.report;
   document.getElementById('ui').innerHTML = `<b>Ствол, сид ${seed}</b> (попытка ${G.attempt + 1}), вариант <b>${VARIANTS[G.params.variant].name}</b><br>`
@@ -234,6 +242,10 @@ function frame() {
   else if (view === 'lava' && G.params.lava !== null) {   // Кальдера сверху наискось: срез выше лавы на 6 м убран
     scene.fog.density = 0.004; camera.fov = 60; const lv = G.params.lava, a = (+q.get('ang') || 30) * Math.PI / 180;
     camera.position.set(Math.cos(a) * G.params.R0 * 1.1, lv + 17, Math.sin(a) * G.params.R0 * 1.1); camera.lookAt(0, lv, 0);
+  }
+  else if (view === 'cam') {     // заданная камера: cam=x,y,z,lx,ly,lz (глазами игрока)
+    const c = (q.get('cam') || '0,20,0,0,0,1').split(',').map(Number); scene.fog.density = 0.02; camera.fov = 72;
+    camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); bot.visible = false;
   }
   else if (view === 'close') {   // изнутри ствола на противоположную стену (для проверки текстур и вида вблизи)
     scene.fog.density = 0.012; camera.fov = 65; const a = (+q.get('ang') || 0) * Math.PI / 180, R = G.params.R0, yc = HT * (+q.get('h') || 0.55);
