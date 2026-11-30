@@ -178,7 +178,7 @@ export function buildCave2(seed = 3, opts = {}) {
     const own = (e) => Math.hypot(e[0] - s.a[0], e[2] - s.a[2]) < 1 || Math.hypot(e[0] - s.b[0], e[2] - s.b[2]) < 1;
     const ends = segs.filter((o) => o !== s).flatMap((o) => [o.a, o.b]).filter((e) => !own(e));
     for (let al = a0; al <= a1; al += 3) { const x = s.a[0] + ux * al, z = s.a[2] + uz * al, y = fyAt(al); if (ends.some((e) => Math.hypot(e[0] - x, e[2] - z) < s.hw + 6 && Math.abs(e[1] - y) < 8)) return false; }
-    if ([a0, d, a1].some((al) => { const tt = al / s.len, xx = s.a[0] + ux * al, zz = s.a[2] + uz * al; return tt < 0.02 || tt > 0.98 || nearNode(xx, fyAt(al), zz) || nearRoom(xx, zz); })) return false;
+    if ([a0, d, a1].some((al) => { const tt = al / s.len, xx = s.a[0] + ux * al, zz = s.a[2] + uz * al; return tt < 0.02 || tt > 0.98 || (al === d && nearNode(xx, fyAt(al), zz)) || nearRoom(xx, zz); })) return false;
     const P3 = (al, o) => [s.a[0] + ux * al - uz * o, s.a[2] + uz * al + ux * o];
     const put = (tier, al, o, rx, ry, rz, h, ex = {}) => {   // глыба, верх на h над полом
       const [x, z] = P3(al, o), b = add(tier, Math.max(rx, rz), x, 0, z, { lump: 0.12, k: tier === 1 ? 0.25 : 0.3, cutK: 0.2, ...ex }, rB);
@@ -221,14 +221,49 @@ export function buildCave2(seed = 3, opts = {}) {
     chokes.push({ s, d, ux, uz });
     return 14;
   };
+  // «дорога из глыб» (как поля валунов у PEAK): пол хода на участке провален на 5–7 м, провал заполнен громадными
+  // круглыми глыбами. Верхушки — на уровне пола ±0,9 м, между ними щели 1,2–2 м вниз. Идёшь по верхушкам,
+  // перешагиваешь и перепрыгиваешь; упал в щель — вылезаешь по стене.
+  const road = (s, d) => {
+    const ux = (s.b[0] - s.a[0]) / s.len, uz = (s.b[2] - s.a[2]) / s.len;
+    const fyAt = (al) => s.a[1] + (s.b[1] - s.a[1]) * Math.max(0, Math.min(1, al / s.len));
+    const Lr = Math.min(R(rB, [14, 22]), 2 * (Math.min(d, s.len - d) - 8)), a0 = d - Lr / 2, a1 = d + Lr / 2;
+    if (Lr < 11 || inPuzzle(s, a0 - 4, a1 + 4)) return false;
+    const own = (e) => Math.hypot(e[0] - s.a[0], e[2] - s.a[2]) < 1 || Math.hypot(e[0] - s.b[0], e[2] - s.b[2]) < 1;
+    const ends = segs.filter((o) => o !== s).flatMap((o) => [o.a, o.b]).filter((e) => !own(e));
+    for (let al = a0 - 1; al <= a1 + 1; al += 2) { const x = s.a[0] + ux * al, z = s.a[2] + uz * al, y = fyAt(al); if (ends.some((e) => Math.hypot(e[0] - x, e[2] - z) < s.hw + 1 && Math.abs(e[1] - y) < 8)) return false; }
+    if ([a0 - 1, d, a1 + 1].some((al) => { const tt = al / s.len, xx = s.a[0] + ux * al, zz = s.a[2] + uz * al; return tt < 0.02 || tt > 0.98 || (al === d && nearNode(xx, fyAt(al), zz)) || nearRoom(xx, zz); })) return false;
+    const D = R(rB, [5, 7]), W2 = s.hw + 2;
+    // верхушки по сетке со сдвигом рядов (соты): соседние центры на 2r + щель
+    const rows = [];
+    for (let al = a0 + 2.5; al < a1 - 1; ) {
+      const row = [], rr = R(rB, [2.6, 3.4]);
+      for (let o = -W2 + R(rB, [0, rr]) + (rows.length % 2) * rr; o < W2 + 1; ) {
+        const r0 = R(rB, [2.4, 3.5]), ht = R(rB, [-0.9, 0.9]), top = R(rB, [0.55, 0.68]);
+        const ry = (D + ht) / (1 + top) + R(rB, [0.2, 0.8]);     // низ глыбы — на дне провала
+        const [x, z] = [s.a[0] + ux * (al + R(rB, [-0.6, 0.6])) - uz * o, s.a[2] + uz * (al + R(rB, [-0.6, 0.6])) + ux * o];
+        const b = add(1, r0, x, 0, z, { lump: 0.1, k: 0.35, cutK: 0.2 }, rB);
+        b.rx = r0 * R(rB, [0.9, 1.15]); b.rz = r0 * R(rB, [0.9, 1.15]); b.ry = ry; b.top = top; b.tilt = R(rB, [-0.1, 0.1]);
+        const base = fyAt(al); b.y = base + ht - ry * top; b.snap = base; b.choke = chokes.length;
+        row.push(b);
+        o += 2 * r0 + R(rB, [0.2, 0.9]);
+      }
+      rows.push(row);
+      al += 2 * rr + R(rB, [0.2, 0.8]);
+    }
+    // старые глыбы хода здесь убираем
+    for (let n = 0; n < nPre; n++) { const g = B[n], px = g.x - s.a[0], pz = g.z - s.a[2], gl = px * ux + pz * uz; if (gl > a0 - g.rx && gl < a1 + g.rx && Math.abs(-px * uz + pz * ux) < s.hw + 12) g.y = -1e5; }
+    const cx = s.a[0] + ux * d, cz = s.a[2] + uz * d, rr = Math.hypot(Lr / 2 + 4, W2 + 4);
+    chokes.push({ s, d, ux, uz, trench: { a0, a1, W2, D }, box: [cx - rr, cx + rr, cz - rr, cz + rr] });
+    barriers.push([cx, fyAt(d) + 5, cz, Lr]);
+    return Lr / 2 + 6;
+  };
   for (const s of segs) {
-    if (!((s.kind === 'line' && !s.bottom) || s.kind === 'tunnel') || s.len < 16) continue;
-    for (let d = R(rB, [12, 16]); d < s.len - 10; d += R(rB, [6, 12])) {
-      const t = d / s.len;
-      if (s.drop && t > 0.3 && t < 0.9) continue;
-      if (s.kind === 'tunnel' && t < 0.35) continue;
-      const got = barrier(s, d, R(rB, [13, 18]));
-      if (got) d += got;
+    // входные тоннели A/B оставляем простыми (для новичков), дороги — в линиях
+    if (s.kind !== 'line' || s.bottom || s.len < 24) continue;
+    for (const f of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+      if (s.drop && f > 0.3 && f < 0.9) continue;
+      if (road(s, s.len * f)) break;
     }
   }
   // залы: груда глыб посередине — уступами по 1,3 м по кругу (залезть наверх и оглядеться), по краям гиганты
@@ -287,22 +322,39 @@ export function buildCave2(seed = 3, opts = {}) {
   { const a0 = Math.atan2(-236 - W.c[1], -108 - W.c[0]);
     // площадка прямо у выхода нижней линии: с неё начинается спуск и на неё же вылезают обратно
     flatTop(add(1, 4.5, W.c[0] + Math.cos(a0) * (W.r - 4), 0, W.c[1] + Math.sin(a0) * (W.r - 4), { cuts: [], lump: 0.05 }, rS), -235.4);
-    let a = a0 + 0.3, top = -237;
-    while (top > W.floor + 0.3) {
-      // то у самой стены, то дальше от неё; размер и шаг разные — не «бусы», а россыпь
-      const rr = W.r - R(r, [2.5, 7]), x = W.c[0] + Math.cos(a) * rr, z = W.c[1] + Math.sin(a) * rr, sz = R(r, [3, 6.5]);
-      const b = add(1, sz, x, 0, z, { lump: R(r, [0.04, 0.1]) }); b.yaw = -a + R(r, [-0.6, 0.6]); flatTop(b, top); b.tilt = R(r, [-0.08, 0.08]);
-      if (r() < 0.35) { const c = add(1, sz * 0.7, x - Math.cos(a) * sz * 0.9, 0, z - Math.sin(a) * sz * 0.9, { lump: 0.08 }); flatTop(c, top - R(r, [1, 3])); }   // соседняя глыба пониже
-      well.push([x, top, z]);
-      // обычно соседняя глыба вплотную и ниже на 1,1–1,7 м; иногда — щель, через которую прыгать (тогда почти без спуска, чтобы и обратно допрыгнуть)
-      const gap = r() < 0.25;
-      a += (sz * (gap ? R(r, [1.1, 1.3]) : R(r, [0.75, 0.95])) + (gap ? R(r, [1.2, 2]) : R(r, [0, 0.8]))) / rr; top -= gap ? R(r, [0.2, 0.6]) : R(r, [1.1, 1.7]);
-      if (r() < 0.3) { const c = add(2, R(r, [1.5, 2.5]), x + Math.cos(a) * 2, 0, z + Math.sin(a) * 2); c.y = top + 2 + c.ry * 0.5; }
-    }
-    for (let i = 0; i < 3; i++) {   // стопки глыб из дна: на них можно перепрыгнуть с лестницы
-      const a2 = r() * Math.PI * 2, rr = R(r, [3, 9]), x = W.c[0] + Math.cos(a2) * rr, z = W.c[1] + Math.sin(a2) * rr;
-      let y = W.floor; const h = R(r, [20, 55]);
-      while (y < W.floor + h) { const b = add(1, R(r, [3.5, 5.5]), x + (r() - 0.5) * 3, 0, z + (r() - 0.5) * 3, { lump: 0.08 }); b.top = 0.9; b.y = y + b.ry * 0.6; y += b.ry * 1.3; }
+    // каскад: колодец перекрыт ярусами громадных глыб через каждые 8–10 м. По ярусу идёшь по верхушкам (щели
+    // 1,5–2,5 м вниз), в ярусе 2–3 дыры шириной с глыбу — там спускаешься на следующий ярус: по боку глыбы руками
+    // или по двум ступеням-глыбам под дырой. Дыры на соседних ярусах в разных местах — путь петляет.
+    const rW = rng(seed * 389 + 17);
+    let top = -237.5;
+    for (let k = 0; top > W.floor + 6; k++) {
+      const cells = [], rr0 = R(rW, [2.6, 3.3]), step = 2 * rr0 + R(rW, [0.4, 0.9]);
+      for (let gx = -W.r - 2; gx <= W.r + 2; gx += step) for (let gz = -W.r - 2; gz <= W.r + 2; gz += step * 0.87) {
+        const ox = gx + ((Math.round((gz + W.r) / (step * 0.87)) % 2) ? step / 2 : 0);
+        if (Math.hypot(ox, gz) > W.r + 2) continue;
+        cells.push([ox + R(rW, [-0.5, 0.5]), gz + R(rW, [-0.5, 0.5])]);
+      }
+      // дыры: 2–3 клетки подальше друг от друга; у верхнего яруса — не у площадки входа
+      const holes = [];
+      for (let t = 0; t < 40 && holes.length < 2 + (rW() < 0.5); t++) {
+        const c = cells[Math.floor(rW() * cells.length)], ang = Math.atan2(c[1], c[0]);
+        if (holes.some((h) => Math.hypot(h[0] - c[0], h[1] - c[1]) < 14)) continue;
+        if (k === 0 && Math.abs(Math.atan2(Math.sin(ang - a0), Math.cos(ang - a0))) < 0.9) continue;
+        holes.push(c);
+      }
+      const nextTop = top - R(rW, [8, 10]);
+      for (const c of cells) {
+        const x = W.c[0] + c[0], z = W.c[1] + c[1];
+        if (holes.includes(c)) {   // под дырой — две ступени-глыбы на нижнем ярусе (верх +1,6 и +3,2)
+          if (nextTop > W.floor + 6) for (let i = 1; i <= 2; i++) { const g = add(2, 1.7, x + (i - 1.5) * 1.6, 0, z + (i - 1.5) * 1.2, { lump: 0.06, cuts: [] }, rW); flatTop(g, nextTop + i * 1.6); }
+          continue;
+        }
+        const r0 = rr0 * R(rW, [0.85, 1.15]), ht = R(rW, [-0.8, 0.8]), b = add(1, r0, x, 0, z, { lump: 0.1, k: 0.35, cutK: 0.2 }, rW);
+        b.rx = r0 * R(rW, [0.9, 1.1]); b.rz = r0 * R(rW, [0.9, 1.1]); b.ry = R(rW, [3.4, 4.4]); b.top = R(rW, [0.55, 0.68]); b.tilt = R(rW, [-0.1, 0.1]);
+        b.y = top + ht - b.ry * b.top;
+        well.push([x, top + ht, z]);
+      }
+      top = nextTop;
     }
     // внизу: завал в конце хода (будущий вход дальше)
     const e = [W.c[0] - 42, W.floor - 1, W.c[1] - 22];
@@ -344,6 +396,14 @@ export function buildCave2(seed = 3, opts = {}) {
       if (hf < -1e6) continue;
       d = smin(d, y - hf, 0.3);
     }
+    for (const c of chokes) {   // провал под «дорогой из глыб»
+      if (!c.trench || x < c.box[0] || x > c.box[1] || z < c.box[2] || z > c.box[3]) continue;
+      const s = c.s, t = c.trench, px = x - s.a[0], pz = z - s.a[2], al = px * c.ux + pz * c.uz, o = -px * c.uz + pz * c.ux;
+      const fy = s.a[1] + (s.b[1] - s.a[1]) * Math.max(0, Math.min(1, al / s.len)) + (c.dy || 0);
+      const w = 1.2 * n3(al / 4, o / 4, y / 4, S + 51);
+      const box = Math.max(t.a0 - al + w, al - t.a1 + w, Math.abs(o) - t.W2 + w, fy - t.D - y, y - fy - 0.5);
+      d = Math.max(d, -box);
+    }
     const bl = bb.get(Math.floor(x0 / CB) * 4096 + Math.floor(z0 / CB));
     if (bl) for (const b of bl) {
       if (Math.abs(y - b.y) > b.br || (b.snap !== undefined && !mzOn)) continue;
@@ -375,7 +435,7 @@ export function buildCave2(seed = 3, opts = {}) {
   // глыбы завалов — на настоящий пол под каждой (у пола шум ±2 м)
   for (const [ci, c] of chokes.entries()) {   // весь завал сдвигаем одинаково: ступени держат высоты друг относительно друга
     const s = c.s, fl = s.a[1] + (s.b[1] - s.a[1]) * c.d / s.len; let sum = 0;
-    for (const al of [c.d - 9, c.d + 9]) for (const o of [-3, 0, 3]) sum += realFloor([s.a[0] + c.ux * al - c.uz * o, fl, s.a[2] + c.uz * al + c.ux * o]);
+    for (const al of c.trench ? [c.trench.a0 - 2, c.trench.a1 + 2] : [c.d - 9, c.d + 9]) for (const o of [-3, 0, 3]) sum += realFloor([s.a[0] + c.ux * al - c.uz * o, fl, s.a[2] + c.uz * al + c.ux * o]);
     c.dy = sum / 6 - fl;
   }
   for (const g of B) if (g.snap !== undefined && g.y > -1e4) g.y += chokes[g.choke].dy;
