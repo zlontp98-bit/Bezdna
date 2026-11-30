@@ -24,6 +24,7 @@ import { buildGallery } from './src/minegen/shapes.js';
 import { buildValidCave } from './src/minegen/cave.js';
 import { buildCave2 } from './src/minegen/cave2.js';
 import { LOOK } from './src/minegen/codex.js';
+import { buildPile } from './src/minegen/pile.js';
 
 const q = new URLSearchParams(location.hash.slice(1));
 const seed = +q.get('seed') || 1, view = q.get('view') || 'orbit', pal = q.get('pal') || 'fused';
@@ -50,7 +51,8 @@ const isCave2 = q.get('map') === 'cave2', isCave = q.get('map') === 'cave' || is
 const t0 = performance.now(), CV = isCave2 ? (() => {   // большая пещера: box=x0,x1,y0,y1,z0,z1 — кусок (вся целиком — только крупной сеткой)
   const W = buildCave2(seed); const bx = (q.get('box') || '').split(',').map(Number); if (bx.length === 6) W.bounds = { x: [bx[0], bx[1]], y: [bx[2], bx[3]], z: [bx[4], bx[5]] };
   W.HY = 10; return { W, M: meshFused(W, +q.get('cell') || 2), C: { ok: true, seen: [] }, nodes: [] }; })() : isCave ? buildValidCave(seed, +q.get('cell') || 0.8, meshFused, walkCheck) : null;
-const W = CV ? CV.W : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
+const isPile = q.get('map') === 'pile';
+const W = CV ? CV.W : isPile ? buildPile(seed) : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal || isPile ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
 const NC = CV ? Object.fromEntries(CV.nodes.map((n) => [n.name, n.ok])) : isNet ? netCheck(W, M, C) : null;
 const ms = Math.round(performance.now() - t0);
 
@@ -115,7 +117,18 @@ mat.onBeforeCompile = (sh) => {
 scene.add(new THREE.Mesh(geo, mat));
 
 // свет: мягкий общий (стены видно), луч сверху из «окна», тёплые пятна — как фонари героев
-if (mine && view !== 'top') {
+if (isPile) {
+  // пробный кусок: тёмная пещера, фонарь героя, свет лавы снизу из провала, пара тусклых ламп
+  scene.background.set(0x050406); scene.fog = new THREE.FogExp2(0x0b0709, +q.get('fog') || 0.025);
+  scene.add(new THREE.HemisphereLight(0x8a96b8, 0x2a1810, +q.get('amb') || 0.45));
+  const key = new THREE.DirectionalLight(0xbfd0ff, +q.get('key') || 1.4); key.position.set(30, 60, 25); scene.add(key);   // холодный свет сверху из трещины: читаются грани
+  const lantern = new THREE.PointLight(0xffd6a8, 40, 32, 1.4); lantern.position.set(0.25, 0.3, 0); camera.add(lantern); scene.add(camera);
+  const LV = W.lava, g = new THREE.PlaneGeometry(LV.x1 - LV.x0 + 6, 30); g.rotateX(-Math.PI / 2);
+  const lv = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff5a14, fog: false })); lv.position.set((LV.x0 + LV.x1) / 2, LV.y + 1.2, 0); scene.add(lv);
+  for (let x = LV.x0; x <= LV.x1; x += 5) for (const z of [-5, 5]) { const Lp = new THREE.PointLight(0xff4a12, 220, 22, 1.4); Lp.position.set(x, LV.y + 3, z); scene.add(Lp); }
+  for (const [x, z, c, i] of [[12, 1, 0xffc890, 70], [55, 0, 0xffc890, 70], [72, 0, 0x9fd8ff, 110], [74, -2, 0x9fd8ff, 90]]) {
+    const Lp = new THREE.PointLight(c, i, 34, 1.4); Lp.position.set(x, W.groundH(x, z) + (x > 70 ? 26 : 7), z); scene.add(Lp); }
+} else if (mine && view !== 'top') {
   // шахта: почти темно; свет — фонарь героя, отсвет прожилок и красное зарево из ямы
   scene.background.set(0x050405); scene.fog = new THREE.FogExp2(0x0d0809, +q.get('fog') || 0.04);
   scene.add(new THREE.HemisphereLight(0x7a86a8, 0x1a1210, +q.get('amb') || 0.6));
@@ -146,7 +159,7 @@ if (isNet) {
 // человечек для масштаба (1,6 м)
 const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.0, 4, 8), new THREE.MeshStandardMaterial({ color: 0xff4a2a, emissive: 0x551100 }));
 function standY(x, z) { let air = false; for (let y = W.HY * 1.7; y > W.bounds.y[0]; y -= 0.2) { const s = W.field(x, y, z) < 0; if (s && air) return y + 0.2; air = !s; } return 0; }
-const mx = isCave2 ? 0 : W.plan ? W.plan.entry[0] + 4 : isNet ? -54 : isGal ? W.items[+q.get('shape') || 0].at[0] - 9 : -W.HX + 9, mz = isCave2 ? 0 : W.plan ? W.plan.entry[2] : isNet ? -14 : isGal ? W.items[+q.get('shape') || 0].at[2] + 6 : 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
+const mx = isPile ? +(q.get('mx') || 6) : isCave2 ? 0 : W.plan ? W.plan.entry[0] + 4 : isNet ? -54 : isGal ? W.items[+q.get('shape') || 0].at[0] - 9 : -W.HX + 9, mz = isPile ? +(q.get('mz') || 0) : isCave2 ? 0 : W.plan ? W.plan.entry[2] : isNet ? -14 : isGal ? W.items[+q.get('shape') || 0].at[2] + 6 : 3; man.position.set(mx, standY(mx, mz) + 0.8, mz); scene.add(man);
 
 function at(s) { const v = s.split(',').map(Number); camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); }
 if (q.get('cam')) at(q.get('cam'));
