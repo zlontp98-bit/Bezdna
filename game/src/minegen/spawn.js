@@ -17,12 +17,12 @@ export function makeWorld(baseD, opt = {}) {
   }
   function near(x, y, z) { return grid.get(key(cellOf(x), cellOf(y), cellOf(z))); }
   function field(x, y, z, o) {
-    let d = baseD(x, y, z), who = -1; const L = near(x, y, z);
+    let d = baseD(x, y, z, o), who = o ? o.who : -1; const L = near(x, y, z);
     if (L) for (const k of L) { const e = rockD(k, x, y, z); if (e < d) { d = e; who = k.id; } }
     if (o) o.who = who; return d;
   }
-  function ray(o, d, max = 80, step = 0.2) {
-    for (let t = 0; t < max; t += step) { const x = o[0] + d[0] * t, y = o[1] + d[1] * t, z = o[2] + d[2] * t; if (field(x, y, z) < 0) return { p: [x, y, z], t }; }
+  function ray(o, d, max = 80, step = 0.2) {   // шаг по расстоянию до породы (поле ≈ расстояние), но не меньше step
+    for (let t = 0; t < max;) { const x = o[0] + d[0] * t, y = o[1] + d[1] * t, z = o[2] + d[2] * t, f = field(x, y, z); if (f < 0) return { p: [x, y, z], t }; t += Math.max(step, f * (opt.march ?? 0)); }
     return null;
   }
   function normal(p, e = 0.25) {
@@ -94,7 +94,7 @@ export function runSpawner(W, r, spec, idRef, log) {
       if (spec.children && s >= (spec.children.minR ?? 3)) for (let i = 0; i < spec.children.rubble; i++) {
         const a = r() * Math.PI * 2, q = s * (1.0 + r() * 0.6);
         const hh = W.ray([c[0] + Math.cos(a) * q, c[1] + s * 1.5, c[2] + Math.sin(a) * q], [0, -1, 0], s * 4); if (!hh) continue;
-        const rs = 0.4 + r() * 0.7; W.add(makeRock('chunk', idRef.id++, hh.p[0], hh.p[1] + rs * 0.15, hh.p[2], rs));
+        const rs = 0.4 + r() * 0.7; if (!(spec.childPre || []).every((f) => f({ p: hh.p, n: [0, 1, 0] }, rs, 'chunk', W))) continue; W.add(makeRock('chunk', idRef.id++, hh.p[0], hh.p[1] + rs * 0.15, hh.p[2], rs));
       }
     }
   }
