@@ -74,11 +74,11 @@ const clip = view === 'top' || !roof ? [new THREE.Plane(new THREE.Vector3(0, -1,
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, clippingPlanes: clip });
 mat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, { tS: { value: tex(TX.side.f) }, tW: { value: tex(TX.wall.f) }, tT: { value: tex(TX.moss.f) },
-    mS: { value: TX.side.mean }, mW: { value: TX.wall.mean }, mT: { value: TX.moss.mean }, uTop: { value: new THREE.Color(...P.top) }, uOn: { value: useTex ? 1 : 0 }, uMine: { value: mine ? 1 : 0 },
+    mS: { value: TX.side.mean }, mW: { value: TX.wall.mean }, mT: { value: TX.moss.mean }, uTop: { value: new THREE.Color(...P.top) }, uOn: { value: useTex ? 1 : 0 }, uMine: { value: mine ? 1 : 0 }, uCap: { value: isPile ? 1 : 0 },
     tF: { value: tex(TX.caveFloor.f) }, tC: { value: tex(TX.caveCrust.f) }, tV: { value: tex(TX.caveVeins.f) }, tR: { value: tex(TX.caveRock.f) },
     mF: { value: TX.caveFloor.mean }, mC: { value: TX.caveCrust.mean }, mR: { value: TX.caveRock.mean } });
   sh.vertexShader = 'attribute float aB; varying float vB; varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vB = aB; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-  sh.fragmentShader = `varying vec3 vWP; varying vec3 vWN; uniform sampler2D tS, tW, tT; uniform float mS, mW, mT, uOn, uMine; uniform vec3 uTop; uniform sampler2D tF, tC, tV, tR; uniform float mF, mC, mR; varying float vB;
+  sh.fragmentShader = `varying vec3 vWP; varying vec3 vWN; uniform sampler2D tS, tW, tT; uniform float mS, mW, mT, uOn, uMine, uCap; uniform vec3 uTop; uniform sampler2D tF, tC, tV, tR; uniform float mF, mC, mR; varying float vB;
     vec3 h3(vec3 p){ p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p, vec3(269.5,183.3,246.1)), dot(p, vec3(113.5,271.9,124.6))); return fract(sin(p) * 43758.5453); }
     float vedge(vec3 x){ vec3 n = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
       for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 g = vec3(i, j, k), r = g + h3(n + g) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
@@ -99,6 +99,10 @@ mat.onBeforeCompile = (sh) => {
         float t = mix(rk, mix(fl, cr, vB), up);
         diffuseColor.rgb *= mix(1.0, t, 1.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, uTop * cr * (0.5 + diffuseColor.g * 2.0), up * vB * 0.6);
+        if (uCap > 0.5) {   // светлая «шапка» на макушках камней, граница по кромке (как снег/мох у PEAK)
+          float cap = smoothstep(0.62, 0.7, nw.y) * vB;
+          diffuseColor.rgb = mix(diffuseColor.rgb * 0.7, vec3(0.6, 0.57, 0.5) * (0.8 + 0.2 * cr), cap);
+        }
       } else {
       if (uOn > 0.5) diffuseColor.rgb *= mix(1.0, big * 0.55 + fine * 0.45, 1.6);
       diffuseColor.rgb = mix(diffuseColor.rgb, uTop * mossT * (0.6 + 0.4 * diffuseColor.g / 0.4), topW * 0.85);

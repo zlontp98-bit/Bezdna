@@ -6,27 +6,30 @@
 // Отрицательное поле — порода. Работает в браузере и в node.
 import { rng, fbm, n3, smin, smax } from './fused.js';
 
-// глыба: эллипсоид с наклоном, комками и плоскими сколами (как boulderD в fused.js, но размеры задаём руками)
+// глыба как в PEAK: скруглённая ПЛИТА/КИРПИЧ (плоский верх, почти отвесные бока, чёткая кромка со скруглением),
+// плюс 1–3 косых среза (клин, скошенный бок), без мелкого шума. Наклон и поворот — свои у каждой.
 function B(id, x, y, z, rx, ry, rz, yaw = 0, tilt = 0, o = {}) {
   const r = rng(id * 7919 + 3), cuts = [];
-  const n = Math.max(o.cuts ?? 0, 5 + Math.floor(r() * 3));
+  const n = o.cuts ?? 1 + Math.floor(r() * 3);
   for (let i = 0; i < n; i++) {
-    const a = r() * Math.PI * 2, e = (r() - 0.4) * 1.2, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
-    cuts.push([nx, ny, nz, Math.hypot(rx * nx, ry * ny, rz * nz) * (o.deep ?? (0.6 + r() * 0.18))]);
+    const a = r() * Math.PI * 2, e = (r() - 0.25) * 1.3, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
+    cuts.push([nx, ny, nz, (Math.abs(rx * nx) + Math.abs(ry * ny) + Math.abs(rz * nz)) * (o.deep ?? (0.62 + r() * 0.2))]);
   }
-  return { id, x, y, z, rx, ry, rz, yaw: yaw * Math.PI / 180, tilt: tilt * Math.PI / 180, top: o.top ?? 1, lump: o.lump ?? 0.06, cuts,
-    R: Math.max(rx, ry, rz) * 1.15 + 0.6, tag: o.tag || '', sharp: o.sharp ?? 0.09 };
+  const m = Math.min(rx, ry, rz);
+  return { id, x, y, z, rx, ry, rz, yaw: yaw * Math.PI / 180, tilt: tilt * Math.PI / 180, top: o.top ?? 1, cuts,
+    bev: Math.min(m * (o.bev ?? 0.3), 2.5), R: Math.hypot(rx, ry, rz) + 0.6, tag: o.tag || '', sharp: o.sharp ?? 0.12 };
 }
 function bD(b, x, y, z) {
   const dx = x - b.x, dy = y - b.y, dz = z - b.z, far = Math.hypot(dx, dy, dz) - b.R;
   if (far > 1.5) return far + 1;
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let lx = dx * c + dz * s; const lz = -dx * s + dz * c;
   const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); const ly = dy * ct - lx * st; lx = lx * ct + dy * st;
-  const k0 = Math.hypot(lx / b.rx, ly / b.ry, lz / b.rz), k1 = Math.hypot(lx / (b.rx * b.rx), ly / (b.ry * b.ry), lz / (b.rz * b.rz));
-  let d = k0 * (k0 - 1) / (k1 || 1e-6);
-  const m = Math.min(b.rx, b.ry, b.rz), w = Math.max(1.5, m * 0.8);
-  d += b.lump * m * fbm(x / w, y / w, z / w, b.id * 3 + 5);
-  if (b.top < 1) d = smax(d, ly - b.ry * b.top, m * 0.35);
+  const e = b.bev, qx = Math.abs(lx) - (b.rx - e), qy = Math.abs(ly) - (b.ry - e), qz = Math.abs(lz) - (b.rz - e);
+  let d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - e;
+  // лёгкая «подушка»: бока чуть выпуклые, крупная волна (не картошка)
+  d += 0.18 * e * n3(x / 6, y / 6, z / 6, b.id * 3 + 5);
+  if (b.top < 1) d = smax(d, ly - b.ry * b.top, e * 0.6);
+  const m = Math.min(b.rx, b.ry, b.rz);
   for (const q of b.cuts) d = smax(d, lx * q[0] + ly * q[1] + lz * q[2] - q[3], m * b.sharp);
   return d;
 }
@@ -112,16 +115,16 @@ export function buildPile(seed = 1) {
   // потолок пещеры: бугристый свод, над башней поднимается (кусок — внутри горы, без дыр в небо)
   const ceilH = (x, z) => 21 + x * 0.05 + n3(x / 9, 4.2, z / 9, 21) * 3 + Math.max(0, x - 60) * 1.6 + Math.abs(z - cz(x)) * 0.25;
   function field(x, y, z, o) {
-    let d = smin(y - groundH(x, z), ceilH(x, z) - y, 3), who = -1;
-    const gw = d;
+    const g = smin(y - groundH(x, z), ceilH(x, z) - y, 3);
+    let d = 1e9, who = -1;
     for (const b of L) {
       const e = bD(b, x, y, z);
       if (e > d + 1.2) continue;
-      const nd = smin(d, e, 0.3);
-      if (e < d) who = b.id; d = nd;
+      if (e < d) { who = b.id; d = e; }
     }
-    if (o) o.who = gw <= d + 0.05 ? -1 : who;
-    return d;
+    const out = smin(g, d, 0.6);                 // к земле — мягкий «сугроб», между камнями — резкий шов
+    if (o) o.who = g <= d ? -1 : who;
+    return out;
   }
   return { field, groundH, bounds: { x: [-6, 86], y: [-9, T + 44], z: [-20, 20] }, HY: 16, HX: 40, boulders: L, flats: FLAT, lava: LAVA,
     floorH: groundH, start: [1, groundH(1, 0), 0], tower: [70, T, 0] };
