@@ -5,6 +5,7 @@
 // Поле: > 0 — воздух, < 0 — порода. Точки — [x, y, z], y — высота.
 import { rng, n3, fbm, smin, smax, makeBoulder, boulderD } from './fused.js';
 import { stemD } from './shapes.js';
+import { makeWorld, runSpawner, PRE } from './spawn.js';
 
 const R = (r, a) => a[0] + (a[1] - a[0]) * r();
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -440,6 +441,21 @@ export function buildCave2(seed = 3, opts = {}) {
   }
   for (const g of B) if (g.snap !== undefined && g.y > -1e4) g.y += chokes[g.choke].dy;
   pzOn = mzOn = true;
+  // ---- броски по-PEAKовски (30.11): полки и навесы на стенах залов и ямы. Колоды с точным числом видов,
+  // проверки до/после, осыпь у подножия. Ходы и устья не заваливаем (keepOut по осям ходов).
+  const TW = makeWorld(field, { march: 0.6 }), thrown = TW.rocks, rT = rng(seed * 977 + 41), idRef = { id: 100000 }, tlog = [];
+  if (opts.throw !== false) {
+    const caps = segs.filter((s) => s.kind !== 'crack').map((s) => [[s.a[0], s.a[1] + 1.5, s.a[2]], [s.b[0], s.b[1] + 1.5, s.b[2]], s.hw * 0.75 + 1]);
+    for (const n of nodes) caps.push([[n[0], n[1] + 1.5, n[2]], [n[0], n[1] + 1.5, n[2]], 6]);
+    const wallPre = (lo, hi) => [PRE.slope(55, 125), PRE.height(lo, hi), PRE.keepOut(caps), PRE.spacing(1.3)];
+    const airAt = (x, y, z, up) => { for (let k = 0; k < 40; k++, y += up) if (field(x, y, z) > 1.5) return [x, y, z]; return [x, y, z]; };   // центр сферы — в воздухе, не в глыбе
+    for (const m of rooms) runSpawner(TW, rT, { name: 'зал ' + m.line, shape: 'sphere', s: { c: airAt(m.c[0], m.c[1] + m.h * 0.45, m.c[2], 0.5) },
+      cards: [{ kind: 'slab', count: 14, r: [2, 3.4], tilt: 0.15 }, { kind: 'boulder', count: 6, r: [2.5, 4.2] }, { kind: 'overhang', count: 3, r: [3, 4.5] }, { kind: 'wedge', count: 6, r: [1.5, 2.5] }],
+      pre: wallPre(m.c[1] + 1.5, m.c[1] + m.h * 1.1), pen: [0.15, 0.35], children: { minR: 3, rubble: 2 }, childPre: [PRE.keepOut(caps)] }, idRef, tlog);
+    for (let y = pit.cloud + 10; y < pit.c[1] + pit.r[1] * 0.85; y += 12) runSpawner(TW, rT, { name: 'яма ' + Math.round(y), shape: 'sphere', s: { c: [pit.c[0], y, pit.c[2]] },
+      cards: [{ kind: 'slab', count: 12, r: [2.2, 3.6], tilt: 0.15 }, { kind: 'boulder', count: 5, r: [2.5, 4.5] }, { kind: 'overhang', count: 2, r: [3.5, 5] }, { kind: 'pillar', count: 2, r: [2.5, 3.5] }, { kind: 'wedge', count: 4, r: [1.5, 2.5] }],
+      pre: wallPre(y - 8, y + 8), pen: [0.15, 0.35], children: { minR: 3.2, rubble: 2 }, childPre: [PRE.keepOut(caps)] }, idRef, tlog);
+  }
   const bounds = { x: [-200, 150], y: [-362, -150], z: [-300, 40] };
   const nodesOut = [
     { name: 'верхняя линия: зал', p: rooms[0].c }, { name: 'верхняя линия: край ямы', p: lineEnds.L1.slice(0, 3) },
@@ -447,5 +463,5 @@ export function buildCave2(seed = 3, opts = {}) {
     { name: 'нижняя линия: зал', p: rooms.find((m) => m.line === 'L3').c }, { name: 'нижняя линия: окно в яму', p: [-52, -234, -213] },
     { name: 'колодец: дно (−350)', p: [W.c[0], W.floor + 1, W.c[1]] }, { name: 'низ: завал', p: [W.c[0] - 34, W.floor, W.c[1] - 18] },
   ];
-  return { seed, field, boulders: B, bounds, plan: { ...P, segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
+  return { seed, field: TW.field, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }
