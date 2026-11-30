@@ -203,7 +203,7 @@ export function rockAt(x, z, y) {
 // Стены шахт (ниже −186 м): это не глыбы, а сама порода (terrainAt). Для лазания считаем её «скалой»:
 // камень там, где пол ближайшей пустоты выше точки. Верх грани — пол следующей пустоты над точкой.
 export const MINE_ROCK = { mine: true, climb: true, bottom: -1e9, y: 0 };
-const mineRockIn = (x, z, y) => y < -186 && x * x + z * z > 4900 && terrainAt(x, z, y) > y + 0.6;
+const mineRockIn = (x, z, y) => y < -165 && x * x + z * z > 4900 && terrainAt(x, z, y) > y + 0.6;
 // то же, что rockAt, но со стенами шахт — только для лазания
 export function climbRockAt(x, z, y) {
   const s = rockAt(x, z, y);
