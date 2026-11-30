@@ -26,6 +26,7 @@ import { buildCave2 } from './src/minegen/cave2.js';
 import { LOOK } from './src/minegen/codex.js';
 import { buildPile } from './src/minegen/pile.js';
 import { buildThrow } from './src/minegen/throw.js';
+import { buildRockGallery } from './src/minegen/rocklib.js';
 
 const q = new URLSearchParams(location.hash.slice(1));
 const seed = +q.get('seed') || 1, view = q.get('view') || 'orbit', pal = q.get('pal') || 'fused';
@@ -52,8 +53,8 @@ const isCave2 = q.get('map') === 'cave2', isCave = q.get('map') === 'cave' || is
 const t0 = performance.now(), CV = isCave2 ? (() => {   // большая пещера: box=x0,x1,y0,y1,z0,z1 — кусок (вся целиком — только крупной сеткой)
   const W = buildCave2(seed); const bx = (q.get('box') || '').split(',').map(Number); if (bx.length === 6) W.bounds = { x: [bx[0], bx[1]], y: [bx[2], bx[3]], z: [bx[4], bx[5]] };
   W.HY = 10; return { W, M: meshFused(W, +q.get('cell') || 2), C: { ok: true, seen: [] }, nodes: [] }; })() : isCave ? buildValidCave(seed, +q.get('cell') || 0.8, meshFused, walkCheck) : null;
-const isThrow = q.get('map') === 'throw', isPile = q.get('map') === 'pile' || isThrow;
-const W = CV ? CV.W : isThrow ? buildThrow(seed, { n: +q.get('n') || undefined }) : isPile ? buildPile(seed) : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal || isPile ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
+const isRocks = q.get('map') === 'rocks', isThrow = q.get('map') === 'throw' || isRocks, isPile = q.get('map') === 'pile' || isThrow;
+const W = CV ? CV.W : isRocks ? buildRockGallery(seed) : isThrow ? buildThrow(seed, { n: +q.get('n') || undefined }) : isPile ? buildPile(seed) : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal || isPile ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
 const NC = CV ? Object.fromEntries(CV.nodes.map((n) => [n.name, n.ok])) : isNet ? netCheck(W, M, C) : null;
 const ms = Math.round(performance.now() - t0);
 

@@ -5,6 +5,7 @@
 // По снимкам PeakMap: внизу мелкие и плотно, выше крупнее; крупные массы — 3–5 сросшихся кусков.
 // Отрицательное поле — порода. Работает в браузере и в node.
 import { rng, n3, smax } from './fused.js';
+import { makeRock, rockD as libD } from './rocklib.js';
 
 // ---- гранёный камень: пересечение полупространств вокруг центра ----
 function rock(id, x, y, z, r, o = {}) {
@@ -58,7 +59,7 @@ export function buildThrow(seed = 1, opt = {}) {
   function field(x, y, z, o) {
     let d = baseD(x, y, z), who = -1;
     const L = grid.get(key(Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL)));
-    if (L) for (const k of L) { const e = rockD(k, x, y, z); if (e < d) { d = e; who = k.id; } }
+    if (L) for (const k of L) { const e = k.lib ? libD(k, x, y, z) : rockD(k, x, y, z); if (e < d) { d = e; who = k.id; } }
     if (o) o.who = who;
     return d;
   }
@@ -68,6 +69,14 @@ export function buildThrow(seed = 1, opt = {}) {
   }
   // размер: степенной закон, растёт с высотой (внизу мелочь плотно, выше тяжёлые)
   const size = (h) => { const u = r(), top = Math.min(1, Math.max(0, h / 40)); return (0.9 + 1.6 * top) * Math.pow(1 / (1 - u * 0.93), 0.55) * (1 + r()); };
+  // колода видов по размеру: мелочь — обломки и клинья, средние — валуны/плиты/клинья, крупные — валуны, навесы, столбы
+  const useLib = opt.lib !== false;
+  const DECK = { s: ['chunk', 'chunk', 'wedge'], m: ['boulder', 'slab', 'wedge', 'boulder'], l: ['boulder', 'overhang', 'pillar', 'slab'] };
+  const pick = (id, x, y, z, s) => {
+    if (!useLib) return rock(id, x, y, z, s);
+    const D = s < 2 ? DECK.s : s < 4 ? DECK.m : DECK.l, kind = D[Math.floor(r() * D.length)];
+    const k = makeRock(kind, id, x, y, z, s); k.lib = true; return k;
+  };
   const N = opt.n ?? 700; let id = 1, tries = 0;
   while (rocks.length < N && tries < N * 6) {
     tries++;
@@ -95,9 +104,9 @@ export function buildThrow(seed = 1, opt = {}) {
       const m = 3 + Math.floor(r() * 3);
       for (let i = 0; i < m; i++) {
         const a = r() * Math.PI * 2, e = (r() - 0.3) * 1.2, q = s * (0.35 + r() * 0.3);
-        addRock(rock(id++, cx + Math.cos(a) * Math.cos(e) * q, cy + Math.sin(e) * q, cz + Math.sin(a) * Math.cos(e) * q * 0.6, s * (0.45 + r() * 0.25)));
+        addRock(pick(id++, cx + Math.cos(a) * Math.cos(e) * q, cy + Math.sin(e) * q, cz + Math.sin(a) * Math.cos(e) * q * 0.6, s * (0.45 + r() * 0.25)));
       }
-    } else addRock(rock(id++, cx, cy, cz, s));
+    } else addRock(pick(id++, cx, cy, cz, s));
   }
   return { field, rocks, boulders: rocks, bounds: { x: [-28, 28], y: [-2, 54], z: [WALL_Z - 6, 30] }, HY: 16, HX: 26,
     floorH: slopeH, groundH: slopeH, start: [0, slopeH(0, 26), 26] };
