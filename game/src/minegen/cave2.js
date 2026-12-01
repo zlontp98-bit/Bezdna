@@ -31,6 +31,10 @@ export const PLAN2 = {
     L2: [[-122, -192.5, 19.5, 7, 9], [-148, -195, -12, 9, 10], [-160, -197, -42, 1.5, 6, 'slit'], [-161, -198, -54, 1.5, 6], [-160, -200, -80, 9, 11, 'hall'], [-142, -201, -110, 9, 9, 'drop'], [-124, -209, -134, 9, 10], [-104, -210, -152, 8, 9], [-88, -210, -160, 6, 8], [-80, -210, -165, 6, 8]],
     L3: [[124, -227, -196, 8, 9], [104, -229, -238, 10, 10], [62, -231, -262, 9, 10], [16, -232, -262, 11, 12, 'hall'], [-28, -233, -244, 9, 10], [-50, -234, -215, 6, 8], [-57, -234, -205, 6, 8, 'end'], [-30, -233, -244, 9, 10, 'branch'], [-80, -235, -246, 9, 10], [-108, -235, -236, 8, 9]],
   },
+  // спуск (01.12) по замерам Альп PEAK: не ход, а два наклонных зала змейкой, засыпанных камнями-холмами 15–40 м.
+  // a — верх (пол-основа), b — низ, w — ширина, h — высота свода над основой. Верхушки камней — на ~12 м выше основы,
+  // поэтому основа опущена на 12 м ниже входа и выхода.
+  slopes: [{ a: [-100, -249, -268], b: [-212, -302, -268], w: 60, h: 44 }, { a: [-222, -306, -222], b: [-116, -364, -212], w: 54, h: 44 }],
   // щели вниз (уступами) и окна наверх (уступами, под ними ступени-глыбы)
   cracks: [{ from: [110, -199, -160], to: [124, -227, -194], hw: 2, step: 1.5 }, { from: [-122, -209, -138], to: [-100, -235, -232], hw: 2.2, step: 1.5 }],
   windows: [{ from: [36, -225, -252], to: [44, -206, -220], hw: 2.8, hh: 3.4 }],
@@ -48,7 +52,7 @@ export function buildCave2(seed = 3, opts = {}) {
       if (q[5] === 'branch') { prev = q; continue; }
       if (prev) {
         const slit = prev[3] < 2.5 || q[3] < 2.5;
-        segs.push({ a: prev.slice(0, 3), b: q.slice(0, 3), hw: slit ? 1.5 : (prev[3] + q[3]) / 2, hh: (prev[4] + q[4]) / 2, kind: slit ? 'slit' : 'line', drop: prev[5] === 'drop', line: name });
+        segs.push({ a: prev.slice(0, 3), b: q.slice(0, 3), hw: slit ? 1.5 : (prev[3] + q[3]) / 2, hh: (prev[4] + q[4]) / 2, kind: slit ? 'slit' : 'line', drop: prev[5] === 'drop', line: name, desc: name[0] === 'D' });
       }
       if (q[5] === 'hall') rooms.push({ c: [q[0], q[1], q[2]], r: R(r, [15, 19]), h: R(r, [13, 17]), line: name });
       prev = q;
@@ -61,10 +65,17 @@ export function buildCave2(seed = 3, opts = {}) {
     segs.push({ a: w.from, b: m, hw: w.hw, hh: w.hh, kind: 'window' }, { a: m, b: w.to, hw: w.hw, hh: w.hh, kind: 'window', step: 1.3 });
   }
   // туннели от озера: ход нашего вида от устья до линии (первые метры у устья в игре задаёт сама игра — opts.tube)
+  for (const q of P.slopes) segs.push({ a: q.a, b: q.b, hw: q.w / 2, hh: q.h, kind: 'slope' });
+  segs.push({ a: [-108, -235, -236], b: [-104, -236, -246], hw: 7, hh: 9, kind: 'line', link: true });
   for (const k of ['A', 'B']) segs.push({ a: lerp(ANCHORS[k].mouth, ANCHORS[k].end, 0.06), b: ANCHORS[k].end, hw: 6.5, hh: 9, kind: 'tunnel' });
   // колодец: выход нижней линии на его край, внизу — короткий ход, кончается завалом
   const W = P.well;
-  segs.push({ a: [W.c[0] - 18, W.floor, W.c[1] - 10], b: [W.c[0] - 42, W.floor - 1, W.c[1] - 22], hw: 6, hh: 7, kind: 'line', bottom: true });
+  segs.push({ a: [-112, -352, -212], b: [-80, -353, -205], hw: 6, hh: 7, kind: 'line', bottom: true });   // низ спуска → ход, кончается завалом
+  const rD = rng(seed * 613 + 19);
+  for (const s of segs) if (s.desc && s.a[1] - s.b[1] > 1) {
+    const drop = s.a[1] - s.b[1], n = Math.max(2, Math.round(drop / 1.6)), w = Array.from({ length: n }, () => 0.5 + rD() * 1.5), sw = w.reduce((a, b) => a + b, 0);
+    s.terr = w.map((v, i) => [0.08 + 0.84 * ((i + 0.3 + rD() * 0.4) / n), -drop * v / sw]);
+  }
   for (const s of segs) {
     const L = Math.hypot(s.b[0] - s.a[0], s.b[2] - s.a[2]);
     s.len = L; s.x0 = Math.min(s.a[0], s.b[0]) - s.hw - 8; s.x1 = Math.max(s.a[0], s.b[0]) + s.hw + 8; s.z0 = Math.min(s.a[2], s.b[2]) - s.hw - 8; s.z1 = Math.max(s.a[2], s.b[2]) + s.hw + 8;
@@ -74,10 +85,19 @@ export function buildCave2(seed = 3, opts = {}) {
     let fy = s.a[1] + (s.b[1] - s.a[1]) * g.t;
     if (s.step) { const n = Math.max(1, Math.round(Math.abs(s.a[1] - s.b[1]) / s.step)); fy = s.a[1] + (s.b[1] - s.a[1]) * Math.min(1, Math.floor(g.t * n + 0.5) / n); }
     else if (s.drop) fy = g.t < 0.55 ? s.a[1] : s.b[1];   // уступ вниз посередине
+    else if (s.terr) {   // спуск: уступы разной высоты (0,8–2,6 м) в случайных местах, кромка чуть скруглена
+      let h = 0; for (const [t0, dh] of s.terr) h += dh * Math.min(1, Math.max(0, (g.t - t0) / 0.035 + 0.5));
+      fy = s.a[1] + h;
+    }
     if (s.kind === 'line') fy += 1.2 * fbm(x / 9, 0.3, z / 9, S + 5);
     return fy;
   };
   const segAir = (s, x, y, z) => {
+    if (s.kind === 'slope') {   // наклонный зал: стены неровные, свод куполом, пол-основа с волной 2 м (её всё равно закроют камни)
+      const g = segInfo([x, y, z], s.a, s.b), fy = s.a[1] + (s.b[1] - s.a[1]) * g.t + 2 * fbm(x / 14, 0.7, z / 14, S + 61);
+      const side = g.hd - s.hw * (1 + 0.12 * n3(x / 17, y / 17, z / 17, S + 62)), roof = y - fy - s.hh * (1 - 0.35 * (g.hd / s.hw) ** 2);
+      return smax(Math.max(side, roof), fy - y, 2);
+    }
     const g = segInfo([x, y, z], s.a, s.b), fy = segFloor(s, x, z, g), cy = fy + s.hh * 0.55;
     return smax((Math.hypot(g.hd / s.hw, (y - cy) / s.hh) - 1) * Math.min(s.hw, s.hh), fy - y, 0.8);
   };
@@ -102,7 +122,7 @@ export function buildCave2(seed = 3, opts = {}) {
   const nearNode = (x, y, z) => nodes.some((q) => Math.hypot(x - q[0], z - q[2]) < 9 && Math.abs(y - q[1]) < 5);
   // вдоль линий: гиганты у стен, на них поменьше, осыпь
   for (const s of segs) {
-    if (s.kind !== 'line' || s.bottom) continue;
+    if (s.kind !== 'line' || s.bottom || s.link) continue;
     const ux = (s.b[0] - s.a[0]) / s.len, uz = (s.b[2] - s.a[2]) / s.len;
     for (let d = 4 + r() * 3; d < s.len - 3; d += R(r, [6, 10])) {
       const t = d / s.len, side = r() < 0.5 ? -1 : 1, cx = s.a[0] + ux * d, cz = s.a[2] + uz * d;
@@ -162,7 +182,7 @@ export function buildCave2(seed = 3, opts = {}) {
   const inPuzzle = (s, a0, a1) => puzzles.some((q) => q.s === s && a1 > q.p0 - 6 && a0 < q.p1 + 6);
   // завалы поперёк хода: глыбы от стены до стены, прямо не пробежать — надо залезть по ступеням
   // (1–1,8 м) и спуститься с другой стороны. Своим счётчиком случайностей, чтобы не сдвигать остальное.
-  const rB = rng(seed * 977 + 3), barriers = [], mazes = [], chokes = [], nPre = B.length;
+  const rB = rng(seed * 977 + 3), barriers = [], mazes = [], chokes = [], scree = [], nPre = B.length;
   const nearRoom = (x, z) => rooms.some((m) => Math.hypot(x - m.c[0], z - m.c[2]) < m.r + 8);
   // завал-лабиринт: от стены до стены плотно лежат глыбы разной высоты (ряды через ~3 м), пола между ними нет.
   // По двум случайным «тропам» соседние глыбы отличаются не больше чем на 1,3 м — там можно перелезать;
@@ -234,34 +254,19 @@ export function buildCave2(seed = 3, opts = {}) {
     const ends = segs.filter((o) => o !== s).flatMap((o) => [o.a, o.b]).filter((e) => !own(e));
     for (let al = a0 - 1; al <= a1 + 1; al += 2) { const x = s.a[0] + ux * al, z = s.a[2] + uz * al, y = fyAt(al); if (ends.some((e) => Math.hypot(e[0] - x, e[2] - z) < s.hw + 1 && Math.abs(e[1] - y) < 8)) return false; }
     if ([a0 - 1, d, a1 + 1].some((al) => { const tt = al / s.len, xx = s.a[0] + ux * al, zz = s.a[2] + uz * al; return tt < 0.02 || tt > 0.98 || (al === d && nearNode(xx, fyAt(al), zz)) || nearRoom(xx, zz); })) return false;
-    const D = R(rB, [5, 7]), W2 = s.hw + 2;
-    // верхушки по сетке со сдвигом рядов (соты): соседние центры на 2r + щель
-    const rows = [];
-    for (let al = a0 + 2.5; al < a1 - 1; ) {
-      const row = [], rr = R(rB, [2.6, 3.4]);
-      for (let o = -W2 + R(rB, [0, rr]) + (rows.length % 2) * rr; o < W2 + 1; ) {
-        const r0 = R(rB, [2.4, 3.5]), ht = R(rB, [-0.9, 0.9]), top = R(rB, [0.55, 0.68]);
-        const ry = (D + ht) / (1 + top) + R(rB, [0.2, 0.8]);     // низ глыбы — на дне провала
-        const [x, z] = [s.a[0] + ux * (al + R(rB, [-0.6, 0.6])) - uz * o, s.a[2] + uz * (al + R(rB, [-0.6, 0.6])) + ux * o];
-        const b = add(1, r0, x, 0, z, { lump: 0.1, k: 0.35, cutK: 0.2 }, rB);
-        b.rx = r0 * R(rB, [0.9, 1.15]); b.rz = r0 * R(rB, [0.9, 1.15]); b.ry = ry; b.top = top; b.tilt = R(rB, [-0.1, 0.1]);
-        const base = fyAt(al); b.y = base + ht - ry * top; b.snap = base; b.choke = chokes.length;
-        row.push(b);
-        o += 2 * r0 + R(rB, [0.2, 0.9]);
-      }
-      rows.push(row);
-      al += 2 * rr + R(rB, [0.2, 0.8]);
-    }
-    // старые глыбы хода здесь убираем
+    // (30.11) вместо провала с рядами круглых глыб — россыпь гранёных камней по полу (кидается позже, после поля)
+    const W2 = s.hw + 2;
     for (let n = 0; n < nPre; n++) { const g = B[n], px = g.x - s.a[0], pz = g.z - s.a[2], gl = px * ux + pz * uz; if (gl > a0 - g.rx && gl < a1 + g.rx && Math.abs(-px * uz + pz * ux) < s.hw + 12) g.y = -1e5; }
+    scree.push({ s, a0, a1, ux, uz });
     const cx = s.a[0] + ux * d, cz = s.a[2] + uz * d, rr = Math.hypot(Lr / 2 + 4, W2 + 4);
-    chokes.push({ s, d, ux, uz, trench: { a0, a1, W2, D }, box: [cx - rr, cx + rr, cz - rr, cz + rr] });
-    barriers.push([cx, fyAt(d) + 5, cz, Lr]);
+    void rr; barriers.push([cx, fyAt(d) + 5, cz, Lr]);
     return Lr / 2 + 6;
   };
   for (const s of segs) {
     // входные тоннели A/B оставляем простыми (для новичков), дороги — в линиях
-    if (s.kind !== 'line' || s.bottom || s.len < 24) continue;
+    if (s.kind !== 'line' || s.bottom || s.link) continue;
+    if (s.desc) { scree.push({ s, a0: 3, a1: s.len - 3, ux: (s.b[0] - s.a[0]) / s.len, uz: (s.b[2] - s.a[2]) / s.len, desc: true }); continue; }
+    if (s.len < 24) continue;
     for (const f of [0.5, 0.4, 0.6, 0.3, 0.7]) {
       if (s.drop && f > 0.3 && f < 0.9) continue;
       if (road(s, s.len * f)) break;
@@ -320,45 +325,9 @@ export function buildCave2(seed = 3, opts = {}) {
   }
   // колодец: винтовая лестница из глыб вдоль стены (ступень 1,1–1,7 м — вниз прыгаешь, наверх залезаешь; щели ≤ 2 м) + стопки в середине
   const well = [];
-  { const a0 = Math.atan2(-236 - W.c[1], -108 - W.c[0]);
-    // площадка прямо у выхода нижней линии: с неё начинается спуск и на неё же вылезают обратно
-    flatTop(add(1, 4.5, W.c[0] + Math.cos(a0) * (W.r - 4), 0, W.c[1] + Math.sin(a0) * (W.r - 4), { cuts: [], lump: 0.05 }, rS), -235.4);
-    // каскад: колодец перекрыт ярусами громадных глыб через каждые 8–10 м. По ярусу идёшь по верхушкам (щели
-    // 1,5–2,5 м вниз), в ярусе 2–3 дыры шириной с глыбу — там спускаешься на следующий ярус: по боку глыбы руками
-    // или по двум ступеням-глыбам под дырой. Дыры на соседних ярусах в разных местах — путь петляет.
-    const rW = rng(seed * 389 + 17);
-    let top = -237.5;
-    for (let k = 0; top > W.floor + 6; k++) {
-      const cells = [], rr0 = R(rW, [2.6, 3.3]), step = 2 * rr0 + R(rW, [0.4, 0.9]);
-      for (let gx = -W.r - 2; gx <= W.r + 2; gx += step) for (let gz = -W.r - 2; gz <= W.r + 2; gz += step * 0.87) {
-        const ox = gx + ((Math.round((gz + W.r) / (step * 0.87)) % 2) ? step / 2 : 0);
-        if (Math.hypot(ox, gz) > W.r + 2) continue;
-        cells.push([ox + R(rW, [-0.5, 0.5]), gz + R(rW, [-0.5, 0.5])]);
-      }
-      // дыры: 2–3 клетки подальше друг от друга; у верхнего яруса — не у площадки входа
-      const holes = [];
-      for (let t = 0; t < 40 && holes.length < 2 + (rW() < 0.5); t++) {
-        const c = cells[Math.floor(rW() * cells.length)], ang = Math.atan2(c[1], c[0]);
-        if (holes.some((h) => Math.hypot(h[0] - c[0], h[1] - c[1]) < 14)) continue;
-        if (k === 0 && Math.abs(Math.atan2(Math.sin(ang - a0), Math.cos(ang - a0))) < 0.9) continue;
-        holes.push(c);
-      }
-      const nextTop = top - R(rW, [8, 10]);
-      for (const c of cells) {
-        const x = W.c[0] + c[0], z = W.c[1] + c[1];
-        if (holes.includes(c)) {   // под дырой — две ступени-глыбы на нижнем ярусе (верх +1,6 и +3,2)
-          if (nextTop > W.floor + 6) for (let i = 1; i <= 2; i++) { const g = add(2, 1.7, x + (i - 1.5) * 1.6, 0, z + (i - 1.5) * 1.2, { lump: 0.06, cuts: [] }, rW); flatTop(g, nextTop + i * 1.6); }
-          continue;
-        }
-        const r0 = rr0 * R(rW, [0.85, 1.15]), ht = R(rW, [-0.8, 0.8]), b = add(1, r0, x, 0, z, { lump: 0.1, k: 0.35, cutK: 0.2 }, rW);
-        b.rx = r0 * R(rW, [0.9, 1.1]); b.rz = r0 * R(rW, [0.9, 1.1]); b.ry = R(rW, [3.4, 4.4]); b.top = R(rW, [0.55, 0.68]); b.tilt = R(rW, [-0.1, 0.1]);
-        b.y = top + ht - b.ry * b.top;
-        well.push([x, top + ht, z]);
-      }
-      top = nextTop;
-    }
+  {   // (30.11) каскад глыб в колодце убран вместе с колодцем
     // внизу: завал в конце хода (будущий вход дальше)
-    const e = [W.c[0] - 42, W.floor - 1, W.c[1] - 22];
+    const e = [-80, -354, -205];
     const b = add(1, 6, e[0], 0, e[2], { cuts: [], lump: 0.06 }); b.rx = 6; b.rz = 7; b.ry = 5; b.y = e[1] + 3;
   }
 
@@ -370,7 +339,7 @@ export function buildCave2(seed = 3, opts = {}) {
   for (const b of B) { b.br = Math.max(b.rx, b.ry, b.rz) * (1 + b.lump) + 3; put(bb, b.x - b.br, b.x + b.br, b.z - b.br, b.z + b.br, b); }
   const field = (x0, y, z0, out) => {
     const x = x0 + 1.4 * n3(x0 / 12, y / 12, z0 / 12, S + 21), z = z0 + 1.4 * n3(x0 / 12, y / 12, z0 / 12, S + 22);
-    let air = smin(pitAir(x, y, z), wellAir(x, y, z), 4), quiet = 0;
+    let air = pitAir(x, y, z), quiet = 0;   // колодца больше нет (30.11): вниз ведут ходы D1/D2
     const key = Math.floor(x / CB) * 4096 + Math.floor(z / CB), list = bs.get(key);
     if (list) for (const s of list) {
       if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
@@ -455,13 +424,40 @@ export function buildCave2(seed = 3, opts = {}) {
     for (let y = pit.cloud + 10; y < pit.c[1] + pit.r[1] * 0.85; y += 12) runSpawner(TW, rT, { name: 'яма ' + Math.round(y), shape: 'sphere', s: { c: [pit.c[0], y, pit.c[2]] },
       cards: [{ kind: 'slab', count: 12, r: [2.2, 3.6], tilt: 0.15 }, { kind: 'boulder', count: 5, r: [2.5, 4.5] }, { kind: 'overhang', count: 2, r: [3.5, 5] }, { kind: 'pillar', count: 2, r: [2.5, 3.5] }, { kind: 'wedge', count: 4, r: [1.5, 2.5] }],
       pre: wallPre(y - 8, y + 8), pen: [0.15, 0.35], children: { minR: 3.2, rubble: 2 }, childPre: [PRE.keepOut(caps)] }, idRef, tlog);
+    // россыпи (как пол у PEAK): камни 0,6–4 м падают сверху на пол хода и врастают на 35–60 %, разный наклон;
+    // на спусках гуще и крупнее. Поперёк хода — через каждые 6–10 м что-то лежит.
+    for (const q of scree) {
+      const { s, a0, a1, ux, uz } = q, L = a1 - a0, mid = (a0 + a1) / 2, fy = s.a[1] + (s.b[1] - s.a[1]) * mid / s.len;
+      const k = Math.max(1, Math.round(L / 8));
+      runSpawner(TW, rT, { name: (q.desc ? 'спуск ' : 'россыпь ') + s.line, shape: 'rect', s: { c: [s.a[0] + ux * mid, fy + s.hh * 0.8, s.a[2] + uz * mid], u: [ux, 0, uz], v: [-uz, 0, ux], su: L / 2, sv: s.hw * 0.95, dir: [0, -1, 0], jit: 0.1 },
+        // размеры 2,4–5 м: в игре сетка 1,2 м, мельче камень расплывается в бугор
+        cards: [{ kind: 'boulder', count: k * (q.desc ? 2 : 1), r: [2.6, q.desc ? 5 : 4.2] }, { kind: 'slab', count: k * 2, r: [2.6, 4.5], tilt: 0.5 }, { kind: 'wedge', count: k, r: [2.2, 3.2] }, { kind: 'pillar', count: q.desc ? k : 0, r: [2.4, 3.4] }],
+        pre: [PRE.slope(0, 45), PRE.spacing(1.0)], pen: [0.3, 0.5] }, idRef, tlog);
+    }
+    // наклонные залы спуска: камни-холмы как в Альпах PEAK (замеры 30.11: длина 19–74 м, медиана 35; внизу крупнее;
+    // центр внутри соседа у 70 %; верхушки плоские — треть поверхности ровная). Бросаем сверху вниз слоями:
+    // гиганты → крупные → средние в щели → мелочь. Входы и выход не заваливаем.
+    const mouths = [[[-108, -235, -236], [-100, -236, -252], 9], [[-112, -352, -212], [-125, -352, -212], 9]];
+    for (const [qi, q] of P.slopes.entries()) {
+      const ux = q.b[0] - q.a[0], uz = q.b[2] - q.a[2], L = Math.hypot(ux, uz), u = [ux / L, 0, uz / L], v = [-uz / L, 0, ux / L];
+      const half = (t0, t1) => { const m = (t0 + t1) / 2; return { c: [q.a[0] + ux * m, q.a[1] + (q.b[1] - q.a[1]) * m + q.h * 0.85, q.a[2] + uz * m], u, v, su: L * (t1 - t0) / 2, sv: q.w * 0.46, dir: [0, -1, 0], jit: 0.08 }; };
+      const pre = (mn, mx) => [PRE.slope(mn, mx), PRE.keepOut(mouths)];
+      const low = (h) => h.p[1] < q.a[1] + (q.b[1] - q.a[1]) * segInfo(h.p, q.a, q.b).t + 8;   // средние и мелочь — только в щели внизу, макушки гигантов остаются чистыми
+      const go = (name, s, cards, p, pen) => runSpawner(TW, rT, { name: name + ' ' + (qi + 1), shape: 'rect', s, cards, pre: p, pen, tries: 24 }, idRef, tlog);
+      // низ зала (вторая половина) — крупнее
+      go('гиганты низ', half(0.5, 1), [{ kind: 'boulder', count: 6, r: [13, 19], tilt: 0.15, cap: [0.3, 0.55] }, { kind: 'slab', count: 4, r: [12, 17], tilt: 0.15 }], pre(0, 60), [0.4, 0.55]);
+      go('гиганты верх', half(0, 0.5), [{ kind: 'boulder', count: 6, r: [10, 15], tilt: 0.15, cap: [0.3, 0.55] }, { kind: 'slab', count: 5, r: [10, 14], tilt: 0.15 }], pre(0, 60), [0.4, 0.55]);
+      go('крупные', half(0, 1), [{ kind: 'boulder', count: 14, r: [7, 11], tilt: 0.2, cap: [0.35, 0.6] }, { kind: 'slab', count: 14, r: [7, 10], tilt: 0.2 }, { kind: 'wedge', count: 6, r: [6, 9] }], pre(0, 70), [0.3, 0.5]);
+      go('средние в щели', half(0, 1), [{ kind: 'boulder', count: 24, r: [3, 6] }, { kind: 'wedge', count: 12, r: [3, 5] }, { kind: 'slab', count: 12, r: [3, 5.5], tilt: 0.4 }], [...pre(0, 80), low], [0.3, 0.5]);
+      go('мелочь', half(0, 1), [{ kind: 'chunk', count: 30, r: [1.5, 2.6] }], [...pre(0, 80), low], [0.3, 0.5]);
+    }
   }
-  const bounds = { x: [-200, 150], y: [-362, -150], z: [-300, 40] };
+  const bounds = { x: [-262, 150], y: [-380, -150], z: [-332, 40] };
   const nodesOut = [
     { name: 'верхняя линия: зал', p: rooms[0].c }, { name: 'верхняя линия: край ямы', p: lineEnds.L1.slice(0, 3) },
     { name: 'средняя линия: зал', p: rooms.find((m) => m.line === 'L2').c }, { name: 'средняя линия: край ямы', p: lineEnds.L2.slice(0, 3) },
     { name: 'нижняя линия: зал', p: rooms.find((m) => m.line === 'L3').c }, { name: 'нижняя линия: окно в яму', p: [-52, -234, -213] },
-    { name: 'колодец: дно (−350)', p: [W.c[0], W.floor + 1, W.c[1]] }, { name: 'низ: завал', p: [W.c[0] - 34, W.floor, W.c[1] - 18] },
+    { name: 'спуск: середина (−275)', p: [-140, -275, -205] }, { name: 'спуск: дно (−352)', p: [-146, -351, -235] }, { name: 'низ: завал', p: [W.c[0] - 34, W.floor, W.c[1] - 18] },
   ];
-  return { seed, field: TW.field, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
+  return { seed, field: TW.field, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }

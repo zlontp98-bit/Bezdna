@@ -52,7 +52,7 @@ const TX = LOOK.textures.files;
 
 const isCave2 = q.get('map') === 'cave2', isCave = q.get('map') === 'cave' || isCave2, isNet = q.get('map') === 'net' || isCave, isGal = q.get('map') === 'shapes';
 const t0 = performance.now(), CV = isCave2 ? (() => {   // большая пещера: box=x0,x1,y0,y1,z0,z1 — кусок (вся целиком — только крупной сеткой)
-  const W = buildCave2(seed); const bx = (q.get('box') || '').split(',').map(Number); if (bx.length === 6) W.bounds = { x: [bx[0], bx[1]], y: [bx[2], bx[3]], z: [bx[4], bx[5]] };
+  const W = buildCave2(seed, { throw: q.get('throw') !== '0' }); const bx = (q.get('box') || '').split(',').map(Number); if (bx.length === 6) W.bounds = { x: [bx[0], bx[1]], y: [bx[2], bx[3]], z: [bx[4], bx[5]] };
   W.HY = 10; return { W, M: meshFused(W, +q.get('cell') || 2), C: { ok: true, seen: [] }, nodes: [] }; })() : isCave ? buildValidCave(seed, +q.get('cell') || 0.8, meshFused, walkCheck) : null;
 const isHall = q.get('map') === 'hall', isWell = q.get('map') === 'well', isRocks = q.get('map') === 'rocks', isThrow = q.get('map') === 'throw' || isRocks || isHall || isWell, isPile = q.get('map') === 'pile' || isThrow;
 const W = CV ? CV.W : isHall ? buildHall(seed) : isWell ? buildWell(seed) : isRocks ? buildRockGallery(seed) : isThrow ? buildThrow(seed, { n: +q.get('n') || undefined }) : isPile ? buildPile(seed) : isNet ? buildNet(seed) : isGal ? buildGallery(seed) : buildFused(seed), M = CV ? CV.M : meshFused(W, +q.get('cell') || (isNet ? 0.8 : isGal ? 0.6 : undefined)), C = CV ? CV.C : isGal || isPile ? { ok: true } : walkCheck(W, M, isNet ? [-58, -14] : undefined);
