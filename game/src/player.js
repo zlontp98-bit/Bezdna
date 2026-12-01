@@ -213,7 +213,7 @@ const BODY = 0.3, WALL_H = 0.66, FEEL = [[1, 0], [0.64, 0.77], [0.64, -0.77]];
 const TURN = [0.5, -0.5, 1.0, -1.0].map((a) => [Math.cos(a), Math.sin(a)]);
 
 // В выживании за горное кольцо не выйти: дальше этого радиуса шаг не засчитывается
-const RING_LIM = 285;
+const RING_LIM = 285, RING_UNDER = -150;
 export class Player {
   constructor(scene, spawn, colliders) {
     this.pos = new THREE.Vector3(spawn.x, heightAt(spawn.x, spawn.z), spawn.z);
@@ -1037,8 +1037,10 @@ export class Player {
       if (this.safeT > 0.6) { this.safe.copy(p); this.safeT = 0; }
     }
 
-    // граница горного кольца: изнутри наружу не пускаем (если попали наружу полётом — не мешаем вернуться)
-    if (Math.hypot(p.x, p.z) > RING_LIM && Math.hypot(px0, pz0) <= RING_LIM) {
+    // граница горного кольца: изнутри наружу не пускаем (если попали наружу полётом — не мешаем вернуться).
+    // Только наверху: пещера после озера уходит под горы дальше 285 м от центра (залы спуска — до ~350 м),
+    // и там этот круг был невидимой стеной поперёк обоих залов (01.12). Под землёй края держат стены пещеры.
+    if (p.y > RING_UNDER && Math.hypot(p.x, p.z) > RING_LIM && Math.hypot(px0, pz0) <= RING_LIM) {
       p.x = px0; p.z = pz0; v.x = 0; v.z = 0;
       if (this.climbing) { this.climbing = false; this.face = null; this.climbCd = 0.4; this.airT = 1; }
     }
