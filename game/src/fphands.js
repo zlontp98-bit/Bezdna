@@ -76,6 +76,7 @@ export function buildHands() {
   for (const h of H) { h.hand.traverse((o) => { o.frustumCulled = false; }); root.add(h.hand); h.curl = 0.5; h.pos = new THREE.Vector3(); h.rot = new THREE.Vector3(); h.init = false; h.wpos = new THREE.Vector3(); h.wq = new THREE.Quaternion(); h.wmode = false; }
   // инструмент сидит в правом кулаке; его наклон подобран так, чтобы в обычной стойке он торчал вверх и чуть вперёд
   const tools = buildTools();
+  const CHOP_TWIST = 1.0;
   const restQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0.12, 0.3));
   const aim = { axe: [-0.14, 0.88, -0.45], pickaxe: [-0.14, 0.88, -0.45], spear: [-0.06, 0.5, -0.86] };
   for (const id in tools) {
@@ -83,12 +84,14 @@ export function buildHands() {
     const d = new THREE.Vector3(...aim[id]).normalize().applyQuaternion(restQ.clone().invert());
     g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
     if (id === 'axe') {
-      // лезвие (на значке оно справа, +x) смотрит вперёд, чуть наружу, чтобы рисунок всё же было видно
+      // лезвие (на значке оно справа, +x) сначала ставим вперёд-наружу по стойке, а потом доворачиваем вокруг
+      // рукояти (CHOP_TWIST), чтобы при взмахе вниз по дереву било лезвие, а не плоская сторона.
+      // Подобрано замером: лезвие ~15° от направления удара — бьёт остриём, а краешек рисунка ещё виден
       const fwd = new THREE.Vector3(0.7, 0, -0.7).applyQuaternion(restQ.clone().invert());
       fwd.addScaledVector(d, -fwd.dot(d)).normalize();
       const xl = new THREE.Vector3(1, 0, 0).applyQuaternion(g.quaternion);
       const ang = Math.atan2(new THREE.Vector3().crossVectors(xl, fwd).dot(d), xl.dot(fwd));
-      g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(d, ang));
+      g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(d, ang + CHOP_TWIST));
     }
     g.position.set(0, 0.05, -0.02);
     g.scale.setScalar(0.85); // от первого лица инструмент ближе к глазам — чуть меньше, чтобы не закрывал экран

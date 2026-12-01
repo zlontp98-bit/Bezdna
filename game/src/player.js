@@ -149,10 +149,11 @@ export function buildModel(look) {
   };
   const armL = limb(-0.29, 0.82, arm(-1)), armR = limb(0.29, 0.82, arm(1));
   // инструменты в правой руке — те же рисунки, что в инвентаре, сложенные из кубиков (toolvox.js).
-  // Рукоять смотрит вперёд (+z руки), рисунок довёрнут вокруг рукояти, чтобы сзади читался головкой, а не ребром
+  // Рукоять смотрит вперёд (+z руки), лезвие (+x рисунка) довёрнуто вниз по руке: при взмахе рукой
+  // сверху вниз топор бьёт остриём, а не плашмя (сбоку рисунок виден целиком, сзади — ребром)
   const tools = {};
   const grip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
-    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.75));
+    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2));
   for (const id of TOOL_IDS) {
     const t = toolMesh(id, M);
     t.position.set(0, -0.41, 0.02);
