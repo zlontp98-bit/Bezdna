@@ -173,7 +173,15 @@ export function buildHands() {
       if (player.look.color !== color) { color = player.look.color; mat.color.set(color); }
       for (let i = 0; i < 2; i++) {
         const s = i === 0 ? -1 : 1; // левая / правая
-        if (player.mantle) {
+        if (player.down && !player.swimming) {
+          // шлёп: лапы болтаются перед глазами, машем ими в воздухе
+          const a = t * (player.down.kind === 'back' ? 13 : 17) + i * 2.1;
+          pose(i, (0.2 + 0.07 * Math.sin(a)) * s, -0.06 + 0.1 * Math.sin(a * 1.3), -0.42 + 0.06 * Math.cos(a), -0.5 + 0.5 * Math.sin(a), 0.3 * s, 0.5 * s * Math.cos(a), 0.05);
+        } else if (player.sliding && player.grounded) {
+          // едем на попе: лапы вверх
+          const a = t * 6 + i * 1.4;
+          pose(i, 0.28 * s, 0.02 + 0.03 * Math.sin(a), -0.45, -0.3, 0.2 * s, 0.35 * s, 0.05);
+        } else if (player.mantle) {
           // перелезаем: ладони упираются в верх уступа, пальцы вперёд
           const k = Math.min(1, (player.mantle.t || 0) / (player.mantle.dur || 0.5));
           pose(i, 0.15 * s, -0.12 - 0.12 * k, -0.4 + 0.05 * k, -1.35, 0.15 * s, 0, 0.35);
