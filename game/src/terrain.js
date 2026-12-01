@@ -532,7 +532,13 @@ export function waterAt(x, z, y) {
   let w = -1e9;
   const r = Math.hypot(x, z);
   if (y !== undefined && y < -186 && r > W.PIT + 2) return w;   // в шахтах под землёй воды с поверхности нет
-  if (r > W.PIT - 5 && r < W.SRC_R - 1 && streamAt(x, z) > 0.01) w = sampleGrid(WG, x, z);
+  if (r > W.PIT - 5 && r < W.SRC_R - 1 && streamAt(x, z) > 0.01) {
+    w = sampleGrid(WG, x, z);
+    // Сетка уровня ручья знает «пологие» места по рельефу до обработки, а стена водопада у полки −16
+    // потом стала отвесной: там уровень полки висел над обрывом на 20–30 м, и герой «плыл» по воздуху.
+    // Русло не глубже ~2 м, так что вода, стоящая выше дна на 2.4 м и больше, — это не вода.
+    if (w - heightAt(x, z) > 2.4) w = -1e9;
+  }
   for (const p of POOLS) {
     // в чаше одна ровная гладь: уровень чаши, а не ручья, который через неё течёт
     if (poolDist(p, x, z) < 1.01) w = p.src ? p.level : Math.max(w, p.level);
