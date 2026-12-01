@@ -291,6 +291,18 @@ export class Jellies {
     const now = this.world.now(), time = performance.now() / 1000;
     for (const j of this.list) this.step(j, dt, time, now);
     if (this.flying.length) this.animFly(dt);
+    // жалит, если подплыть вплотную (01.12): урон — в vitals.js через onSting, герой отлетает, медуза уплывает
+    this.stingCd = (this.stingCd || 0) - dt;
+    if (this.stingCd <= 0 && this.onSting) for (const j of this.list) {
+      if (j.state !== 'alive') continue;
+      const p = pl.pos, dx = p.x - j.x, dz = p.z - j.z, dy = p.y + 0.7 - j.y;
+      if (Math.hypot(dx, dy, dz) > R + 0.45) continue;
+      const l = Math.hypot(dx, dz) || 1;
+      pl.vel.x += dx / l * 3; pl.vel.z += dz / l * 3;
+      j.vx -= dx / l * 1.2; j.vz -= dz / l * 1.2; j.flee = 3; this.pickTarget(j, true);
+      this.stingCd = 1.5; sfx('sting'); this.onSting(j);
+      break;
+    }
   }
   step(j, dt, time, now) {
     const pl = this.player;

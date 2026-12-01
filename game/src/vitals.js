@@ -1,0 +1,127 @@
+// Здоровье героя (01.12). Выносливость живёт в player.js (player.st), здесь — только её полоска на экране.
+// Урон: падение (player.landHurt), укус медузы, красный туман. Лечение: само (после паузы без урона) и едой.
+// На нуле — темнеет экран, просыпаемся в лагере; вещи остаются.
+import { ST } from './player.js';
+import { sfx } from './sound.js';
+
+export const HP = {
+  max: 100,
+  regenDelay: 10, regen: 1.5,  // через 10 с без урона — по 1.5 в секунду
+  sting: 10, fog: 25,          // укус медузы; красный туман — в секунду
+};
+// еда: сколько здоровья и выносливости даёт одна штука
+export const FOOD = {
+  berry: { hp: 10, st: 0 },
+  shroom: { hp: 15, st: 30 },
+  jelly: { hp: 30, st: 0 },
+};
+
+export class Vitals {
+  constructor(store, player) {
+    this.store = store; this.player = player;
+    this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.ouchT = 0; this.saveT = 0;
+    const v = parseFloat(store.get('bezdna.hp', ''));
+    if (v > 0 && v <= HP.max) this.hp = v;
+    this.ui();
+  }
+  get dead() { return this.hp <= 0; }
+
+  // урон; why — откуда (для звука): 'fall' | 'sting' | 'fog'
+  hurt(n, why) {
+    if (n <= 0 || this.hp <= 0) return;
+    this.hp = Math.max(0, this.hp - n); this.calm = 0;
+    this.flash = Math.min(1, this.flash + (why === 'fog' ? n / 25 : 0.4 + n / 60));
+    if (this.ouchT <= 0 && this.hp > 0) { sfx('ouch', Math.min(1, 0.5 + n / 40)); this.ouchT = why === 'fog' ? 0.6 : 0.15; }
+  }
+  heal(hp, st = 0) {
+    this.hp = Math.min(HP.max, this.hp + hp);
+    if (st) this.player.st = Math.min(ST.max, this.player.st + st);
+  }
+  // съесть одну штуку из инвентаря; false — это не еда или есть незачем
+  eat(inv, id, toast) {
+    const f = FOOD[id];
+    if (!f || !inv.count(id)) return false;
+    if (this.hp >= HP.max && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
+    inv.remove(id, 1);
+    this.heal(f.hp, f.st);
+    sfx('eat');
+    toast && toast(`Ням! +${f.hp} ❤${f.st ? ` · +${f.st} ⚡` : ''}`);
+    return true;
+  }
+  revive() { this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
+  save() { this.store.set('bezdna.hp', String(Math.round(this.hp * 10) / 10)); }
+
+  update(dt) {
+    const pl = this.player;
+    if (pl.landHurt > 0) { this.hurt(pl.landHurt, 'fall'); pl.landHurt = 0; }
+    this.ouchT -= dt;
+    this.calm += dt;
+    if (this.hp > 0 && this.calm > HP.regenDelay) this.hp = Math.min(HP.max, this.hp + HP.regen * dt);
+    this.flash = Math.max(0, this.flash - dt * 1.6);
+    if ((this.saveT += dt) > 3) { this.saveT = 0; this.save(); }
+    // ширина счётчика глубины меняется с цифрами («0 м» → «−352 м») — двигаем здоровье следом
+    if ((this.layT = (this.layT || 0) + dt) > 0.5) { this.layT = 0; this.layout(); }
+    this.draw();
+  }
+
+  // ---------- полоски на экране ----------
+  ui() {
+    const hud = document.getElementById('hud');
+    const css = document.createElement('style');
+    css.textContent = `
+#hpBox{position:absolute;top:calc(env(safe-area-inset-top) + 14px);display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:9px;
+ background:linear-gradient(145deg,#334653ee,#162b38ee);border:1px solid #8b978b;box-shadow:inset 0 1px #e8e3bb28,0 3px 0 #111f2d80;
+ font:700 13px system-ui,sans-serif;color:#ffe0d8;pointer-events:none}
+#hpBox .hb{width:110px;height:10px;border-radius:5px;background:#2a1418;overflow:hidden;position:relative}
+#hpBox .hb i,#hpBox .hb s{position:absolute;left:0;top:0;bottom:0;display:block}
+#hpBox .hb s{background:#ffd0d0aa;transition:width .6s .25s}
+#hpBox .hb i{background:linear-gradient(#ff6b6b,#c62e3a)}
+#hpBox.low .hb i{animation:vitBlink .5s infinite alternate}
+#hpBox .hn{min-width:24px;text-align:right}
+#stBar{position:absolute;left:50%;transform:translateX(-50%);width:220px;height:9px;border-radius:5px;background:#1d2a20cc;border:1px solid #8b978b;
+ overflow:hidden;pointer-events:none;opacity:0;transition:opacity .4s}
+#stBar.show{opacity:1}
+#stBar i,#stBar s{position:absolute;left:0;top:0;bottom:0;display:block}
+#stBar s{background:#fff6b0;opacity:.55;transition:width .5s .2s}
+#stBar i{background:linear-gradient(#f4f07a,#d1b52c)}
+#stBar.low i{background:linear-gradient(#ff8a6a,#d23c2c);animation:vitBlink .35s infinite alternate}
+@keyframes vitBlink{to{opacity:.45}}
+#hurtFx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,#0000 45%,#c0101899 100%)}`;
+    document.head.appendChild(css);
+    // сразу за счётчиком глубины: рюкзак и окна открываются поверх полосок
+    document.getElementById('depthBox').insertAdjacentHTML('afterend', '<div id="hpBox" aria-label="Здоровье">❤ <div class="hb"><s></s><i></i></div><span class="hn"></span></div><div id="stBar" aria-label="Выносливость"><s></s><i></i></div>');
+    const fx = document.createElement('div'); fx.id = 'hurtFx';
+    const fade = document.getElementById('fade');
+    fade.parentNode.insertBefore(fx, fade);
+    this.el = {
+      box: document.getElementById('hpBox'), hpI: hud.querySelector('#hpBox i'), hpS: hud.querySelector('#hpBox s'), hpN: hud.querySelector('#hpBox .hn'),
+      st: document.getElementById('stBar'), stI: hud.querySelector('#stBar i'), stS: hud.querySelector('#stBar s'), fx,
+    };
+    this.last = {};
+    this.layout();
+    addEventListener('resize', () => this.layout());
+  }
+  // здоровье — справа от счётчика глубины, выносливость — над слотами
+  layout() {
+    const d = document.getElementById('depthBox').getBoundingClientRect(), h = document.getElementById('hotbar').getBoundingClientRect();
+    if (!d.width) return; // интерфейс ещё скрыт
+    const L = this.last, l = Math.round(d.right + 8) + 'px', t = Math.round(d.top + Math.max(0, (d.height - 30) / 2)) + 'px', b = Math.round(innerHeight - h.top + 40) + 'px';
+    if (L.l !== l) { L.l = l; this.el.box.style.left = l; }
+    if (L.t !== t) { L.t = t; this.el.box.style.top = t; }
+    if (L.b !== b) { L.b = b; this.el.st.style.bottom = b; }
+  }
+  draw() {
+    const L = this.last, e = this.el, pl = this.player;
+    const set = (k, v, f) => { if (L[k] !== v) { L[k] = v; f(v); } };
+    const hp = Math.ceil(this.hp), hw = (this.hp / HP.max * 100).toFixed(1) + '%';
+    set('hpw', hw, (v) => { e.hpI.style.width = v; e.hpS.style.width = v; });
+    set('hpn', hp, (v) => { e.hpN.textContent = v; });
+    set('hpLow', this.hp < 25, (v) => e.box.classList.toggle('low', v));
+    const sw = (pl.st / ST.max * 100).toFixed(1) + '%';
+    set('stw', sw, (v) => { e.stI.style.width = v; e.stS.style.width = v; });
+    // шкала видна, пока тратится или ещё не набралась
+    set('stShow', pl.st < ST.max - 0.5 || pl.climbing, (v) => e.st.classList.toggle('show', v));
+    set('stLow', pl.st < ST.max * 0.25, (v) => e.st.classList.toggle('low', v));
+    set('fx', this.flash.toFixed(2), (v) => { e.fx.style.opacity = v; });
+  }
+}
