@@ -965,6 +965,11 @@ function buildCragPatch(scene, material) {
   }
   // первое кольцо замыкаем отдельно
   idx.push(0, SEG + SEG - 1, SEG);
+  // Обход выше идёт по часовой стрелке, если смотреть сверху, — лицевая сторона заплатки смотрела вниз.
+  // Обычно её тогда не было видно вовсе: рисовалась притопленная на 0.7 м грубая сетка под ней, и трава
+  // (она стоит по точной высоте) висела над ней в воздухе. А когда герой лез по стене, скала рисуется
+  // с обеих сторон — и вокруг утёса проступала тёмная изнанка заплатки («пятно»). Разворачиваем треугольники.
+  for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
