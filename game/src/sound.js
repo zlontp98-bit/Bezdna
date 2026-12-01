@@ -170,6 +170,11 @@ const SFX = {
   hurt: (v) => { tone(150, 0.9, 0.35 * v, { type: 'sawtooth', f2: 45, rev: 0.7 }); burst('lowpass', 1400, 1.2, 0.35 * v, { f2: 200, attack: 0.15, rev: 0.8 }); },   // смерть в красном тумане
   ouch: (v) => { burst('lowpass', 380, 0.22, 0.6 * v, { f2: 90, rev: 0.3 }); tone(rnd(170, 200), 0.2, 0.22 * v, { type: 'triangle', f2: 90, rev: 0.3 }); },   // ушибся
   sting: (v) => { tone(rnd(900, 1100), 0.25, 0.14 * v, { type: 'sawtooth', f2: 300, rev: 0.4 }); burst('highpass', 3000, 0.12, 0.25 * v, { rev: 0.3 }); },  // медуза ужалила
+  // шлёп на спину: глухой удар и мультяшное «боинг»
+  bonk: (v) => { burst('lowpass', 300, 0.2, 0.6 * v, { f2: 80, rev: 0.3 }); tone(rnd(200, 240), 0.32, 0.22 * v, { type: 'triangle', f2: 520, rev: 0.3, at: 0.02 }); tone(500, 0.22, 0.12 * v, { type: 'triangle', f2: 330, rev: 0.3, at: 0.2 }); },
+  wee: (v) => { tone(rnd(520, 600), 0.7, 0.1 * v, { f2: 1250, attack: 0.08, rev: 0.4 }); },     // поехали на попе
+  slip: (v) => { tone(rnd(1300, 1500), 0.12, 0.09 * v, { type: 'square', f2: 2600, rev: 0.2 }); }, // ноги разъехались
+  pebble: (v) => { tone(rnd(2200, 3400), 0.04, 0.05 * v, { type: 'triangle', rev: 0.3 }); },
   eat: (v) => { for (let i = 0; i < 3; i++) burst('bandpass', rnd(1100, 1600), 0.06, 0.25 * v, { q: 2, at: i * 0.11, rev: 0.1 }); },
   drip: (v) => { const f = rnd(1400, 2600); tone(f, 0.12, 0.14 * v, { f2: f * 0.55, rev: 1.6 }); },
 };
@@ -237,6 +242,15 @@ export function updateSound(dt, pl, cam, running) {
   }
   if (pl.grounded || pl.swimming || pl.climbing) { S.airT = 0; S.airMin = 0; }
   S.wasGround = pl.grounded; S.wasSwim = pl.swimming;
+  // шлёп, съезд на попе, камешки
+  if (pl.down && pl.down !== S.down) { if (pl.down.slip) sfx('slip', 1); sfx('bonk', pl.down.hard ? 1 : 0.75); }
+  S.down = pl.down;
+  const slide = pl.sliding && pl.grounded;
+  S.slideT = slide ? (S.slideT || 0) + dt : 0;
+  if (S.slideT > 0.35 && !S.weed && (S.weeT || 0) <= now()) { sfx('wee', 1); S.weeT = now() + 2.5; S.weed = true; }
+  if (!slide) S.weed = false;
+  if (slide && pl.speed > 2 && (S.pebT -= dt) <= 0) { S.pebT = rnd(0.05, 0.14); sfx('pebble', Math.min(1, pl.speed / 9)); }
+  S.slide = slide;
   // лазанье: шорох рук по камню каждые ~35 см
   if (pl.climbing) {
     const d = Math.hypot(p.x - S.climbX, y - S.climbY, p.z - S.climbZ);
