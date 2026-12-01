@@ -374,7 +374,7 @@ export function buildCave2(seed = 3, opts = {}) {
       const box = Math.max(t.a0 - al + w, al - t.a1 + w, Math.abs(o) - t.W2 + w, fy - t.D - y, y - fy - 0.5);
       d = Math.max(d, -box);
     }
-    const bl = bb.get(Math.floor(x0 / CB) * 4096 + Math.floor(z0 / CB));
+    const bl = noB ? null : bb.get(Math.floor(x0 / CB) * 4096 + Math.floor(z0 / CB));
     if (bl) for (const b of bl) {
       if (Math.abs(y - b.y) > b.br || (b.snap !== undefined && !mzOn)) continue;
       const db = boulderD(b, x, y, z);
@@ -399,7 +399,7 @@ export function buildCave2(seed = 3, opts = {}) {
   };
   // концы «путаниц» — на настоящий пол линии (у него шум ±2 м): ищем его в поле без путаниц
   // то же для завалов: ступени считаются от настоящего пола у обоих концов (среднее по ширине хода)
-  let pzOn = false, mzOn = false;
+  let pzOn = false, mzOn = false, noB = false;
   const realFloor = (p) => { let y = p[1] + 6; while (field(p[0], y, p[2]) > 0 && y > p[1] - 6) y -= 0.05; return y; };
   for (const q of puzzles) { q.cut[0].a[1] = realFloor(q.cut[0].a); const e = q.cut[q.exit]; e.b[1] = realFloor(e.b) - 0.2; }
   // глыбы завалов — на настоящий пол под каждой (у пола шум ±2 м)
@@ -410,6 +410,43 @@ export function buildCave2(seed = 3, opts = {}) {
   }
   for (const g of B) if (g.snap !== undefined && g.y > -1e4) g.y += chokes[g.choke].dy;
   pzOn = mzOn = true;
+  // ---- висящие глыбы (01.12): глыба, у которой после всех правок (яма, наклонные залы, завалы срезали пол
+  // или убрали глыбу-основание) нет опоры, висела в воздухе. Проверяем по узлам сетки игры (1,2 м, как
+  // рисуется): от глыбы по камню, не отрываясь, должны дойти до породы (поле без глыб). Нет — убираем.
+  const BND = { x: [-262, 150], y: [-380, -150], z: [-332, 40] }, GC = 1.2;
+  const snapG = (v, o) => o + Math.round((v - o) / GC) * GC;
+  const rockNB = (x, y, z) => { noB = true; const v = field(x, y, z); noB = false; return v < 0; };
+  const floating = [];
+  const anchored = (b) => {
+    const R2 = (b.br + 14) ** 2, seen = new Set(), q = [];
+    const x0 = snapG(b.x, BND.x[0]), y0 = snapG(b.y, BND.y[0]), z0 = snapG(b.z, BND.z[0]);
+    const key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + (k + 512);
+    // начало — узлы внутри глыбы около центра; быстрый путь — столбик вниз по камню до породы
+    for (let j = 0; j < 12; j++) {
+      const y = y0 - j * GC; if (field(x0, y, z0) >= 0) break;
+      if (rockNB(x0, y, z0)) return true;
+    }
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) {
+      const x = x0 + i * GC, y = y0 + j * GC, z = z0 + k * GC;
+      if (boulderD(b, x, y, z) < 0 && field(x, y, z) < 0) { seen.add(key(i, j, k)); q.push([i, j, k]); }
+    }
+    for (let h = 0; h < q.length && h < 40000; h++) {
+      const [i, j, k] = q[h];
+      if (rockNB(x0 + i * GC, y0 + j * GC, z0 + k * GC)) return true;
+      for (const [a, c, e] of [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const ii = i + a, jj = j + c, kk = k + e, kk2 = key(ii, jj, kk);
+        if (seen.has(kk2)) continue; seen.add(kk2);
+        const x = x0 + ii * GC, y = y0 + jj * GC, z = z0 + kk * GC;
+        if ((x - b.x) ** 2 + (y - b.y) ** 2 + (z - b.z) ** 2 > R2 || field(x, y, z) >= 0) continue;
+        q.push([ii, jj, kk]);
+      }
+    }
+    return !q.length;   // глыба целиком в породе (её не видно) — не трогаем
+  };
+  for (let pass = 0, again = true; again && pass < 4; pass++) {
+    again = false;
+    for (const b of B) if (b.y > -1e4 && !anchored(b)) { floating.push({ id: b.id, at: [b.x, b.y, b.z].map(Math.round) }); b.y = -1e5; again = true; }
+  }
   // ---- броски по-PEAKовски (30.11): полки и навесы на стенах залов и ямы. Колоды с точным числом видов,
   // проверки до/после, осыпь у подножия. Ходы и устья не заваливаем (keepOut по осям ходов).
   const TW = makeWorld(field, { march: 0.6 }), thrown = TW.rocks, rT = rng(seed * 977 + 41), idRef = { id: 100000 }, tlog = [];
@@ -452,12 +489,12 @@ export function buildCave2(seed = 3, opts = {}) {
       go('мелочь', half(0, 1), [{ kind: 'chunk', count: 30, r: [1.5, 2.6] }], [...pre(0, 80), low], [0.3, 0.5]);
     }
   }
-  const bounds = { x: [-262, 150], y: [-380, -150], z: [-332, 40] };
+  const bounds = BND;
   const nodesOut = [
     { name: 'верхняя линия: зал', p: rooms[0].c }, { name: 'верхняя линия: край ямы', p: lineEnds.L1.slice(0, 3) },
     { name: 'средняя линия: зал', p: rooms.find((m) => m.line === 'L2').c }, { name: 'средняя линия: край ямы', p: lineEnds.L2.slice(0, 3) },
     { name: 'нижняя линия: зал', p: rooms.find((m) => m.line === 'L3').c }, { name: 'нижняя линия: окно в яму', p: [-52, -234, -213] },
     { name: 'спуск: середина (−275)', p: [-140, -275, -205] }, { name: 'спуск: дно (−352)', p: [-146, -351, -235] }, { name: 'низ: завал', p: [W.c[0] - 34, W.floor, W.c[1] - 18] },
   ];
-  return { seed, field: TW.field, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
+  return { seed, field: TW.field, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), floating, ledges, pillars, well, nodes: nodesOut, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }
