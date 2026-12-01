@@ -87,7 +87,7 @@ export function runSpawner(W, r, spec, idRef, log) {
       // модификаторы: вдавить вдоль луча (врастание), наклон по нормали поверхности (align)
       const pen = s * ((spec.pen ?? [0.25, 0.55])[0] + r() * ((spec.pen ?? [0.25, 0.55])[1] - (spec.pen ?? [0.25, 0.55])[0]));
       const c = [0, 1, 2].map((i) => h.p[i] + d[i] * pen);
-      const k = makeRock(card.kind, idRef.id++, c[0], c[1], c[2], s, { tilt: card.tilt });
+      const k = makeRock(card.kind, idRef.id++, c[0], c[1], c[2], s, { tilt: card.tilt, cap: card.cap ? card.cap[0] + r() * (card.cap[1] - card.cap[0]) : undefined });
       if (!(spec.post || []).every((f) => f(k, W))) { rejected.post++; continue; }
       W.add(k); placed++; ok = true;
       // «дети»: осыпь у подножия крупного камня — мелкие обломки бросаем сверху вокруг
