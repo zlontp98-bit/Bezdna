@@ -207,6 +207,14 @@ const CLIMBV = 2.2, CLIMB = 2.5, STEEP = 0.77, SWIM = 2.6, SWIM_FAST = 4.0;
 // Раньше между 0.36 и 0.45 была «мёртвая зона»: ни шагнуть, ни перелезть — герой дёргался у порога.
 const STEP = 0.5;
 const MANTLE_MIN = 0.45, MANTLE_MAX = 1.9; // перелезть можно уступ такой высоты, м
+// Выносливость (01.12): тратится на лазание, прыжки, подтягивание и быстрое плавание; бег — бесплатно.
+// Пустая шкала — руки разжимаются; хвататься снова можно, когда наберётся ST_GRIP.
+export const ST = {
+  max: 100, hang: 2, up: 6, side: 3, jump: 8, push: 12, mantle: 5, swimFast: 4,
+  regen: 25, regenDelay: 0.8, grip: 20,
+};
+// Урон от падения: до FALL_SAFE метров — без урона, дальше FALL_HP за метр (25 м — насмерть). В воду — без урона.
+export const FALL_SAFE = 8, FALL_HP = 6;
 const FALL_MAX = 1e9; // срыв при падении отключён на время тестов // падение выше этого — срыв, возврат на последний уступ
 const SWIM_R = 0.4; // радиус тела в воде
 const BODY = 0.3, WALL_H = 0.66, FEEL = [[1, 0], [0.64, 0.77], [0.64, -0.77]];
@@ -234,6 +242,7 @@ export class Player {
     this.vOff = new THREE.Vector3();
     this.viewPos = this.pos.clone();
     this.launchT = 0; this.onSlab = false;
+    this.st = ST.max; this.stIdle = 0; this.tired = false; this.landHurt = 0;
     this.face = null; this.fallTop = 0; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
     this.swingT = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
@@ -887,6 +896,20 @@ export class Player {
     return (p.y - this.G(p.x + dx * e, p.z + dz * e)) / e;
   }
 
+  // Раз в кадр, после шага: сколько выносливости ушло и не пора ли разжать руки
+  stamina(dt, inp, wasClimb, wasMantle) {
+    if (this.climbing) {
+      if (!wasClimb && this.tired) { this.letGo(); return; } // без сил — не держимся
+      const my = this.climbMy || 0, amt = this.climbAmt || 0;
+      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt);
+      if (this.st <= 0) { this.letGo(); return; }
+    } else if (wasClimb && inp.jump && !this.mantle) this.spend(ST.push);   // оттолкнулись от стены
+    if (this.mantle && !wasMantle) this.spend(ST.mantle);
+    if (this.swimming && inp.sprint && Math.hypot(inp.mx, inp.my) > 0.2) this.spend(ST.swimFast * dt);
+    this.stIdle += dt;
+    if (this.grounded && !this.sliding && !this.swimming && this.stIdle > ST.regenDelay) this.st = Math.min(ST.max, this.st + ST.regen * dt);
+  }
+
   collide() {
     const p = this.pos, cx = (p.x / 8) | 0, cz = (p.z / 8) | 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
@@ -901,15 +924,28 @@ export class Player {
     }
   }
 
+  // потратить выносливость: восстановление начнётся только через ST.regenDelay после траты
+  spend(n) { if (n > 0) { this.st = Math.max(0, this.st - n); this.stIdle = 0; if (this.st <= 0) this.tired = true; } }
+  // руки разжимаются: выносливость кончилась
+  letGo() {
+    const n = this.face || this.n, hl = Math.hypot(n.nx ?? n.x, n.nz ?? n.z) || 1;
+    const ox = (n.nx ?? n.x) / hl, oz = (n.nz ?? n.z) / hl;
+    this.face = null; this.climbing = false; this.climbCd = 0.5; this.airT = 1; this.mantle = null;
+    this.vel.set(ox * 1.2, 0, oz * 1.2);
+  }
   update(dt, inp, camYaw) {
     this._clk = (this._clk || 0) + dt;
     const p = this.pos, v = this.vel;
+    const wasGr = this.grounded, wasMantle = !!this.mantle, wasClimb0 = this.climbing;
+    // без сил хвататься нельзя, пока шкала не наберётся до ST.grip
+    if (this.tired && this.st >= ST.grip) this.tired = false;
     const px0 = p.x, pz0 = p.z;
     // желаемая скорость относительно камеры
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const mx = inp.mx * c - inp.my * s, mz = -inp.mx * s - inp.my * c;
     const ml = this.climbing ? 0 : Math.min(1, Math.hypot(mx, mz));
     this.climbCd = Math.max(0, this.climbCd - dt);
+    if (this.tired && !this.climbing) this.climbCd = Math.max(this.climbCd, 0.05); // без сил не хватаемся
     this.slideGrace = Math.max(0, this.slideGrace - dt);
     this.mantleCd = Math.max(0, this.mantleCd - dt);
     // вода: если под ногами глубже роста по грудь — плывём
@@ -961,7 +997,7 @@ export class Player {
     // со склона нельзя прыгнуть, чтобы не забираться по стене прыжками; с жёлоба-плиты — можно (длинный прыжок)
     if (this.grounded) this.walkable = !this.sliding || this.onSlab;
     if (inp.jump && this.walkable && (this.grounded || this.airT < 0.12) && v.y <= 0.01) {
-      v.y = JUMP * (this.slow < 1 ? 0.75 : 1); this.grounded = false; this.airT = 1;
+      v.y = JUMP * (this.slow < 1 ? 0.75 : 1); this.grounded = false; this.airT = 1; this.spend(ST.jump);
     }
 
     const dist = Math.hypot(v.x, v.z) * dt, n = Math.max(1, Math.ceil(dist / 0.2));
@@ -1018,6 +1054,8 @@ export class Player {
     }
     }
 
+    this.stamina(dt, inp, wasClimb0, wasMantle);
+
     // схватились и почти сразу сорвались, не сдвинувшись (под навесом, на гладком боку) — тоже не хватаемся тут сами
     if (!wasClimb && this.climbing) this.cS = { x: p.x, y: p.y, z: p.z, t: 0 };
     else if (this.climbing && this.cS) this.cS.t += dt;
@@ -1029,6 +1067,7 @@ export class Player {
     this.N(p.x, p.z, this.n, 0.35);
 
     // падение с большой высоты — срыв: спуск вниз только по маршруту, прыжком в шахту до дна не обойтись
+    if (this.grounded && !wasGr && !this.swimming) { const drop = this.fallTop - p.y; if (drop > FALL_SAFE) this.landHurt += (drop - FALL_SAFE) * FALL_HP; }
     if (this.grounded || this.climbing || this.swimming || this.mantle) this.fallTop = p.y;
     else { this.fallTop = Math.max(this.fallTop, p.y); if (this.fallTop - p.y > FALL_MAX) this.fell = true; }
     // запоминаем безопасное место для возврата после срыва
@@ -1091,6 +1130,8 @@ export class Player {
       const a = Math.sin(this.climbPhase), b = Math.cos(this.climbPhase);
       m.armL.rotation.x = -2.5 + a * 0.6; m.armR.rotation.x = -2.5 - a * 0.6;
       m.armL.rotation.z = -0.22 - Math.max(0, -a) * 0.15; m.armR.rotation.z = 0.22 + Math.max(0, a) * 0.15;
+      // выносливость на исходе — руки дрожат
+      if (this.st < ST.max * 0.25) { const k = (1 - this.st / (ST.max * 0.25)) * 0.09, t = this._clk * 47; m.armL.rotation.x += Math.sin(t) * k; m.armR.rotation.x += Math.sin(t * 1.13 + 2) * k; m.armL.rotation.z += Math.cos(t * 0.9) * k; }
       m.legL.rotation.x = -0.8 - a * 0.6; m.legR.rotation.x = -0.8 + a * 0.6;
       rig.rotation.set(this.climbLean, 0, a * 0.1);
       // тело держим перед стеной: чем она отвеснее, тем дальше, иначе голова уходит в камень
@@ -1204,5 +1245,6 @@ export class Player {
     this.vOff.set(0, 0, 0);
     this.grounded = true; this.climbing = false; this.swimming = false; this.sliding = false;
     this.face = null; this.fell = false; this.fallTop = this.pos.y; this.mantle = null;
+    this.st = ST.max; this.tired = false; this.landHurt = 0;
   }
 }

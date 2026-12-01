@@ -12,7 +12,7 @@ import { buildWater, planWater, prepareWallWaterfall } from './waterfall.js';
 import { Player, SKIN_COLORS } from './player.js';
 import { buildHands } from './fphands.js';
 import { Input } from './input.js';
-import { Inventory, bindInventoryUI, HOT, withIcons } from './inventory.js';
+import { Inventory, bindInventoryUI, HOT, withIcons, ITEMS } from './inventory.js';
 import { groundAt, solidAt } from './solids.js';
 import { Woodcutter } from './chop.js';
 import { World, RULES } from './world.js';
@@ -23,6 +23,7 @@ import { Miner } from './mine.js';
 import { Chests } from './chest.js';
 import { planDeep, Deep, deepRocks } from './deep.js';
 import { Jellies } from './jelly.js';
+import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull } from './cave.js';
@@ -57,9 +58,9 @@ const store = {
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
 let caveBg = false, sky;
-let vines, lanterns, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest;
+let vitals, vines, lanterns, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
-let running = false, fade = 0, falling = false, creative = null;
+let running = false, fade = 0, falling = false, dying = false, creative = null;
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
 let camSmDt = -1, camHold = 6.5, camHoldT = 0, camLift = 0, camLiftGoal = 0, camLiftT = 0;
 
@@ -199,7 +200,8 @@ async function build() {
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
   inv = new Inventory(store);
-  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held') });
+  vitals = new Vitals(store, player);
+  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id) => vitals.eat(inv, id, toast) });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store);
   wood = new Woodcutter(scene, flora.trees, player, inv, toast, world);
@@ -238,6 +240,7 @@ async function build() {
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
   deep.extraLights = [...lanterns, ...TUN_LIGHTS, ...MINE_LIGHTS];   // + фонари в туннелях
   jelly = new Jellies(scene, player, inv, world, toast);
+  jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
   renderCraft();
   setQuality(Q.mode);
   addEventListener('resize', onResize);
@@ -270,9 +273,9 @@ function updateHud(dt) {
   setCls('grab', 'on', player.climbing);
   setCls('grab', 'ready', player.canGrab);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
-  act = town.near ? 'talk' : town.nearBoard ? 'board' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : '';
+  act = town.near ? 'talk' : town.nearBoard ? 'board' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
   setCls('chop', 'show', !!act);
-  if (act) setIcon('actIcon', act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
+  if (act) setIcon('actIcon', act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const d = Math.round(-y);
   setText('depth', d > 0 ? `−${d} м` : d < -1 ? `+${-d} м` : '0 м');
@@ -649,16 +652,21 @@ function frame(now) {
     if (inp.chop && !actHeld) {
       if (act === 'talk' || act === 'board') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'learn') craft.learn();
+      else if (act === 'eat') vitals.eat(inv, inv.held.id, toast);
     }
     actHeld = inp.chop;
+    vitals.update(dt);
   }
   // упал в колодец — следующий слой ещё не открыт, возвращаем на уступ
   if ((player.pos.y < -400 || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
   // Красная пропасть: упал в туман — смерть, просыпаемся на последнем уступе
-  if (!falling && !creative.on && inDeadlyFog(player.pos)) { falling = true; fade = Math.max(fade, 0.5); sfx('hurt'); $('msg').textContent = 'Красный туман поглотил тебя… Возвращаемся на последний уступ'; $('msg').classList.add('show'); }
+  // Красная пропасть: туман жжёт (01.12 — раньше убивал сразу), можно успеть выскочить
+  if (!falling && !creative.on && inDeadlyFog(player.pos)) vitals.hurt(HP.fog * dt, 'fog');
+  // здоровье кончилось — темнеет, просыпаемся в лагере; вещи остаются
+  if (!falling && !creative.on && vitals.dead) { falling = true; dying = true; player.safe.copy(player.home); fade = Math.max(fade, 0.3); sfx('hurt'); $('msg').textContent = 'Ты погиб… Просыпаешься в лагере'; $('msg').classList.add('show'); }
   if (falling) {
     fade = Math.min(1, fade + dt * 1.6);
-    if (fade >= 1) { player.respawn(); falling = false; setTimeout(() => $('msg').classList.remove('show'), 2600); }
+    if (fade >= 1) { player.respawn(); if (dying) { vitals.revive(); dying = false; } falling = false; setTimeout(() => $('msg').classList.remove('show'), 2600); }
   } else fade = Math.max(0, fade - dt * 1.2);
   setCss('fade', 'opacity', fade.toFixed(2));
 
@@ -898,7 +906,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     $('loading').classList.add('hide');
     if (location.hash === '#play') start();
-    window.__game = { soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative };
+    window.__game = { vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative };
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
