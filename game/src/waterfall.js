@@ -103,7 +103,11 @@ export function prepareWallWaterfall() {
   if (!lip || lip.src) return;
   const { th, lipR, y0, off } = lip;
   const cx=Math.cos(th), cz=Math.sin(th), px=-cz, pz=cx;
-  const bottom=LAKE.level-.42, endR=LAKE.r-2.7, width=Math.max(4.15,lip.half);
+  const bottom=LAKE.level-.42, endR=LAKE.r-2.7;
+  // Ширина: на кромке — как у ручья над ней, а падая, струя сжимается до ~5 м и дальше такой и идёт
+  // (раньше вся завеса была 8.3 м и на полке −16 лежала широким «подносом»).
+  const width=3.4, narrow=2.5;
+  const halfAt = r => (width+(narrow-width)*smoothstep(lipR-.5,lipR-6,r))*(1+.07*(lipR-r)/(lipR-endR));
   const profile = [
     [lipR,y0], [lipR-1.4,y0-1.0], [lipR-4.7,-14.8],
     [lipR-6.0,-15.5], [lipR-10.0,-16.1], [lipR-11.4,-17.0],
@@ -123,15 +127,18 @@ export function prepareWallWaterfall() {
   const shelf = i => i===3||i===7;
   // Плавные боковые откосы соединяют профиль с существующей скалой.
   const bed = (h,x,z) => {
-    const r=x*cx+z*cz, w=Math.abs(x*px+z*pz-off);
-    if(r>lipR+.8||r<endR-4||w>width+7.4)return h;
+    const r=x*cx+z*cz, w=Math.abs(x*px+z*pz-off), hw=halfAt(r);
+    if(r>lipR+.8||r<endR-4||w>hw+7.4)return h;
     const i=segment(r), y=at(r,i);
     const clearance=shelf(i)?.22:1.4;
-    const banks=1-smoothstep(width+2.6,width+7.4,w);
+    const banks=1-smoothstep(hw+2.6,hw+7.4,w);
     const connect=smoothstep(lipR+.8,lipR-.9,r)*smoothstep(endR-4,endR-1.5,r);
     return h+(y-clearance-h)*banks*connect;
   };
   setWaterfallWall({th,rMin:endR-5,rMax:lipR+2,half:width+9,bed});
+  // Чаша на полке −16 была 10.8 м в поперечнике — шире струи вдвое, гладь лежала «подносом» через всю полку.
+  // Оставляем небольшую заводь под струёй (в ней по-прежнему можно поплавать).
+  for (const p of POOLS) if (!p.src && Math.abs(Math.atan2(p.z,p.x)-th)<.02) p.rad=Math.min(p.rad,narrow+.9);
   const first = stream.rows.length;
   const lead = Math.min(first, 12);
   for (let i=0;i<lead;i++) {
@@ -151,14 +158,14 @@ export function prepareWallWaterfall() {
       const kind = surface?'run':'fall';
       const y = surface ? Math.max(at(r,i),heightAt(x,z)+.12) : at(r,i);
       if(surface&&lastPhase==='fall') {
-        impacts.push([x,heightAt(x,z)+.09,z,width]);
+        impacts.push([x,heightAt(x,z)+.09,z,halfAt(r)]);
         settling=3.8;
       }
       if (!surface && lastPhase === 'run') fallStart = stream.rows.at(-1).c[1];
       lastPhase=kind;
       const foam = surface ? .88*smoothstep(0,3.8,settling) : 0;
       settling=Math.max(0,settling-.74);
-      const row={kind,wallWaterfall:true,shaft:!surface,c:[x,y,z],sd:[px,pz],half:width*(1+.07*(lipR-r)/(lipR-endR)),drop:surface?0:Math.max(0,fallStart-y),hb:99,foam};
+      const row={kind,wallWaterfall:true,shaft:!surface,c:[x,y,z],sd:[px,pz],half:halfAt(r),drop:surface?0:Math.max(0,fallStart-y),hb:99,foam};
       if(surface)row.transition=0;
       if(i===profile.length-2)row.hb=y-LAKE.level;
       stream.rows.push(row);
@@ -166,7 +173,7 @@ export function prepareWallWaterfall() {
   }
   const [x,,z]=stream.rows.at(-1).c;
   lip.open=true;lip.type='wallWaterfall';lip.i0=first;lip.i1=stream.rows.length-1;
-  lip.half=width;lip.y1=LAKE.level;lip.land=[x,LAKE.level,z];lip.impacts=impacts;
+  lip.half=narrow;lip.y1=LAKE.level;lip.land=[x,LAKE.level,z];lip.impacts=impacts;
   finishRows(stream.rows,cx,cz);
   wallWaterfall=stream;
 }
