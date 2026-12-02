@@ -28,6 +28,15 @@ function wetDisc(x, z, rad, y0, y1) {
       wetData[o + 2] = Math.max(wetData[o + 2], enc(y1));
     }
 }
+// мокро ли тут (брызги водопада, лужи у подножия): по той же карте, что и блеск камня
+export function wetAt(x, y, z) {
+  if (!wetData) return false;
+  const ext = U.uExt.value, k = WN / (2 * ext);
+  const i = Math.floor((x + ext) * k), j = Math.floor((z + ext) * k);
+  if (i < 0 || j < 0 || i >= WN || j >= WN) return false;
+  const o = (j * WN + i) * 4, dec = (b) => (b / 255) * 320 - 220;
+  return wetData[o] > 80 && y > dec(wetData[o + 1]) - 0.5 && y < dec(wetData[o + 2]) + 0.5;
+}
 function finishWet() {
   if (!wetData) return;
   const t = new THREE.DataTexture(wetData, WN, WN, THREE.RGBAFormat, THREE.UnsignedByteType);

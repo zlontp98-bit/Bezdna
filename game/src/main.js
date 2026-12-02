@@ -391,7 +391,9 @@ function updateCamera(dt, inp) {
   yaw -= inp.lookX; pitch += inp.lookY;
   pitch = Math.max(firstPerson ? -1.45 : -1.2, Math.min(firstPerson ? 1.45 : 1.3, pitch));
   const p = player.viewPos;
-  target.set(p.x, p.y + (firstPerson ? 1.28 : 1.5), p.z);
+  // лежим после шлепка — глаза у земли; едем на попе — чуть ниже
+  const dk = player.downK || 0, sk = player.sitK || 0;
+  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk : 1.5 - 0.7 * dk - 0.3 * sk), p.z);
   if (!firstPerson) {
     // наружу: от скалы, по которой лезем, иначе — назад, к камере
     let nx = -Math.sin(yaw), nz = -Math.cos(yaw), off = 0;
@@ -412,7 +414,9 @@ function updateCamera(dt, inp) {
     if (ok && camBlocked(target.x + pivOff.x, target.y + pivOff.y, target.z + pivOff.z, 0.15, false)) pivOff.copy(_pw);
     target.add(pivOff);
   }
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // от первого лица при шлепке взгляд запрокидывается к потолку
+  const pitchV = firstPerson && dk > 0.01 ? pitch * (1 - dk) - 1.2 * dk : pitch;
+  const cp = Math.cos(pitchV), sp = Math.sin(pitchV);
   // направление взгляда
   const fx = -Math.sin(yaw) * cp, fy = -sp, fz = -Math.cos(yaw) * cp;
   // Камера на «пружинной штанге». Преграды для неё — рельеф, крупные валуны и руины;
@@ -459,6 +463,9 @@ function updateCamera(dt, inp) {
     camSmDt = 0;
     camera.position.copy(camSm);
     camera.lookAt(camSm.x + fx, camSm.y + fy, camSm.z + fz);
+    // мир покачивается, пока барахтаемся; при езде на попе — мелкая тряска
+    const roll = (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
+    if (roll) camera.rotateZ(roll);
     fpHands(dt);
     // Скалу рисуем с обеих сторон только когда глаза у самого камня (лезем, протиснулись в щель). Раньше от первого
     // лица это было включено всегда, и земля у подножия утёса (задние грани рельефа) выходила чёрной.

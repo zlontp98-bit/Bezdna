@@ -6,7 +6,7 @@ const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockA
 const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, rockAt);
 import { part, merge, T, propMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
-import { fallPush } from './waterfall.js';
+import { fallPush, wetAt } from './waterfall.js';
 import { toolMesh, TOOL_IDS } from './toolvox.js';
 const _lp = new THREE.Vector3();
 
@@ -149,10 +149,11 @@ export function buildModel(look) {
   };
   const armL = limb(-0.29, 0.82, arm(-1)), armR = limb(0.29, 0.82, arm(1));
   // инструменты в правой руке — те же рисунки, что в инвентаре, сложенные из кубиков (toolvox.js).
-  // Рукоять смотрит вперёд (+z руки), рисунок довёрнут вокруг рукояти, чтобы сзади читался головкой, а не ребром
+  // Рукоять смотрит вперёд (+z руки), лезвие (+x рисунка) довёрнуто вниз по руке: при взмахе рукой
+  // сверху вниз топор бьёт остриём, а не плашмя (сбоку рисунок виден целиком, сзади — ребром)
   const tools = {};
   const grip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
-    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.75));
+    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2));
   for (const id of TOOL_IDS) {
     const t = toolMesh(id, M);
     t.position.set(0, -0.41, 0.02);
@@ -215,6 +216,16 @@ export const ST = {
 };
 // Урон от падения: до FALL_SAFE метров — без урона, дальше FALL_HP за метр (25 м — насмерть). В воду — без урона.
 export const FALL_SAFE = 8, FALL_HP = 6;
+// Шлёп (01.12): упал с KNOCK_H метров и выше — герой не встаёт на ноги, а падает на спину,
+// подпрыгивает мячиком, барахтается лапками кверху и встаёт. Прыжок — встать быстрее.
+// Сорвался со стены без сил — на спину с любой высоты выше KNOCK_LIMP. На бегу по мокрому — на попу.
+export const KNOCK = {
+  h: 4, limp: 1.2,
+  lie: 1.1, liePerM: 0.12, lieMax: 2.5, butt: 0.85, up: 0.45, tap: 0.3,
+  bounce: 0.3, bounceMax: 5.5, bounce2: 0.35,
+  rollSlope: 0.35, rollAcc: 20, rollMax: 9, rollT: 2.5,
+  slipRun: 6.4, slipT: 0.2, crash: 7, getUpCd: 1.2,
+};
 const FALL_MAX = 1e9; // срыв при падении отключён на время тестов // падение выше этого — срыв, возврат на последний уступ
 const SWIM_R = 0.4; // радиус тела в воде
 const BODY = 0.3, WALL_H = 0.66, FEEL = [[1, 0], [0.64, 0.77], [0.64, -0.77]];
@@ -222,6 +233,55 @@ const TURN = [0.5, -0.5, 1.0, -1.0].map((a) => [Math.cos(a), Math.sin(a)]);
 
 // В выживании за горное кольцо не выйти: дальше этого радиуса шаг не засчитывается
 const RING_LIM = 285, RING_UNDER = -150;
+// Звёздочки над головой после сильного удара и камешки из-под попы при съезде
+const STAR_N = 4, PEB_N = 28;
+class KnockFx {
+  constructor(scene) {
+    const g = new THREE.Shape();
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.065 : 0.16; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+    const sg = new THREE.ShapeGeometry(g);
+    const sm = new THREE.MeshBasicMaterial({ color: 0xffe24a, side: THREE.DoubleSide, fog: false });
+    this.stars = new THREE.Group(); this.stars.visible = false;
+    for (let i = 0; i < STAR_N; i++) this.stars.add(new THREE.Mesh(sg, sm));
+    scene.add(this.stars);
+    this.peb = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0x4d443b }), PEB_N);
+    this.peb.frustumCulled = false; this.peb.count = 0; scene.add(this.peb);
+    this.p = []; this.acc = 0; this.t = 0; this.m = new THREE.Matrix4(); this.hp = new THREE.Vector3();
+  }
+  update(dt, pl, dizzy, shown) {
+    this.t += dt;
+    this.stars.visible = !!dizzy && shown;
+    if (this.stars.visible) {
+      pl.m.head.getWorldPosition(this.hp);
+      this.stars.position.set(this.hp.x, this.hp.y + 0.45, this.hp.z);
+      this.stars.children.forEach((s, i) => {
+        const a = this.t * 4 + (i / STAR_N) * Math.PI * 2;
+        s.position.set(Math.cos(a) * 0.38, Math.sin(this.t * 6 + i) * 0.05, Math.sin(a) * 0.38);
+        s.rotation.set(0, -a, this.t * 5 + i);
+      });
+    }
+    // камешки: пока едем на попе, сыплются из-под нас вперёд и в стороны
+    if (pl.sliding && pl.grounded && pl.speed > 2) {
+      this.acc += dt * 30;
+      while (this.acc > 1) {
+        this.acc--;
+        if (this.p.length >= PEB_N) this.p.shift();
+        const a = Math.random() * 6.2832, v = pl.vel;
+        this.p.push({ x: pl.pos.x + Math.cos(a) * 0.25, y: pl.pos.y + 0.05, z: pl.pos.z + Math.sin(a) * 0.25,
+          vx: v.x * 0.6 + Math.cos(a) * 1.6, vy: 1.5 + Math.random() * 2.2, vz: v.z * 0.6 + Math.sin(a) * 1.6, life: 0.5 + Math.random() * 0.35, s: 0.5 + Math.random() * 0.8 });
+      }
+    }
+    let n = 0;
+    for (let i = this.p.length - 1; i >= 0; i--) {
+      const q = this.p[i];
+      if ((q.life -= dt) <= 0) { this.p.splice(i, 1); continue; }
+      q.vy -= 20 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+    }
+    for (const q of this.p) { this.m.makeScale(q.s, q.s, q.s).setPosition(q.x, q.y, q.z); this.peb.setMatrixAt(n++, this.m); }
+    this.peb.count = n; this.peb.instanceMatrix.needsUpdate = true;
+  }
+}
+
 export class Player {
   constructor(scene, spawn, colliders) {
     this.pos = new THREE.Vector3(spawn.x, heightAt(spawn.x, spawn.z), spawn.z);
@@ -243,6 +303,7 @@ export class Player {
     this.viewPos = this.pos.clone();
     this.launchT = 0; this.onSlab = false;
     this.st = ST.max; this.stIdle = 0; this.tired = false; this.landHurt = 0;
+    this.down = null; this.bounceV = 0; this.limp = false; this.slipT = 0; this.slipCd = 0; this.prevSlow = 1; this.wetT = 0; this.wet = false; this.downK = 0; this.sitK = 0;
     this.face = null; this.fallTop = 0; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
     this.swingT = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
@@ -256,6 +317,7 @@ export class Player {
     this.haloPts.renderOrder = 10;
     scene.add(this.haloPts);
     this.lureGlow = 0;
+    this.fx = new KnockFx(scene);
     this.n = new THREE.Vector3(); this._n2 = new THREE.Vector3(); this.fallP = { x: 0, z: 0, down: 0 };
     // сетка для быстрых столкновений со стволами и валунами
     this.cells = new Map();
@@ -932,6 +994,28 @@ export class Player {
     const ox = (n.nx ?? n.x) / hl, oz = (n.nz ?? n.z) / hl;
     this.face = null; this.climbing = false; this.climbCd = 0.5; this.airT = 1; this.mantle = null;
     this.vel.set(ox * 1.2, 0, oz * 1.2);
+    this.limp = true; // без сил — падаем мешком
+  }
+  // упасть: kind 'back' — на спину, 'butt' — на попу; drop — с какой высоты, imp — скорость удара вниз
+  knock(kind, drop = 0, imp = 0) {
+    const K = KNOCK;
+    const dur = kind === 'butt' ? K.butt : Math.min(K.lieMax, K.lie + Math.max(0, drop - K.h) * K.liePerM);
+    this.down = { kind, t: 0, dur: dur + K.up, hard: drop >= FALL_SAFE, roll: 0, rollT: 0, spin: 0, seed: Math.random() * 6.28, n: (this.down ? this.down.n : 0) + 1 };
+    this.knocks = (this.knocks || 0) + 1;
+    this.sliding = false; this.climbing = false; this.face = null; this.mantle = null; this.limp = false;
+    if (imp > 2) this.bounceV = Math.min(K.bounceMax, imp * K.bounce);
+  }
+  // мокро под ногами: брызги водопадов и кромка воды (раз в 0.1 с)
+  wetHere(dt) {
+    if ((this.wetT -= dt) > 0) return this.wet;
+    this.wetT = 0.1;
+    const p = this.pos;
+    let w = wetAt(p.x, p.y, p.z);
+    for (let a = 0; !w && a < 4; a++) {
+      const l = waterAt(p.x + Math.cos(a * 1.571) * 1.1, p.z + Math.sin(a * 1.571) * 1.1, p.y + 1);
+      if (l > -1e8 && Math.abs(l - p.y) < 0.45) w = true;
+    }
+    return (this.wet = w);
   }
   update(dt, inp, camYaw) {
     this._clk = (this._clk || 0) + dt;
@@ -940,6 +1024,9 @@ export class Player {
     // без сил хвататься нельзя, пока шкала не наберётся до ST.grip
     if (this.tired && this.st >= ST.grip) this.tired = false;
     const px0 = p.x, pz0 = p.z;
+    // лежим: ходить и хвататься нельзя; прыжок — встать быстрее
+    let downTap = false;
+    if (this.down) { downTap = inp.jump; inp = { ...inp, mx: 0, my: 0, jump: false, grab: false, sprint: false }; }
     // желаемая скорость относительно камеры
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const mx = inp.mx * c - inp.my * s, mz = -inp.mx * s - inp.my * c;
@@ -966,17 +1053,17 @@ export class Player {
     if (this.swimming) this.swimStep(dt, inp, mx, mz, wl);
     else if (this.climbing) { this.climbStep(dt, inp); this.climbStall(dt, inp); }
     else if (this.mantle) this.mantleStep(dt);
-    else if (!inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }
+    else if (!this.down && !inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }
     else if (inp.grab && this.grounded && this.climbCd <= 0 && this.grabEdge(Math.sin(this.facing), Math.cos(this.facing))) { /* повисли на кромке */ }
-    else if ((inp.grab || this.autoGrab(ml, dt)) && this.climbCd <= 0 && this.grab()) { /* схватились */ }
-    else if (!this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
+    else if (!this.down && (inp.grab || this.autoGrab(ml, dt)) && this.climbCd <= 0 && this.grab()) { /* схватились */ }
+    else if (!this.down && !this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
     const top = (inp.sprint ? RUN : WALK) * (this.slow || 1);   // slow < 1 — вязнем в жиже (deep.js)
     // на крутом склоне стоять нельзя: герой съезжает вниз, пока не схватится
-    if (this.grounded) {
+    if (this.grounded && !this.down) {
       const fs = this.footSlope();
       // застряли в узкой крутой выемке (съезжать некуда) — разрешаем стоять и прыгать
       const wedged = Math.hypot(p.x - this.wedge.x, p.z - this.wedge.z) < 0.6;
-      if (this.sliding) { if (fs < SLIDE_OUT || wedged) this.sliding = false; }
+      if (this.sliding) { if (fs < SLIDE_OUT || wedged) { this.sliding = false; if (Math.hypot(v.x, v.z) > 5) this.slideOut = 0.7; } }
       else if (fs > SLIDE_IN && !wedged && this.slideGrace <= 0) this.sliding = true;
     } else this.sliding = false;
     if (this.sliding) {
@@ -988,9 +1075,22 @@ export class Player {
       vl += ((mx * lx + mz * lz) * top * 0.6 - vl) * Math.min(1, dt * 4);
       v.x = dx * vd + lx * vl; v.z = dz * vd + lz * vl;
       this.slideDir = Math.atan2(dx, dz);
+    } else if (this.down) {
+      // лежим: по ровному проезжаем по инерции и тормозим, на склоне — катимся кубарем вниз
+      const d = this.down;
+      if (this.grounded && this.bounceV <= 0) {
+        const fs = this.footSlope(), n = this.n, hl = Math.hypot(n.x, n.z);
+        if (fs > KNOCK.rollSlope && hl > 0.05 && d.rollT < KNOCK.rollT) {
+          v.x += (n.x / hl) * KNOCK.rollAcc * hl * dt; v.z += (n.z / hl) * KNOCK.rollAcc * hl * dt;
+          const sp = Math.hypot(v.x, v.z); if (sp > KNOCK.rollMax) { v.x *= KNOCK.rollMax / sp; v.z *= KNOCK.rollMax / sp; }
+          d.rollT += dt;
+        } else { const k = Math.exp(-dt * (d.kind === 'butt' ? 2.5 : 3.5)); v.x *= k; v.z *= k; }
+      }
     } else {
       // после скольжения полёт долгий (launchT): сопротивление воздуха мало, можно «долететь» до уступа
-      const k = Math.min(1, dt * (this.grounded ? 11 : this.launchT > 0 ? 0.45 : 2.5));
+      // съехали с горки — ещё немного катимся по инерции, а не встаём как вкопанные
+      this.slideOut = Math.max(0, (this.slideOut || 0) - dt);
+      const k = Math.min(1, dt * (this.grounded ? (this.slideOut > 0 ? 1.6 : 11) : this.launchT > 0 ? 0.45 : 2.5));
       v.x += (mx * top + fp.x - v.x) * k; v.z += (mz * top + fp.z - v.z) * k;
     }
     if (!this.grounded) v.y -= fp.down * 9 * dt; // струя прижимает вниз
@@ -1001,10 +1101,31 @@ export class Player {
       v.y = JUMP * (this.slow < 1 ? 0.75 : 1); this.grounded = false; this.airT = 1; this.spend(ST.jump);
     }
 
-    const dist = Math.hypot(v.x, v.z) * dt, n = Math.max(1, Math.ceil(dist / 0.2));
+    // отскок после шлепка: подбрасывает мячиком
+    if (this.bounceV > 0 && this.grounded) { v.y = this.bounceV; this.bounceV = 0; this.grounded = false; this.airT = 1; }
+    const vPre = Math.hypot(v.x, v.z), vxPre = v.x, vzPre = v.z;
+    const dist = vPre * dt, n = Math.max(1, Math.ceil(dist / 0.2));
     for (let i = 0; i < n; i++) this.tryMove((v.x * dt) / n, (v.z * dt) / n);
     this.pushOutOfWalls();
     this.collide();
+    const moved = Math.hypot(p.x - px0, p.z - pz0) / Math.max(dt, 1e-3);
+    if (this.down) this.down.roll = this.grounded && moved > 1.2 && this.down.rollT > 0 ? 0.25 : Math.max(0, this.down.roll - dt);
+    // съезжали на попе и на скорости врезались в камень — отлетаем назад и садимся
+    if ((this.sliding || this.slideOut > 0) && this.grounded && vPre > KNOCK.crash && moved < vPre * 0.3) {
+      v.x = -vxPre * 0.35; v.z = -vzPre * 0.35; this.slideOut = 0; this.knock('butt'); this.bounceV = 3.5; this.crashed = (this.crashed || 0) + 1;
+    }
+    // бежали по мокрому камню (или влетели в лужу жижи) — ноги разъехались, шлёп на попу
+    this.slipCd = Math.max(0, this.slipCd - dt);
+    if (!this.down && this.grounded && !this.sliding && this.slipCd <= 0) {
+      const goo = (this.slow || 1) < 1 && this.prevSlow >= 1 && moved > KNOCK.slipRun - 1;
+      this.slipT = moved > KNOCK.slipRun && this.wetHere(dt) ? this.slipT + dt : 0;
+      if (goo || this.slipT > KNOCK.slipT) {
+        this.slipT = 0; this.slips = (this.slips || 0) + 1;
+        this.knock('butt'); this.down.slip = true; this.bounceV = 3;
+        v.x *= 1.1; v.z *= 1.1; // ноги уезжают вперёд
+      }
+    }
+    this.prevSlow = this.slow || 1;
     this.steepT = this.sliding ? 0.2 : this.steepT - dt;
     if (this.steepT > 0) {
       if (Math.hypot(p.x - this.stuckRef.x, p.z - this.stuckRef.z) > 0.3) { this.stuckRef.copy(p); this.stuckT = 0; }
@@ -1038,7 +1159,12 @@ export class Player {
         const assist = h - Math.max(p.y, prevY);
         if (assist > 0.03) this.vOff.y -= assist;
         p.y = h; this.grounded = true; this.airT = 0;
+        const imp = -v.y, drop = this.fallTop - p.y;
         this.landT = Math.min(1, -v.y / 22); v.y = 0; this.launchT = 0;
+        // шлёп: высоко упали (или сорвались без сил) — на спину; уже лежим — отскакиваем всё ниже
+        if (this.down) { if (imp > 3) this.bounceV = imp * KNOCK.bounce2; }
+        else if (drop >= KNOCK.h || (this.limp && drop > KNOCK.limp)) this.knock('back', drop, imp);
+        this.limp = false;
       }
     } else {
       this.airT = 0; v.y = 0;
@@ -1056,6 +1182,16 @@ export class Player {
     }
 
     this.stamina(dt, inp, wasClimb0, wasMantle);
+    if (this.down) {
+      const d = this.down;
+      if (this.swimming || this.climbing) this.down = null; // скатились в воду — плывём
+      else {
+        if (downTap && d.t < d.dur - KNOCK.up) d.t = Math.min(d.dur - KNOCK.up, d.t + KNOCK.tap);
+        if (this.grounded && this.bounceV <= 0 && d.roll <= 0) d.t += dt;
+        if (d.t >= d.dur) { this.down = null; this.slipCd = KNOCK.getUpCd; }
+      }
+    }
+    if (this.climbing || this.swimming) this.limp = false;
 
     // схватились и почти сразу сорвались, не сдвинувшись (под навесом, на гладком боку) — тоже не хватаемся тут сами
     if (!wasClimb && this.climbing) this.cS = { x: p.x, y: p.y, z: p.z, t: 0 };
@@ -1091,7 +1227,7 @@ export class Player {
     const prevSpeed = this.speed;
     this.speed += (sp - this.speed) * Math.min(1, dt * 10);
     // смотрим туда, куда ведёт стик (а не туда, куда несёт скорость), а при съезде — вниз по склону
-    const want = this.climbing ? null : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
+    const want = this.climbing || this.down ? null : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
     if (want !== null) {
       let d = want - this.facing;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -1113,7 +1249,44 @@ export class Player {
     m.root.rotation.y = this.facing;
     const rig = m.rig;
     rig.position.z = 0;
-    if (this.swimming) {
+    // для камеры от первого лица: насколько лежим (взгляд вверх, глаза у земли) и насколько сидим на попе
+    const D = this.down, upK = D ? Math.max(0, (D.t - (D.dur - KNOCK.up)) / KNOCK.up) : 0;
+    const upS = upK * upK * (3 - 2 * upK);
+    this.downK += ((D ? (1 - upS) * (D.kind === 'back' ? 1 : 0.5) : 0) - this.downK) * Math.min(1, dt * 9);
+    this.sitK += ((this.sliding && this.grounded ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
+    this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
+    if (D && !this.swimming) {
+      // ---- шлёп: лежим лапками кверху (или сидим на попе), барахтаемся, встаём ----
+      const back = D.kind === 'back', fl = 1 - upS;
+      if (D.roll > 0) {
+        // кубарем: смотрим, куда катимся, и крутимся через голову
+        const vl = Math.hypot(v.x, v.z);
+        if (vl > 0.5) { let dd = Math.atan2(v.x, v.z) - this.facing; while (dd > Math.PI) dd -= 6.2832; while (dd < -Math.PI) dd += 6.2832; this.facing += dd * Math.min(1, dt * 10); }
+        D.spin += vl * dt * 2.6;
+      } else D.spin += (Math.round(D.spin / 6.2832) * 6.2832 - D.spin) * Math.min(1, dt * 7);
+      const ball = D.roll > 0 ? 1 : 0;
+      const lieX = back ? -1.45 : -0.55, ph = t * 15 + D.seed;
+      rig.rotation.set((lieX + D.spin) * fl, 0, Math.sin(t * 7 + D.seed) * 0.13 * fl * (1 - ball));
+      rig.position.set(0, (back ? 0.3 : -0.1) * fl + (ball ? 0.1 : 0) + Math.sin(upK * Math.PI) * 0.22, (back ? 0.28 : 0.05) * fl * (1 - ball));
+      const sq = this.landT * 0.4;
+      rig.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
+      if (ball) {
+        m.armL.rotation.set(-2.2, 0, -0.2); m.armR.rotation.set(-2.2, 0, 0.2);
+        m.legL.rotation.x = m.legR.rotation.x = -1.6;
+      } else if (back) {
+        // черепаха на спине: лапы молотят воздух
+        m.legL.rotation.x = (-1.4 + Math.sin(ph) * 0.65) * fl; m.legR.rotation.x = (-1.4 - Math.sin(ph) * 0.65) * fl;
+        m.armL.rotation.x = (-1.6 + Math.sin(t * 13) * 0.75) * fl; m.armR.rotation.x = (-1.6 - Math.sin(t * 13 + 1) * 0.75) * fl;
+        m.armL.rotation.z = -(0.55 + Math.cos(t * 11) * 0.35) * fl - 0.3 * upS; m.armR.rotation.z = (0.55 + Math.cos(t * 11 + 2) * 0.35) * fl + 0.3 * upS;
+      } else {
+        // на попе: ноги торчат вперёд, руками машем, как пропеллером
+        m.legL.rotation.x = (-1.3 + Math.sin(ph) * 0.35) * fl; m.legR.rotation.x = (-1.3 - Math.sin(ph) * 0.35) * fl;
+        m.armL.rotation.x = (-2.4 + Math.sin(t * 17) * 1.2) * fl; m.armR.rotation.x = (-2.4 + Math.sin(t * 17 + 2.5) * 1.2) * fl;
+        m.armL.rotation.z = -0.7 * fl - 0.3 * upS; m.armR.rotation.z = 0.7 * fl + 0.3 * upS;
+      }
+      m.head.rotation.x = (back ? -0.35 : 0.25) * fl; m.head.rotation.z = Math.sin(t * 5) * 0.15 * fl;
+      this.waddle = 0;
+    } else if (this.swimming) {
       // гребём по-собачьи: тело лежит на воде, лапы молотят, голова задрана
       const sw = Math.min(1, this.speed / SWIM + 0.35);
       const ph = this.swimT * (6 + this.speed * 1.5);
@@ -1140,6 +1313,17 @@ export class Player {
       rig.scale.set(1, 1, 1);
       m.head.rotation.x = -0.4; m.head.rotation.z = -a * 0.12;
       this.waddle = a * 0.1;
+    } else if (this.sliding && this.grounded) {
+      // едем на попе ногами вперёд, лапы вверх — «уиии!»
+      const vib = Math.sin(t * 38) * 0.035 * Math.min(1, this.speed / 6);
+      rig.rotation.set(-0.6 + vib, 0, Math.sin(t * 3.1) * 0.07);
+      rig.position.set(0, -0.1 + Math.abs(vib), 0.05);
+      rig.scale.set(1.04, 0.95, 1.04);
+      m.legL.rotation.x = -1.3 + Math.sin(t * 21) * 0.1; m.legR.rotation.x = -1.3 - Math.sin(t * 21) * 0.1;
+      m.armL.rotation.x = -2.95 + Math.sin(t * 6) * 0.2; m.armR.rotation.x = -2.95 + Math.sin(t * 6 + 1.4) * 0.2;
+      m.armL.rotation.z = -0.75; m.armR.rotation.z = 0.75;
+      m.head.rotation.x = 0.35; m.head.rotation.z = Math.sin(t * 3.1) * -0.08;
+      this.waddle = 0;
     } else if (this.grounded) {
       const sw = sn * (0.35 + run * 0.9) * mv;
       m.legL.rotation.x = sw * 1.25; m.legR.rotation.x = -sw * 1.25;
@@ -1208,7 +1392,7 @@ export class Player {
     this.blinkT -= dt;
     if (this.blinkT < -0.13) this.blinkT = 1.5 + Math.random() * 3.5;
     const open = this.blinkT < 0 && !panic ? 0.12 : 1;
-    const wide = 1 + panic * 0.22 + this.landT * 0.25;
+    const wide = 1 + panic * 0.22 + this.landT * 0.25 + (D || (this.sliding && this.grounded) ? 0.25 : 0);
     m.eyes.scale.set(wide, open * wide, 1);
     this.gazeT -= dt;
     if (this.gazeT < 0) { this.gazeT = 1.2 + Math.random() * 2.5; this.gaze = mv > 0.3 ? 0 : (Math.random() - 0.5) * 2; }
@@ -1218,6 +1402,10 @@ export class Player {
     this.py += (ty - this.py) * Math.min(1, dt * 9);
     m.pupils.position.set(this.px, this.py, 0);
     m.pupils.scale.setScalar(panic ? 0.6 : 1);
+    // сильно ударились — глаза кругами, над головой звёздочки
+    const dizzy = D && D.hard && upK < 0.6;
+    if (dizzy) { m.pupils.position.set(Math.cos(t * 9) * 0.03, Math.sin(t * 9) * 0.03, 0); m.pupils.scale.setScalar(0.75); }
+    this.fx.update(dt, this, dizzy, m.root.visible);
 
     // тень-пятно под ногами
     const gh = this.G(p.x, p.z), above = p.y - gh;
@@ -1247,5 +1435,6 @@ export class Player {
     this.grounded = true; this.climbing = false; this.swimming = false; this.sliding = false;
     this.face = null; this.fell = false; this.fallTop = this.pos.y; this.mantle = null;
     this.st = ST.max; this.tired = false; this.landHurt = 0;
+    this.down = null; this.bounceV = 0; this.limp = false;
   }
 }
