@@ -6,7 +6,7 @@ const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockA
 const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, rockAt);
 import { part, merge, T, propMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
-import { fallPush, wetAt } from './waterfall.js';
+import { fallPush } from './waterfall.js';
 import { toolMesh, TOOL_IDS } from './toolvox.js';
 const _lp = new THREE.Vector3();
 
@@ -216,15 +216,16 @@ export const ST = {
 };
 // Урон от падения: до FALL_SAFE метров — без урона, дальше FALL_HP за метр (25 м — насмерть). В воду — без урона.
 export const FALL_SAFE = 8, FALL_HP = 6;
-// Шлёп (01.12): упал с KNOCK_H метров и выше — герой не встаёт на ноги, а падает на спину,
-// подпрыгивает мячиком, барахтается лапками кверху и встаёт. Прыжок — встать быстрее.
-// Сорвался со стены без сил — на спину с любой высоты выше KNOCK_LIMP. На бегу по мокрому — на попу.
+// Шлёп: на спину герой падает, только когда падение сняло больше KNOCK.hurt здоровья (02.12, Андрюха:
+// «если упал и нанёс более 50% урона»; с FALL_SAFE 8 и FALL_HP 6 это ~16,5 м). Меньше — на ноги.
+// Подпрыгивает мячиком, барахтается до KNOCK.lie с, любое движение стиком или прыжок — сразу встаёт.
+// Поскальзываний на мокром нет (убраны 02.12: валило слишком часто).
 export const KNOCK = {
-  h: 4, limp: 1.2,
-  lie: 1.1, liePerM: 0.12, lieMax: 2.5, butt: 0.85, up: 0.45, tap: 0.3,
+  hurt: 50,
+  lie: 1.0, butt: 0.7, up: 0.45, minLie: 0.3,
   bounce: 0.3, bounceMax: 5.5, bounce2: 0.35,
-  rollSlope: 0.35, rollAcc: 20, rollMax: 9, rollT: 2.5,
-  slipRun: 6.4, slipT: 0.2, crash: 7, getUpCd: 1.2,
+  rollSlope: 0.35, rollAcc: 20, rollMax: 9, rollT: 1.5,
+  crash: 11.5,
 };
 const FALL_MAX = 1e9; // срыв при падении отключён на время тестов // падение выше этого — срыв, возврат на последний уступ
 const SWIM_R = 0.4; // радиус тела в воде
@@ -999,23 +1000,11 @@ export class Player {
   // упасть: kind 'back' — на спину, 'butt' — на попу; drop — с какой высоты, imp — скорость удара вниз
   knock(kind, drop = 0, imp = 0) {
     const K = KNOCK;
-    const dur = kind === 'butt' ? K.butt : Math.min(K.lieMax, K.lie + Math.max(0, drop - K.h) * K.liePerM);
+    const dur = kind === 'butt' ? K.butt : K.lie;
     this.down = { kind, t: 0, dur: dur + K.up, hard: drop >= FALL_SAFE, roll: 0, rollT: 0, spin: 0, seed: Math.random() * 6.28, n: (this.down ? this.down.n : 0) + 1 };
     this.knocks = (this.knocks || 0) + 1;
     this.sliding = false; this.climbing = false; this.face = null; this.mantle = null; this.limp = false;
     if (imp > 2) this.bounceV = Math.min(K.bounceMax, imp * K.bounce);
-  }
-  // мокро под ногами: брызги водопадов и кромка воды (раз в 0.1 с)
-  wetHere(dt) {
-    if ((this.wetT -= dt) > 0) return this.wet;
-    this.wetT = 0.1;
-    const p = this.pos;
-    let w = wetAt(p.x, p.y, p.z);
-    for (let a = 0; !w && a < 4; a++) {
-      const l = waterAt(p.x + Math.cos(a * 1.571) * 1.1, p.z + Math.sin(a * 1.571) * 1.1, p.y + 1);
-      if (l > -1e8 && Math.abs(l - p.y) < 0.45) w = true;
-    }
-    return (this.wet = w);
   }
   update(dt, inp, camYaw) {
     this._clk = (this._clk || 0) + dt;
@@ -1026,7 +1015,7 @@ export class Player {
     const px0 = p.x, pz0 = p.z;
     // лежим: ходить и хвататься нельзя; прыжок — встать быстрее
     let downTap = false;
-    if (this.down) { downTap = inp.jump; inp = { ...inp, mx: 0, my: 0, jump: false, grab: false, sprint: false }; }
+    if (this.down) { downTap = inp.jump || Math.hypot(inp.mx, inp.my) > 0.3; inp = { ...inp, mx: 0, my: 0, jump: false, grab: false, sprint: false }; }
     // желаемая скорость относительно камеры
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const mx = inp.mx * c - inp.my * s, mz = -inp.mx * s - inp.my * c;
@@ -1114,18 +1103,6 @@ export class Player {
     if ((this.sliding || this.slideOut > 0) && this.grounded && vPre > KNOCK.crash && moved < vPre * 0.3) {
       v.x = -vxPre * 0.35; v.z = -vzPre * 0.35; this.slideOut = 0; this.knock('butt'); this.bounceV = 3.5; this.crashed = (this.crashed || 0) + 1;
     }
-    // бежали по мокрому камню (или влетели в лужу жижи) — ноги разъехались, шлёп на попу
-    this.slipCd = Math.max(0, this.slipCd - dt);
-    if (!this.down && this.grounded && !this.sliding && this.slipCd <= 0) {
-      const goo = (this.slow || 1) < 1 && this.prevSlow >= 1 && moved > KNOCK.slipRun - 1;
-      this.slipT = moved > KNOCK.slipRun && this.wetHere(dt) ? this.slipT + dt : 0;
-      if (goo || this.slipT > KNOCK.slipT) {
-        this.slipT = 0; this.slips = (this.slips || 0) + 1;
-        this.knock('butt'); this.down.slip = true; this.bounceV = 3;
-        v.x *= 1.1; v.z *= 1.1; // ноги уезжают вперёд
-      }
-    }
-    this.prevSlow = this.slow || 1;
     this.steepT = this.sliding ? 0.2 : this.steepT - dt;
     if (this.steepT > 0) {
       if (Math.hypot(p.x - this.stuckRef.x, p.z - this.stuckRef.z) > 0.3) { this.stuckRef.copy(p); this.stuckT = 0; }
@@ -1163,7 +1140,7 @@ export class Player {
         this.landT = Math.min(1, -v.y / 22); v.y = 0; this.launchT = 0;
         // шлёп: высоко упали (или сорвались без сил) — на спину; уже лежим — отскакиваем всё ниже
         if (this.down) { if (imp > 3) this.bounceV = imp * KNOCK.bounce2; }
-        else if (drop >= KNOCK.h || (this.limp && drop > KNOCK.limp)) this.knock('back', drop, imp);
+        else if (!this.swimming && (drop - FALL_SAFE) * FALL_HP > KNOCK.hurt) this.knock('back', drop, imp);
         this.limp = false;
       }
     } else {
@@ -1186,9 +1163,10 @@ export class Player {
       const d = this.down;
       if (this.swimming || this.climbing) this.down = null; // скатились в воду — плывём
       else {
-        if (downTap && d.t < d.dur - KNOCK.up) d.t = Math.min(d.dur - KNOCK.up, d.t + KNOCK.tap);
+        // тронул стик или прыжок — сразу встаём (после короткого «шлёп», когда отскок закончился)
+        if (downTap && this.grounded && this.bounceV <= 0 && d.t >= KNOCK.minLie) d.t = Math.max(d.t, d.dur - KNOCK.up);
         if (this.grounded && this.bounceV <= 0 && d.roll <= 0) d.t += dt;
-        if (d.t >= d.dur) { this.down = null; this.slipCd = KNOCK.getUpCd; }
+        if (d.t >= d.dur) this.down = null;
       }
     }
     if (this.climbing || this.swimming) this.limp = false;
