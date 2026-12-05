@@ -98,6 +98,7 @@ export function buildHands() {
     H[1].hand.add(g);
   }
   let t = 0, hangT = 0, color = -1, on = false;
+  const small = new Set();   // мелкие вещи в ладони: руку держим выше, чтобы вещь было видно над панелью внизу
   const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Vector3(), new THREE.Vector3()], wcurl = [0, 0];
   const pose = (i, x, y, z, rx, ry, rz, curl) => { want[i].set(x, y, z); wrot[i].set(rx, ry, rz); wcurl[i] = curl; inWorld[i] = false; };
   const inWorld = [false, false], wwant = [new THREE.Vector3(), new THREE.Vector3()], wwq = [new THREE.Quaternion(), new THREE.Quaternion()];
@@ -169,6 +170,13 @@ export function buildHands() {
       renderer.render(hs, camera);
       renderer.autoClear = ac;
     },
+    // вещь в правой руке от первого лица (стартовые находки, starter.js): своя модель с картой атласа;
+    // для её материала в сцене рук — мягкий свет (руки и инструменты освещены «запечённым» цветом, им он не мешает)
+    addHeld(id, mesh) {
+      if (!hs.userData.lit) { hs.userData.lit = true; hs.add(new THREE.AmbientLight(0xffffff, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 1.3); d.position.set(0.3, 1, 0.6); hs.add(d); }
+      mesh.position.set(-0.01, 0.125, -0.045); mesh.rotation.set(-0.9, 0.3, 0.2); mesh.visible = false;
+      H[1].hand.add(mesh); tools[id] = mesh; small.add(id);
+    },
     update(dt, camera, player) {
       on = true;
       t += dt;
@@ -212,6 +220,7 @@ export function buildHands() {
       const free = !player.climbing && !player.mantle && !player.swimming;
       for (const id in tools) tools[id].visible = free && player.held === id;
       if (free && tools[player.held] && !inWorld[1]) wcurl[1] = Math.max(wcurl[1], 0.95); // кулак сжат на рукояти
+      if (free && small.has(player.held) && !inWorld[1] && player.grounded) { want[1].x -= 0.06; want[1].y += 0.11; want[1].z += 0.04; wrot[1].x += 0.35; wcurl[1] = 0.6; }   // показываем вещь в ладони
       if (player.swingT > 0) { // взмах инструментом: правая рука вверх и резко вниз
         const k = 1 - player.swingT / 0.42;
         const y = k < 0.35 ? -0.2 + 0.28 * (k / 0.35) : 0.08 - 0.38 * Math.min(1, (k - 0.35) / 0.3);

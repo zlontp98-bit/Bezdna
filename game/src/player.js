@@ -965,7 +965,7 @@ export class Player {
     if (this.climbing) {
       if (!wasClimb && this.tired) { this.letGo(); return; } // без сил — не держимся
       const my = this.climbMy || 0, amt = this.climbAmt || 0;
-      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt);
+      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1));   // climbMul — липкая смола (starter.js)
       if (this.st <= 0) { this.letGo(); return; }
     } else if (wasClimb && inp.jump && !this.mantle) this.spend(ST.push);   // оттолкнулись от стены
     if (this.mantle && !wasMantle) this.spend(ST.mantle);
