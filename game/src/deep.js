@@ -8,6 +8,7 @@ import { STREAMS } from './waterfall.js';
 import { SWING } from './player.js';
 import { sfx } from './sound.js';
 import { objId, RULES } from './world.js';
+import { PLAN2 } from './minegen/cave2.js';
 const NO_TRIS = new Float32Array(0); // верх отдельно не передаём: всё тело — в full
 
 // Глубина: светящиеся кристаллы, грибы и рудные камни на глыбах поля.
@@ -228,10 +229,23 @@ export const DEEP_KINDS = {
   // из кристаллов выпадает не сам кристалл, а кристальная пыль
   crystal: { item: 'dust', icon: '💎', name: 'Синий кристалл', reach: 0.55, h: 1.2 },
   bigcrystal: { item: 'dust', icon: '💎', name: 'Синий кристалл', reach: 0.5, h: 1.2 },
+  // фиолетовые (05.12): чем глубже, тем их больше; из них — фиолетовая пыль
+  pcrystal: { item: 'pdust', icon: '💎', name: 'Фиолетовый кристалл', reach: 0.55, h: 1.2 },
+  pbigcrystal: { item: 'pdust', icon: '💎', name: 'Фиолетовый кристалл', reach: 0.5, h: 1.2 },
+  // жёлтые: редкие и мелкие, ниже −120 м — на потолке и на верхушках высоких глыб; 1–2 золотых осколка
+  gcrystal: { item: 'gold', icon: '💎', name: 'Жёлтый кристалл', reach: 0.6, h: 1.2 },
   shroom: { item: 'shroom', icon: '🍄', name: 'Гриб', reach: 0.4, h: 0.45 },
   rock: { reach: 0.8, h: 1.0 },   // обычные серые камни (их добывает mine.js, как на дне шахты)
   big: { item: 'shroom', icon: '🍄', name: 'Гриб', reach: 0.6, h: 4.2 },
 };
+
+export const CRYSTAL = new Set(['crystal', 'bigcrystal', 'pcrystal', 'pbigcrystal', 'gcrystal']);
+export const BIGCRYSTAL = new Set(['bigcrystal', 'pbigcrystal']);
+// доля фиолетовых по глубине: на −75 м — ни одного, у озера (−175) — половина, на дне пещеры (−350) — 80%
+export const purpleShare = (y) => y > TOP ? 0 : y > BOTTOM ? 0.5 * (TOP - y) / (TOP - BOTTOM) : 0.5 + 0.3 * Math.min(1, (BOTTOM - y) / 175);
+// своё случайное число по месту (не трогает общий поток rnd — остальное стоит, где стояло)
+const posRand = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
+const GOLD = { shaft: 4, ceil: 4, top: 4, below: -120 };
 
 // воду проверяем по всем рядам ручьёв (и спокойным тоже): на русло ничего не ставим
 let WGRID = null;
@@ -259,9 +273,9 @@ function wet(x, y, z, rad) {
 }
 
 // Где что стоит. Делается один раз при загрузке, по глыбам текущей карты (своей или встроенной).
-export function planDeep(boulders = []) {
+export function planDeep(boulders = [], cave = null) {
   const rnd = mulberry32(SEED + 75);
-  const out = { crystal: [], bigcrystal: [], shroom: [], big: [] }, rocks = [], colliders = [];
+  const out = { crystal: [], bigcrystal: [], shroom: [], big: [], pcrystal: [], pbigcrystal: [], gcrystal: [] }, rocks = [], colliders = [];
   const used = new Map();
   const freeAt = (x, z, r) => {
     for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
@@ -356,8 +370,162 @@ export function planDeep(boulders = []) {
       }
     }
   }
-  for (const o of out.bigcrystal) colliders.push({ x: o.x, z: o.z, r: 0.22 * o.s, y0: o.y - 0.4, y1: o.y + 1.1 * o.s });
-  return { lists: out, rocks, colliders };
+  // цвета (05.12): часть синих — фиолетовые, тем больше, чем глубже. Места и размеры не меняются
+  for (const [from, to] of [['crystal', 'pcrystal'], ['bigcrystal', 'pbigcrystal']]) {
+    out[from] = out[from].filter((o) => { if (posRand(o.x, o.z) < purpleShare(o.y)) { out[to].push(o); return false; } return true; });
+  }
+  // жёлтые в шахте: на верхушках самых высоких глыб ниже −120 м (отдельный поток случайных чисел)
+  const rg = mulberry32(SEED + 76);
+  const tall = [];
+  for (const st of STONEAPI.all()) {
+    const sp = st.spec;
+    if (!st.solid || sp.y > GOLD.below) continue;
+    const t = solidTop(st.solid, sp.x, sp.z);
+    if (t < -1e8 || t > GOLD.below) continue;
+    tall.push({ st, h: t - heightAt(sp.x, sp.z) });
+  }
+  tall.sort((a, b) => b.h - a.h);
+  let shaftGold = 0;
+  for (const { st, h } of tall) {
+    if (shaftGold >= GOLD.shaft || h < 6) break;
+    const sp = st.spec, R = Math.max(sp.A, sp.B);
+    for (let tries = 0; tries < 12; tries++) {
+      const a = rg() * TAU, d = Math.sqrt(rg()) * R * 0.5, x = sp.x + Math.cos(a) * d, z = sp.z + Math.sin(a) * d, s = 0.4 + rg() * 0.2;
+      if (!freeAt(x, z, 0.6)) continue;
+      const y = spotOn(st.solid, x, z, 0.35, 0.8);
+      if (y === null) continue;
+      take(x, z, 0.6);
+      out.gcrystal.push({ x, y, z, s, rot: rg() * TAU, tilt: (rg() - 0.5) * 0.3, hue: rg(), kk: 1, where: 'shaft' });
+      shaftGold++; break;
+    }
+  }
+  if (cave) planCave(cave, out, colliders, mulberry32(SEED + 77));
+  for (const k of BIGCRYSTAL) for (const o of out[k]) colliders.push({ x: o.x, z: o.z, r: 0.22 * o.s, y0: o.y - 0.4, y1: o.y + 1.1 * o.s });
+  return { lists: out, rocks, colliders, cave: planCave.stats || null };
+}
+
+// ---------- кристаллы в большой пещере (cave2.js) ----------
+// Поле пещеры известно сразу (W.field: > 0 — воздух), поэтому места ищем при загрузке, не дожидаясь сетки.
+// Кристаллы растут кучками по полу ходов, залов и спусков; фиолетовых тем больше, чем глубже.
+// Жёлтые: на низком потолке (висят вниз, достать — встав под ними) и на верхушках высоких глыб.
+function planCave(W, out, colliders, rnd) {
+  const F = W.field, P = W.plan, b = W.bounds;
+  const pit = P.pit;
+  const inPit = (x, y, z) => y < pit.c[1] + 6 && Math.hypot((x - pit.c[0]) / (pit.r[0] + 4), (z - pit.c[2]) / (pit.r[2] + 4)) < 1;
+  const inBox = (x, y, z) => x > b.x[0] + 2 && x < b.x[1] - 2 && z > b.z[0] + 2 && z < b.z[1] - 2 && y > b.y[0] + 2 && y < b.y[1] - 2;
+  // пол под точкой (точка в воздухе): вниз шагами 0.4 м, не дальше lim; потом уточняем
+  const floor = (x, y, z, lim = 24) => {
+    if (F(x, y, z) <= 0) return null;
+    let yp = y;
+    for (let yy = y - 0.4; yy > y - lim; yy -= 0.4) {
+      if (F(x, yy, z) <= 0) { let lo = yy, hi = yp; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (F(x, m, z) > 0) hi = m; else lo = m; } return hi; }
+      yp = yy;
+    }
+    return null;
+  };
+  const ceil = (x, y, z, lim = 6) => {
+    let yp = y;
+    for (let yy = y + 0.3; yy < y + lim; yy += 0.3) {
+      if (F(x, yy, z) <= 0) { let lo = yp, hi = yy; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (F(x, m, z) > 0) lo = m; else hi = m; } return lo; }
+      yp = yy;
+    }
+    return null;
+  };
+  const used = [];
+  const free = (x, y, z, r) => { for (const q of used) if (Math.abs(q[1] - y) < 4 && Math.hypot(q[0] - x, q[2] - z) < q[3] + r) return false; return true; };
+  // ровная площадка: пол в 4 точках вокруг почти на той же высоте, сверху свободно
+  const flatAt = (x, y, z, r, h) => {
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + 0.4, q = floor(x + Math.cos(a) * r, y + 0.8, z + Math.sin(a) * r, 2.2);
+      if (q === null || Math.abs(q - y) > 0.3 + r * 0.2) return false;
+    }
+    return F(x, y + h + 0.4, z) > 0.2;
+  };
+  // опорные точки: вдоль ходов, в залах, на спусках, на верхушках глыб
+  const spots = [];
+  for (const sg of P.segs) {
+    const L = Math.hypot(sg.b[0] - sg.a[0], sg.b[2] - sg.a[2]), n = Math.max(1, Math.round(L / 16));
+    for (let i = 0; i < n; i++) {
+      const t = (i + rnd()) / n, u = (rnd() - 0.5) * 1.6 * sg.hw;
+      const dx = (sg.b[0] - sg.a[0]) / (L || 1), dz = (sg.b[2] - sg.a[2]) / (L || 1);
+      spots.push([sg.a[0] + (sg.b[0] - sg.a[0]) * t - dz * u, sg.a[1] + (sg.b[1] - sg.a[1]) * t + sg.hh * 0.6, sg.a[2] + (sg.b[2] - sg.a[2]) * t + dx * u]);
+    }
+  }
+  // спуски (залы с камнями-холмами) и колодец до −350 м
+  for (const q of P.slopes || []) {
+    const L = Math.hypot(q.b[0] - q.a[0], q.b[2] - q.a[2]), n = Math.round(L / 9);
+    for (let i = 0; i < n; i++) { const t = (i + rnd()) / n, u = (rnd() - 0.5) * q.w * 0.8, dx = (q.b[0] - q.a[0]) / L, dz = (q.b[2] - q.a[2]) / L;
+      spots.push([q.a[0] + (q.b[0] - q.a[0]) * t - dz * u, q.a[1] + (q.b[1] - q.a[1]) * t + q.h * 0.7, q.a[2] + (q.b[2] - q.a[2]) * t + dx * u]); }
+  }
+  { const WL = PLAN2.well; for (let i = 0; i < 10; i++) { const a = rnd() * TAU, d = rnd() * WL.r * 0.85; spots.push([WL.c[0] + Math.cos(a) * d, WL.top - (i + rnd()) * (WL.top - WL.floor) / 10, WL.c[1] + Math.sin(a) * d]); } }
+  for (const rm of P.rooms) for (let i = 0; i < 3; i++) { const a = rnd() * TAU, d = rnd() * rm.r * 0.8; spots.push([rm.c[0] + Math.cos(a) * d, rm.c[1] + rm.h * 0.6, rm.c[2] + Math.sin(a) * d]); }
+  for (const bo of W.boulders) if (bo.y > -1e4 && rnd() < 0.45) spots.push([bo.x + (rnd() - 0.5) * bo.rx, bo.y + bo.ry + 3, bo.z + (rnd() - 0.5) * bo.rz]);
+  let nCl = 0;
+  for (const sp of spots) {
+    let [cx, cy, cz] = sp;
+    if (!inBox(cx, cy, cz) || inPit(cx, cy, cz)) continue;
+    const g = floor(cx, cy, cz, 30);
+    if (g === null || inPit(cx, g, cz)) continue;
+    nCl++;
+    // кучка: 1 большой (иногда) и 2–6 маленьких вокруг
+    const n = 2 + Math.floor(rnd() * 5), withBig = rnd() < 0.35;
+    for (let i = 0; i < n + (withBig ? 1 : 0); i++) {
+      const big = withBig && i === 0, a = rnd() * TAU, d = big ? rnd() * 0.6 : 0.6 + rnd() * 2.4;
+      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, y0 = floor(x, g + 1.5, z, 4);
+      if (y0 === null) continue;
+      const s = big ? 1.9 + rnd() * 0.9 : 0.7 + rnd() * 0.9, r = (big ? 0.5 : 0.55) * s;
+      if (!free(x, y0, z, r + 0.3) || !flatAt(x, y0, z, r, 1.2 * s)) continue;
+      used.push([x, y0, z, r + 0.3]);
+      const o = { x, y: y0 - 0.03, z, s, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.3, hue: rnd(), kk: 1 };
+      const purple = posRand(x, z) < purpleShare(y0);
+      out[big ? (purple ? 'pbigcrystal' : 'bigcrystal') : (purple ? 'pcrystal' : 'crystal')].push(o);
+    }
+  }
+  // жёлтые на потолке: под нависающими глыбами, где свод низкий (2.3–3.2 м над полом), ниже −120 м
+  let ceilN = 0;
+  const order = W.boulders.filter((bo) => bo.y > -1e4 && bo.y < GOLD.below).map((bo) => [rnd(), bo]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+  for (const bo of order) {
+    if (ceilN >= GOLD.ceil) break;
+    const R = Math.max(bo.rx, bo.rz), a0 = rnd() * TAU;
+    let hit = null;
+    for (let i = 0; i < 8 && !hit; i++) for (const k of [0.55, 0.75, 0.95]) for (const dy of [-0.7, -0.45, -0.2]) {
+      if (hit) break;
+      const a = a0 + i * TAU / 8, x = bo.x + Math.cos(a) * R * k, z = bo.z + Math.sin(a) * R * k, y = bo.y + bo.ry * dy;
+      if (!inBox(x, y, z) || F(x, y, z) <= 0.2) continue;
+      const g = floor(x, y, z, 4);
+      if (g === null || inPit(x, g, z)) continue;
+      const c = ceil(x, g + 0.5, z, 3.1);
+      if (c === null || c - g < 2.2 || c - g > 3.3) continue;
+      if (!flatAt(x, g, z, 0.4, 1.4) || !free(x, c, z, 12)) continue;
+      hit = [x, g, c, z];
+    }
+    if (!hit) continue;
+    const [x, g, c, z] = hit;
+    used.push([x, c, z, 15]);
+    out.gcrystal.push({ x, y: c + 0.05, z, s: 0.45 + rnd() * 0.15, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.3, hue: rnd(), kk: 1, hang: true, floorY: g, where: 'ceil' });
+    ceilN++;
+  }
+  // жёлтые на верхушках высоких глыб: верх на 7+ м выше пола рядом с глыбой
+  const tops = [];
+  for (const bo of W.boulders) {
+    if (bo.y < -1e4 || bo.y > GOLD.below) continue;
+    const x = bo.x, z = bo.z, t = floor(x, bo.y + bo.ry + 4, z, bo.ry * 2 + 6);
+    if (t === null || !inBox(x, t, z) || inPit(x, t, z)) continue;
+    let low = Infinity;
+    for (let i = 0; i < 6; i++) { const a = i * TAU / 6, R = Math.max(bo.rx, bo.rz) + 2.5, q = floor(x + Math.cos(a) * R, t + 0.5, z + Math.sin(a) * R, 40); if (q !== null) low = Math.min(low, q); }
+    if (low === Infinity || t - low < 6) continue;
+    tops.push({ x, z, t, h: t - low });
+  }
+  tops.sort((a, c) => c.h - a.h);
+  let topN = 0;
+  for (const q of tops) {
+    if (topN >= GOLD.top + Math.max(0, GOLD.ceil - ceilN)) break;
+    if (!free(q.x, q.t, q.z, 15) || !flatAt(q.x, q.t, q.z, 0.4, 1)) continue;
+    used.push([q.x, q.t, q.z, 15]);
+    out.gcrystal.push({ x: q.x, y: q.t - 0.03, z: q.z, s: 0.45 + rnd() * 0.15, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.3, hue: rnd(), kk: 1, where: 'top', h: q.h });
+    topN++;
+  }
+  planCave.stats = { clusters: nCl, ceil: ceilN, top: topN };
 }
 
 // ---------- цвета ----------
@@ -367,6 +535,8 @@ const _c = new THREE.Color();
 function tint(kind, o) {
   const k = o.kk, j = o.hue;
   if (kind === 'crystal' || kind === 'bigcrystal') return _c.setHSL(0.57 + j * 0.07, 0.9, 0.5 + k * 0.03);   // синий кристалл
+  if (kind === 'pcrystal' || kind === 'pbigcrystal') return _c.setHSL(0.735 + j * 0.05, 0.82, 0.56);        // фиолетовый
+  if (kind === 'gcrystal') return _c.setHSL(0.12 + j * 0.03, 0.95, 0.55);                                    // жёлтый
   if (kind === 'shroom') return o.purple ? _c.setHSL(0.76 + j * 0.25, 0.8, 0.5) : _c.setHSL(0.47 + j * 0.08, 0.8, 0.5);
   if (kind === 'big') return _c.setHSL(0.5 + j * 0.07, 0.75, 0.48);   // большие — только синие
   return _c.setHSL(j < 0.6 ? 0.09 + j * 0.03 : 0.5, 0.9, 0.52);
@@ -405,7 +575,7 @@ export class Deep {
     this.target = null; this.cd = 0; this.busy = []; this.pending = null; this.flying = [];
     this.cells = new Map(); this.byId = new Map();
     this.colliders = plan.colliders;
-    const cg = crystalGeo(), geos = { crystal: cg, bigcrystal: cg, shroom: smallShroomGeo(), big: bigShroomGeo() };
+    const cg = crystalGeo(), geos = { crystal: cg, bigcrystal: cg, pcrystal: cg, pbigcrystal: cg, gcrystal: cg, shroom: smallShroomGeo(), big: bigShroomGeo() };
     const material = deepMaterial();
     this.meshes = {}; this.fly = {};
     const halos = [];
@@ -415,7 +585,7 @@ export class Deep {
       const im = new THREE.InstancedMesh(geos[kind], material, L.length);
       L.forEach((o, i) => {
         o.kind = kind; o.mesh = im; o.i = i; o.id = objId(kind === 'big' ? 'bigshroom' : kind, o.x, o.z);
-        o.m = M(o.x, o.y, o.z, o.tilt, o.rot, o.tilt * 0.7, o.s);
+        o.m = M(o.x, o.y, o.z, o.tilt + (o.hang ? Math.PI : 0), o.rot, o.tilt * 0.7, o.s);   // висящий — вершиной вниз
         o.col = tint(kind, o).clone();
         o.state = 'idle'; o.t = 0; o.hp = RULES.deep[kind].hits;
         o.col3 = plan.colliders.find((c) => c.x === o.x && c.z === o.z) || null;
@@ -439,8 +609,8 @@ export class Deep {
     this.halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMaterial(), Math.max(1, halos.length));
     halos.forEach((o, i) => {
       o.hi = i;
-      o.hm = new THREE.Matrix4().makeTranslation(o.x, o.y + DEEP_KINDS[o.kind].h * o.s * (o.kind === 'big' ? 0.72 : 0.5), o.z)
-        .multiply(new THREE.Matrix4().makeScale(...Array(3).fill(o.kind === 'big' ? 7.5 * o.s : o.kind === 'crystal' || o.kind === 'bigcrystal' ? 2.6 * o.s : 1.4 * o.s)));
+      o.hm = new THREE.Matrix4().makeTranslation(o.x, o.y + (o.hang ? -1 : 1) * DEEP_KINDS[o.kind].h * o.s * (o.kind === 'big' ? 0.72 : 0.5), o.z)
+        .multiply(new THREE.Matrix4().makeScale(...Array(3).fill(o.kind === 'big' ? 7.5 * o.s : o.kind === 'gcrystal' ? 3.2 * o.s : CRYSTAL.has(o.kind) ? 2.6 * o.s : 1.4 * o.s)));
       this.halo.setMatrixAt(i, o.hm); this.halo.setColorAt(i, o.col);
     });
     this.halo.frustumCulled = false; this.halo.matrixAutoUpdate = false; this.halo.renderOrder = 5;
@@ -460,7 +630,7 @@ export class Deep {
         this.puddles.add(o.x, o.y, o.z, 1.15 + 0.45 * o.s);
         if (ev.by === world.me) { this.stuckT = STUCK; splat(); }
       }
-      if (ev.by === world.me || o.squash) sfx(o.squash ? 'shroom' : o.kind === 'crystal' || o.kind === 'bigcrystal' ? 'crystalBreak' : 'shroom', o.squash ? 1.2 : 1);
+      if (ev.by === world.me || o.squash) sfx(o.squash ? 'shroom' : CRYSTAL.has(o.kind) ? 'crystalBreak' : 'shroom', o.squash ? 1.2 : 1);
       this.gone(o, ev.at, true);
     });
     this.puddles = new Puddles(scene);
@@ -495,10 +665,12 @@ export class Deep {
   lights(px, py, pz, P, C, n, t, B = null) {
     const L = this._gl || (this._gl = []), cand = this._cand || (this._cand = []);
     if (!L.length) for (const o of this.byId.values()) {
-      const big = o.kind === 'big', bc = o.kind === 'bigcrystal', cr = o.kind === 'crystal' || bc;
+      const big = o.kind === 'big', bc = BIGCRYSTAL.has(o.kind), cr = CRYSTAL.has(o.kind), gd = o.kind === 'gcrystal';
       if (o.purple) continue;
-      L.push({ o, y: o.y + DEEP_KINDS[o.kind].h * o.s * (big ? 0.7 : 0.45), r: big ? 6.5 * o.s : bc ? 4.2 * o.s : cr ? 2.8 * o.s : 1.6 * o.s,
-        k: big ? 0.55 : bc ? 0.9 : cr ? 0.6 : 0.35, ph: o.hue * 40, col: big ? [0.25, 0.75, 0.85] : cr ? [0.3, 0.6, 1.0] : [0.3, 0.85, 0.85] });
+      const pc = o.kind === 'pcrystal' || o.kind === 'pbigcrystal';
+      L.push({ o, y: o.y + (o.hang ? -1 : 1) * DEEP_KINDS[o.kind].h * o.s * (big ? 0.7 : 0.45), r: big ? 6.5 * o.s : bc ? 4.2 * o.s : gd ? 2.4 : cr ? 2.8 * o.s : 1.6 * o.s,
+        k: big ? 0.55 : bc ? 0.9 : gd ? 0.7 : cr ? 0.6 : 0.35, ph: o.hue * 40,
+        col: big ? [0.25, 0.75, 0.85] : gd ? [1.0, 0.72, 0.2] : pc ? [0.62, 0.3, 1.0] : cr ? [0.3, 0.6, 1.0] : [0.3, 0.85, 0.85] });
     }
     if (this.extraLights) {   // фонари и прочие огоньки (scale.js): тот же отбор по расстоянию
       for (const e of this.extraLights) L.push({ o: { x: e.x, z: e.z, state: 'idle' }, y: e.y, r: e.r, k: e.k, ph: e.x * 3.1, col: e.col });
@@ -538,7 +710,8 @@ export class Deep {
       if (l) for (const o of l) {
         if (o.state !== 'idle' && o.state !== 'shake') continue;
         const d = Math.hypot(o.x - p.x, o.z - p.z) - DEEP_KINDS[o.kind].reach * o.s;
-        if (d < bd && p.y - o.y > -1.6 && p.y - o.y < 2.2) { bd = d; best = o; }
+        const oy = o.hang ? o.floorY : o.y;   // висящий на потолке достаётся, если стоишь под ним
+        if (d < bd && p.y - oy > -1.6 && p.y - oy < 2.2) { bd = d; best = o; }
       }
     }
     return best;
@@ -573,7 +746,7 @@ export class Deep {
     if (this.pending && (this.pending.at -= dt) <= 0) {
       const o = this.pending.o; this.pending = null;
       if (o.state === 'idle' || o.state === 'shake') {
-        o.state = 'shake'; o.t = 0; sfx(o.kind === 'crystal' || o.kind === 'bigcrystal' ? 'crystal' : 'shroom');
+        o.state = 'shake'; o.t = 0; sfx(CRYSTAL.has(o.kind) ? 'crystal' : 'shroom');
         if (!this.busy.includes(o)) this.busy.push(o);
         if (--o.hp <= 0) { o.hp = RULES.deep[o.kind].hits; this.world.send({ type: 'harvest', id: o.id, kind: o.kind }); }
       }
@@ -620,13 +793,13 @@ export class Deep {
     const r = o.reward; o.reward = null;
     if (!r) return; // добывал не я
     const K = DEEP_KINDS[o.kind], n = r[K.item] || 0, left = this.inv.add(K.item, n);
-    const it = K.item === 'dust' ? '💠 Кристальная пыль' : '🍄 Гриб';
+    const it = { dust: '💠 Кристальная пыль', pdust: '🔮 Фиолетовая пыль', gold: '🌟 Золотой осколок' }[K.item] || '🍄 Гриб';
     this.toast(left === 0 ? `+${n} ${it}` : left < n ? `+${n - left} ${it.split(' ')[0]} — инвентарь полон` : 'Инвентарь полон');
     const f = this.fly[o.kind];
-    for (let i = 0; i < Math.min(n, K.item === 'dust' ? 6 : 3); i++) {
+    for (let i = 0; i < Math.min(n, K.item === 'dust' || K.item === 'pdust' ? 6 : 3); i++) {
       const a = i * 2.1 + o.x;
       f.setColorAt(i, o.col); f.instanceColor.needsUpdate = true;
-      this.flying.push({ f, i, t: -i * 0.07, x: o.x, y: o.y + 0.2, z: o.z, vx: Math.cos(a) * 1.1, vz: Math.sin(a) * 1.1, rot: a, s: o.kind === 'big' ? 0.16 : o.kind === 'bigcrystal' ? 0.12 : 0.22 });   // кристалл — летят мелкие осколки-пылинки
+      this.flying.push({ f, i, t: -i * 0.07, x: o.x, y: o.y + 0.2, z: o.z, vx: Math.cos(a) * 1.1, vz: Math.sin(a) * 1.1, rot: a, s: o.kind === 'big' ? 0.16 : BIGCRYSTAL.has(o.kind) ? 0.12 : o.kind === 'gcrystal' ? 0.4 : 0.22 });   // кристалл — летят мелкие осколки-пылинки
     }
   }
   animFly(dt) {

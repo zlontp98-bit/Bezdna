@@ -79,12 +79,12 @@ export class Vitals {
 #hpBox .hb i{background:linear-gradient(#ff6b6b,#c62e3a)}
 #hpBox.low .hb i{animation:vitBlink .5s infinite alternate}
 #hpBox .hn{min-width:24px;text-align:right}
-#stBar{position:absolute;left:50%;transform:translateX(-50%);width:220px;height:9px;border-radius:5px;background:#1d2a20cc;border:1px solid #8b978b;
+#stBar{position:absolute;width:160px;height:10px;border-radius:5px;background:#10282bcc;border:1px solid #8b978b;
  overflow:hidden;pointer-events:none;opacity:0;transition:opacity .4s}
 #stBar.show{opacity:1}
 #stBar i,#stBar s{position:absolute;left:0;top:0;bottom:0;display:block}
-#stBar s{background:#fff6b0;opacity:.55;transition:width .5s .2s}
-#stBar i{background:linear-gradient(#f4f07a,#d1b52c)}
+#stBar s{background:#b8fff4;opacity:.5;transition:width .5s .2s}
+#stBar i{background:linear-gradient(#5ff0dc,#1aa596)}
 #stBar.low i{background:linear-gradient(#ff8a6a,#d23c2c);animation:vitBlink .35s infinite alternate}
 @keyframes vitBlink{to{opacity:.45}}
 #hurtFx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,#0000 45%,#c0101899 100%)}`;
@@ -102,14 +102,16 @@ export class Vitals {
     this.layout();
     addEventListener('resize', () => this.layout());
   }
-  // здоровье — справа от счётчика глубины, выносливость — над слотами
+  // здоровье — справа от счётчика глубины; выносливость (05.12) — справа сверху, бирюзовая, слева от кнопки меню
   layout() {
-    const d = document.getElementById('depthBox').getBoundingClientRect(), h = document.getElementById('hotbar').getBoundingClientRect();
+    const d = document.getElementById('depthBox').getBoundingClientRect(), g = document.getElementById('gear').getBoundingClientRect();
     if (!d.width) return; // интерфейс ещё скрыт
-    const L = this.last, l = Math.round(d.right + 8) + 'px', t = Math.round(d.top + Math.max(0, (d.height - 30) / 2)) + 'px', b = Math.round(innerHeight - h.top + 40) + 'px';
+    const L = this.last, l = Math.round(d.right + 8) + 'px', t = Math.round(d.top + Math.max(0, (d.height - 30) / 2)) + 'px';
+    const r = Math.round(innerWidth - (g.width ? g.left : innerWidth - 14) + 12) + 'px', st = Math.round((g.width ? g.top + g.height / 2 : d.top + d.height / 2) - 5) + 'px';
     if (L.l !== l) { L.l = l; this.el.box.style.left = l; }
     if (L.t !== t) { L.t = t; this.el.box.style.top = t; }
-    if (L.b !== b) { L.b = b; this.el.st.style.bottom = b; }
+    if (L.r !== r) { L.r = r; this.el.st.style.right = r; }
+    if (L.st !== st) { L.st = st; this.el.st.style.top = st; }
   }
   draw() {
     const L = this.last, e = this.el, pl = this.player;

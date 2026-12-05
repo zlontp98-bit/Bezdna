@@ -62,6 +62,10 @@ export const RULES = {
   deep: {
     crystal: { tool: 'pickaxe', hits: 3, reward: (id) => ({ dust: 2 + (idRand(id) < 0.4 ? 1 : 0) }), respawnMs: (id) => 300000 + idRand(id) * 120000 },
     bigcrystal: { tool: 'pickaxe', hits: 5, reward: (id) => ({ dust: 6 + Math.floor(idRand(id) * 3) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
+    // фиолетовые — как синие, но дают фиолетовую пыль; жёлтые — редкие: 4 удара, 1–2 золотых осколка, вырастают через 15–20 мин
+    pcrystal: { tool: 'pickaxe', hits: 3, reward: (id) => ({ pdust: 2 + (idRand(id) < 0.4 ? 1 : 0) }), respawnMs: (id) => 300000 + idRand(id) * 120000 },
+    pbigcrystal: { tool: 'pickaxe', hits: 5, reward: (id) => ({ pdust: 6 + Math.floor(idRand(id) * 3) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
+    gcrystal: { tool: 'pickaxe', hits: 4, reward: (id) => ({ gold: 1 + (idRand(id) < 0.5 ? 1 : 0) }), respawnMs: (id) => 900000 + idRand(id) * 300000 },
     shroom:  { tool: null,      hits: 1, reward: (id) => ({ shroom: 1 + (idRand(id) < 0.3 ? 1 : 0) }), respawnMs: (id) => 150000 + idRand(id) * 90000 },
     big:     { tool: 'axe',     hits: 4, reward: () => ({ shroom: 5 }), respawnMs: (id) => 300000 + idRand(id) * 120000 },
   },
