@@ -724,6 +724,11 @@ class Puddles {
     this.list.push({ x, y, z, rad, t: 0, mesh });
   }
   drop(p) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); this.list.splice(this.list.indexOf(p), 1); }
+  // стоит ли точка в свежей луже (для скольжения героя, player.js)
+  at(x, y, z) {
+    for (const p of this.list) if (p.t > 0.1 && p.t < PUD_LIFE - 1.2 && Math.abs(y - p.y) < 0.6 && Math.hypot(x - p.x, z - p.z) < p.rad * 0.9) return true;
+    return false;
+  }
   // возвращает true, если герой стоит в луже
   update(dt, pl) {
     let inside = false;

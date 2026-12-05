@@ -219,9 +219,10 @@ export const FALL_SAFE = 8, FALL_HP = 6;
 // Шлёп: на спину герой падает, только когда падение сняло больше KNOCK.hurt здоровья (02.12, Андрюха:
 // «если упал и нанёс более 50% урона»; с FALL_SAFE 8 и FALL_HP 6 это ~16,5 м). Меньше — на ноги.
 // Подпрыгивает мячиком, барахтается до KNOCK.lie с, любое движение стиком или прыжок — сразу встаёт.
-// Поскальзываний на мокром нет (убраны 02.12: валило слишком часто).
+// Поскальзываний на мокром нет (убраны 02.12: валило слишком часто). Скользко только в слизи от раздавленных
+// грибов (deep.js, лужи): забежал быстрее slimeRun — шлёп на попу и катишься по луже почти без трения (slimeDrag).
 export const KNOCK = {
-  hurt: 50,
+  hurt: 50, slimeRun: 5.8, slimeDrag: 0.35,
   lie: 1.0, butt: 0.7, up: 0.45, minLie: 0.3,
   bounce: 0.3, bounceMax: 5.5, bounce2: 0.35,
   rollSlope: 0.35, rollAcc: 20, rollMax: 9, rollT: 1.5,
@@ -1073,7 +1074,10 @@ export class Player {
           v.x += (n.x / hl) * KNOCK.rollAcc * hl * dt; v.z += (n.z / hl) * KNOCK.rollAcc * hl * dt;
           const sp = Math.hypot(v.x, v.z); if (sp > KNOCK.rollMax) { v.x *= KNOCK.rollMax / sp; v.z *= KNOCK.rollMax / sp; }
           d.rollT += dt;
-        } else { const k = Math.exp(-dt * (d.kind === 'butt' ? 2.5 : 3.5)); v.x *= k; v.z *= k; }
+        } else {
+          const slick = this.slime && this.slime.at(p.x, p.y, p.z);
+          const k = Math.exp(-dt * (slick ? KNOCK.slimeDrag : d.kind === 'butt' ? 2.5 : 3.5)); v.x *= k; v.z *= k;
+        }
       }
     } else {
       // после скольжения полёт долгий (launchT): сопротивление воздуха мало, можно «долететь» до уступа
@@ -1098,6 +1102,11 @@ export class Player {
     this.pushOutOfWalls();
     this.collide();
     const moved = Math.hypot(p.x - px0, p.z - pz0) / Math.max(dt, 1e-3);
+    // забежали в лужу слизи — ноги уезжают, шлёп на попу, катимся дальше по инерции
+    if (!this.down && this.grounded && !this.sliding && moved > KNOCK.slimeRun && this.slime && this.slime.at(p.x, p.y, p.z)) {
+      this.knock('butt'); this.down.slip = true; this.bounceV = 2.5; v.x *= 1.15; v.z *= 1.15;
+      this.slips = (this.slips || 0) + 1;
+    }
     if (this.down) this.down.roll = this.grounded && moved > 1.2 && this.down.rollT > 0 ? 0.25 : Math.max(0, this.down.roll - dt);
     // съезжали на попе и на скорости врезались в камень — отлетаем назад и садимся
     if ((this.sliding || this.slideOut > 0) && this.grounded && vPre > KNOCK.crash && moved < vPre * 0.3) {
@@ -1164,7 +1173,7 @@ export class Player {
       if (this.swimming || this.climbing) this.down = null; // скатились в воду — плывём
       else {
         // тронул стик или прыжок — сразу встаём (после короткого «шлёп», когда отскок закончился)
-        if (downTap && this.grounded && this.bounceV <= 0 && d.t >= KNOCK.minLie) d.t = Math.max(d.t, d.dur - KNOCK.up);
+        if (downTap && this.grounded && this.bounceV <= 0 && d.t >= KNOCK.minLie && Math.hypot(this.vel.x, this.vel.z) < 2.5) d.t = Math.max(d.t, d.dur - KNOCK.up);
         if (this.grounded && this.bounceV <= 0 && d.roll <= 0) d.t += dt;
         if (d.t >= d.dur) this.down = null;
       }

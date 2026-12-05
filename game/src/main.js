@@ -238,6 +238,7 @@ async function build() {
   chest = new Chests(scene, STACKS, flora.trees, player, inv, world, toast);
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
+  player.slime = deep.puddles;   // лужи слизи от раздавленных грибов — скользкие
   deep.extraLights = [...lanterns, ...TUN_LIGHTS, ...MINE_LIGHTS];   // + фонари в туннелях
   jelly = new Jellies(scene, player, inv, world, toast);
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
