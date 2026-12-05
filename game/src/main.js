@@ -28,7 +28,7 @@ import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull } from './cave.js';
 import { buildVines } from './vines.js';
-import { buildLanterns, buildBridges } from './scale.js';
+import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
 import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
@@ -59,7 +59,7 @@ const store = {
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
 let caveBg = false, sky;
-let vitals, vines, lanterns, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest, starter;
+let vitals, vines, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest, starter;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, dying = false, creative = null;
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
@@ -187,7 +187,6 @@ async function build() {
   motes = buildMotes(scene, 220);
   vines = buildVines(scene);   // лианы и корни с краёв глыб в шахте (украшение, без коллизий)
   buildBridges(scene);        // верёвочные мостики между соседними глыбами (по ним можно ходить)
-  lanterns = buildLanterns(scene);   // фонари на кронштейнах по бокам глыб (их свет — в deep.lights)
   spores = buildSpores(scene, deepPlan);  // споры у грибов и искры у кристаллов (у каждой частицы своё место)
   extras.push(vines.mesh);
   spores.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
@@ -240,7 +239,7 @@ async function build() {
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
   player.slime = deep.puddles;   // лужи слизи от раздавленных грибов — скользкие
-  deep.extraLights = [...lanterns, ...TUN_LIGHTS, ...MINE_LIGHTS];   // + фонари в туннелях
+  deep.extraLights = [...TUN_LIGHTS, ...MINE_LIGHTS];   // огоньки в туннелях и шахтах
   jelly = new Jellies(scene, player, inv, world, toast);
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
   // стартовые находки: рюкзаки у останков искателей у озера и в первых ходах, семь вещей и их действия

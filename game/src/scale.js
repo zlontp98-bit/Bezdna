@@ -4,62 +4,10 @@ import { STONEAPI } from './descent.js';
 import { TUN_GONE } from './tunnels.js';
 import { rockAt, groundAt, addBox } from './solids.js';
 import { waterNear } from './waterfall.js';
-import { part, merge, T, propMaterial } from './flora.js';
+import { part, merge, T } from './flora.js';
 import { mulberry32, SEED } from './noise.js';
 
-// Масштаб шахты: фонари на кронштейнах по бокам глыб — тёплые огоньки вдалеке и в глубине — и мостики.
-// Всё — украшение без коллизий; каждое — одна модель.
-
-// ---------- фонари на кронштейнах ----------
-// Возвращает список огоньков для общего света (Deep.lights): тёплые пятна на камне вокруг фонаря.
-export function buildLanterns(scene) {
-  const rnd = mulberry32(SEED + 5501);
-  // убранные туннелями глыбы остаются в списке (порядок как раньше), но фонарь на них не вешаем
-  const stones = [...STONEAPI.all(), ...TUN_GONE].sort((a, b) => a.id - b.id).filter((s) => s.spec.y < -85);
-  for (let i = stones.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [stones[i], stones[j]] = [stones[j], stones[i]]; }
-  const MAX = LITE ? 22 : 36;
-  const parts = [], lights = [];
-  const IRON = 0x3b3633, WOOD = 0x5a3b26, GLASS = 0xffc070, K = 1.4; // K — размер фонаря
-  const edgeR = (cx, cz, ux, uz, y, r1) => {
-    let last = -1;
-    for (let r = 0; r <= r1; r += 0.1) { if (rockAt(cx + ux * r, cz + uz * r, y)) last = r; else if (last >= 0) break; }
-    return last;
-  };
-  for (const st of stones) {
-    if (lights.length >= MAX) break;
-    if (TUN_GONE.includes(st)) continue;
-    const sp = st.spec, R = Math.max(sp.A, sp.B);
-    for (let k = 0; k < 6; k++) {
-      const a = rnd() * Math.PI * 2, ux = Math.cos(a), uz = Math.sin(a), y = sp.y - 0.55 - rnd() * 1.2;
-      const re = edgeR(sp.x, sp.z, ux, uz, y, R * 1.6);
-      if (re < 0.5) continue;
-      const ax = sp.x + ux * (re - 0.1), az = sp.z + uz * (re - 0.1);         // в камне
-      const lx = sp.x + ux * (re + 0.6), lz = sp.z + uz * (re + 0.6), ly = y - 0.6;   // фонарь
-      // под фонарём пусто (не в соседнем камне, не в земле, не в воде)
-      if (rockAt(lx, lz, ly) || rockAt(lx, lz, ly - 0.4) || groundAt(lx, lz, ly) > ly - 0.6 || waterNear(lx, ly, lz, 1, 2)) continue;
-      const ry = Math.atan2(-uz, ux);
-      // кронштейн: брус из камня наружу, подкос, цепь
-      parts.push(part(new THREE.BoxGeometry(0.85, 0.07, 0.07), IRON, { m: T((ax + lx) / 2 + ux * 0.05, y, (az + lz) / 2 + uz * 0.05, 1, 1, 1, ry) }));
-      parts.push(part(new THREE.BoxGeometry(0.5, 0.05, 0.05), IRON, { m: T(ax + ux * 0.25, y - 0.18, az + uz * 0.25, 1, 1, 1, ry, 0.6) }));
-      parts.push(part(new THREE.BoxGeometry(0.03, 0.32, 0.03), IRON, { m: T(lx, y - 0.17, lz) }));
-      // сам фонарь: крышка, стекло (светится), донце, кольцо
-      parts.push(part(new THREE.CylinderGeometry(0.03, 0.2, 0.14, 6), IRON, { m: T(lx, ly + 0.25 * K, lz, K) }));
-      parts.push(part(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 6), GLASS, { glow: 1, m: T(lx, ly + 0.03 * K, lz, K) }));
-      parts.push(part(new THREE.CylinderGeometry(0.16, 0.1, 0.07, 6), WOOD, { m: T(lx, ly - 0.15 * K, lz, K) }));
-      for (let j = 0; j < 3; j++) {
-        const b = j * Math.PI * 2 / 3 + 0.5;
-        parts.push(part(new THREE.BoxGeometry(0.025, 0.32, 0.025), IRON, { m: T(lx + Math.cos(b) * 0.135 * K, ly + 0.03 * K, lz + Math.sin(b) * 0.135 * K, K) }));
-      }
-      lights.push({ x: lx, y: ly, z: lz, r: 5.5, k: 0.85, col: [1.0, 0.62, 0.3] });
-      break;
-    }
-  }
-  if (!parts.length) return lights;
-  const mesh = new THREE.Mesh(merge(parts), propMaterial());
-  mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-  scene.add(mesh);
-  return lights;
-}
+// Масштаб шахты: мостики между глыбами (фонари на кронштейнах убраны — не вписывались).
 
 // ---------- мостики между глыбами ----------
 // Верёвочные мостики из досок через узкие пропасти между соседними глыбами. По ним можно ходить:
