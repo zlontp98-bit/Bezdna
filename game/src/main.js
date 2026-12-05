@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.min.js';
 import { U, setStyle, loadTerrainTextures, LITE, GLOW_N } from './shaders.js';
 setStyle('day');
 import { buildCamp } from './camp.js';
-import { W, SOURCES, buildTerrain, bakeShadows, heightAt, terrainAt, rockMat, TUNNELS, tunLocal } from './terrain.js';
+import { W, SOURCES, buildTerrain, bakeShadows, heightAt, terrainAt, rockMat, TUNNELS, tunLocal, GROT_W, GROT_H } from './terrain.js';
 import { buildFlora, buildGrass, updateFloraDist, propMaterial } from './flora.js';
 import { buildSky, buildClouds, buildMist, buildMotes, buildShafts } from './atmosphere.js';
 import { buildRuins } from './ruins.js';
@@ -598,7 +598,7 @@ const mineObjs = [], L_HIDE = 3;
 const _pa = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _pm = new THREE.Vector3();
 const portals = [], _pp = TUNNELS.map(() => [0, 1, 2, 3].map(() => new THREE.Plane()));
 function portalPlanes(T, c, out) {
-  const hw = T.hw + 6, y0 = T.F0 - 4, y1 = T.F0 + T.H + 8;
+  const hw = T.hw * (1 + GROT_W) + 6, y0 = T.F0 - 4, y1 = T.F0 + T.H * (1 + GROT_H) + 8;
   _pa[0].set(T.x - T.nx * hw, y0, T.z - T.nz * hw); _pa[1].set(T.x + T.nx * hw, y0, T.z + T.nz * hw);
   _pa[2].set(T.x + T.nx * hw, y1, T.z + T.nz * hw); _pa[3].set(T.x - T.nx * hw, y1, T.z - T.nz * hw);
   _pm.set(T.x + T.dx * 4, (y0 + y1) / 2, T.z + T.dz * 4);   // точка за проёмом — внутри «окна»

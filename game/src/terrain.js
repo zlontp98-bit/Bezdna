@@ -47,9 +47,12 @@ export const tunLocal = (T, x, z) => [(x - T.x) * T.dx + (z - T.z) * T.dz, (x - 
 const tunK = (t) => smoothstep(5, 14, t);
 // середина хода (сдвиг поперёк от прямой оси), полуширина и высота свода в точке t
 export const tunC = (T, t) => { const [A, f, ph] = T.bend; return A * (Math.sin(t * f + ph) - Math.sin(ph)) * tunK(t); };
-export const tunHW = (T, t) => T.hw * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
+// грот (05.12, выбор Андрюхи): у озера ход раструбом — у входа в 1.5 раза шире и в 1.45 выше, к 13 м — обычный ход
+export const GROT_W = 0.5, GROT_H = 0.45, GROT_L = 13;
+export const tunFlare = (t) => 1 - smoothstep(0, GROT_L, t);
+export const tunHW = (T, t) => T.hw * (1 + GROT_W * tunFlare(t)) * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
 export const tunH = (T, t) => {
-  let h = T.H * (1 + T.hv * tunK(t) * fbm(t * 0.09 + T.seed * 5, 7.1, 2));
+  let h = T.H * (1 + GROT_H * tunFlare(t)) * (1 + T.hv * tunK(t) * fbm(t * 0.09 + T.seed * 5, 7.1, 2));
   for (const [tc, hc, rc] of T.chim) h += hc * Math.exp(-(((t - tc) / rc) ** 2));   // провал в потолке: свод уходит высоко вверх
   return h;
 };
@@ -97,7 +100,7 @@ export function nearTunnelMouth(x, z, r = 0) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t > -10 - r && t < 1 + r && Math.abs(w) < T.hw + 2 + r) return true;
+    if (t > -10 - r && t < 1 + r && Math.abs(w) < T.hw * (1 + GROT_W) + 2 + r) return true;
   }
   return false;
 }
@@ -1277,7 +1280,8 @@ function setupTunnels() {
     // стена шахты неровная: начало хода (t = 0) ставим к самому выступающему месту её подножия по ширине арки
     const F = heightAt(T.x - T.dx * 3, T.z - T.dz * 3);
     let tmin = 3;
-    for (let w = -T.hw; w <= T.hw + 1e-6; w += 0.5) {
+    const HW0 = T.hw * (1 + GROT_W);
+    for (let w = -HW0; w <= HW0 + 1e-6; w += 0.5) {
       for (let t = -8; t < tmin; t += 0.1) {
         if (heightAt(T.x + T.dx * t + T.nx * w, T.z + T.dz * t + T.nz * w) > F + 0.8) { tmin = t; break; }
       }
@@ -1286,7 +1290,7 @@ function setupTunnels() {
     T.F0 = heightAt(T.x - T.dx * 1.5, T.z - T.dz * 1.5);   // уровень пола шахты прямо перед входом: порога нет
     T.ready = true;
     // полоса: по углу — ширина арки с запасом, по радиусу — вся стена (от пола перед ней до уступа над ней)
-    const half = (T.hw + 5) / rw, c0 = Math.floor(((T.th - half) / TAU) * COLS), c1 = Math.ceil(((T.th + half) / TAU) * COLS);
+    const half = (T.hw * (1 + GROT_W) + 5) / rw, c0 = Math.floor(((T.th - half) / TAU) * COLS), c1 = Math.ceil(((T.th + half) / TAU) * COLS);
     let lo = 1e9, hi = -1e9;
     for (let c = c0; c <= c1; c++) { const a = (c / COLS) * TAU, pr = pitR(Math.cos(a) * W.PIT, Math.sin(a) * W.PIT); lo = Math.min(lo, pr); hi = Math.max(hi, pr); }
     let iA = 0; while (iA < ROWS - 1 && radii[iA + 1] <= lo - 4) iA++;

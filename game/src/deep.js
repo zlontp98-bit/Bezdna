@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { mulberry32, SEED } from './noise.js';
 import { mat } from './shaders.js';
-import { LAKE, heightAt, waterAt, nearTunnelMouth } from './terrain.js';
+import { LAKE, heightAt, waterAt, nearTunnelMouth, TUNNELS, tunC, tunHW, terrainAt } from './terrain.js';
 import { STONEAPI } from './descent.js';
 import { fieldTop as solidTop, groundAt, ceiling, addMeshTop } from './solids.js';
 import { STREAMS } from './waterfall.js';
@@ -332,6 +332,29 @@ export function planDeep(boulders = []) {
     take(x, z, r);
     out.big.push({ x, y: g - 0.05, z, s, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.12, hue: rnd(), kk: 1 });
     colliders.push({ x, z, r: 0.32 * s, y0: g - 0.5, y1: g + 3.2 * s });
+  }
+  // грот у озера (05.12): у входа по бокам большие грибы, вдоль стен вглубь — россыпи маленьких; свет от них
+  // гаснет постепенно, и тёмный ход не начинается сразу за порогом
+  for (const T of TUNNELS) {
+    if (!T.ready) continue;
+    const at = (t, u) => { const w = tunC(T, t) + u; return [T.x + T.dx * t + T.nx * w, T.z + T.dz * t + T.nz * w]; };
+    for (const sd of [-1, 1]) {
+      const t = 1.5 + rnd() * 1.5, u = sd * (tunHW(T, t) - 2.6), [x, z] = at(t, u), s = 0.85 + rnd() * 0.3;
+      const g = terrainAt(x, z, T.F0 + 1.5);
+      out.big.push({ x, y: g - 0.05, z, s, rot: rnd() * TAU, tilt: sd * 0.1, hue: rnd(), kk: 1 });
+      colliders.push({ x, z, r: 0.32 * s, y0: g - 0.5, y1: g + 3.2 * s });
+      take(x, z, 2 * s);
+    }
+    for (let t = 2.5; t < 7; t += 1.1 + rnd() * 1.2) {
+      const sd = rnd() < 0.5 ? -1 : 1, n = 2 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        const tt = t + (rnd() - 0.5) * 0.9, u = sd * (tunHW(T, tt) - 1.6 - rnd() * 1.2), [x, z] = at(tt, u);
+        if (!freeAt(x, z, 0.4)) continue;
+        const o = { x, y: terrainAt(x, z, T.F0 + 1.5), z, s: 0.7 + rnd() * 0.55, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.25, hue: rnd(), kk: 1 };
+        o.purple = o.hue < 0.18;
+        out.shroom.push(o); take(x, z, 0.45);
+      }
+    }
   }
   for (const o of out.bigcrystal) colliders.push({ x: o.x, z: o.z, r: 0.22 * o.s, y0: o.y - 0.4, y1: o.y + 1.1 * o.s });
   return { lists: out, rocks, colliders };
