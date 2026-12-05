@@ -1,6 +1,6 @@
 // Инвентарь: 4 активных слота (на экране) + рюкзак на 12 ячеек.
 // Предметы складываются стопками. Перенос — коснуться ячейки, потом другой.
-// Выбросить: выбрать предмет в открытом рюкзаке — внизу появятся кнопки «−1» и «Выбросить».
+// Выбросить: выбрать предмет в открытом рюкзаке — вместо заголовка появятся его название и кнопки «−1» и «Выбросить».
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 export const ITEMS = {
@@ -165,7 +165,8 @@ export function bindInventoryUI(inv, ui) {
     + '<button type="button" class="dropOne">−1</button>'
     + '<button type="button" class="dropAll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg><span>Выбросить</span></button>'
     + '</div>';
-  bagPanel.insertBefore(actEl, bagPanel.querySelector('.tip'));
+  // панель встаёт на место заголовка «Инвентарь»: рюкзак не растёт и ячейки не прыгают
+  bagPanel.insertBefore(actEl, bagPanel.querySelector('h3').nextSibling);
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
   const eatOne = actEl.querySelector('.eatOne');
@@ -202,14 +203,14 @@ export function bindInventoryUI(inv, ui) {
 
     const p = inv.pick >= 0 ? inv.slots[inv.pick] : null;
     if (inv.pick !== lastPick) { lastPick = inv.pick; disarm(); }
-    actEl.classList.toggle('show', !!p);
+    actEl.classList.toggle('show', !!p); bagPanel.classList.toggle('picked', !!p);
     if (p) {
       const it = ITEMS[p.id];
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;
       selTip.textContent = it.tip || '';
       dropOne.hidden = p.n < 2;
       eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
-      dropTxt.textContent = armed ? 'Точно?' : p.n > 1 ? 'Выбросить всё' : 'Выбросить';
+      dropTxt.textContent = armed ? 'Точно?' : p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места
     }
   };
   inv.onChange = render;

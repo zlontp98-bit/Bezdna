@@ -191,7 +191,8 @@ class LocalAuthority {
       k.push(ev.what); this.save();
       emit({ type: 'learned', what: ev.what, by: this.me, known: k.slice() });
     }
-    if (ev.type === 'craft' && RULES.recipes[ev.what] && (this.known[this.me] || []).includes(ev.what)) {
+    // чертежей больше нет: любой рецепт доступен сразу (раньше проверялся список изученных — и крафт молча не срабатывал)
+    if (ev.type === 'craft' && RULES.recipes[ev.what]) {
       emit({ type: 'crafted', what: ev.what, by: this.me, cost: { ...RULES.recipes[ev.what].cost } });
     }
     // Задание на доске: принести ресурсы на улучшение дома. Взносы общие; когда набрано всё —
