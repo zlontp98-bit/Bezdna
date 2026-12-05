@@ -170,7 +170,8 @@ async function build() {
   await loadStep(48, 'Сажаем лес…');
   const flora = buildFlora(scene);
   // глубина: кристаллы, грибы и руда на глыбах ниже −75 м (по глыбам загруженной карты)
-  deepPlan = planDeep(flora.boulders);
+  { const t0 = performance.now(); deepPlan = planDeep(flora.boulders, buildMines.world);   // + кристаллы в большой пещере (по её полю)
+    console.log('> глубина', Math.round(performance.now() - t0), 'мс', JSON.stringify(Object.fromEntries(Object.entries(deepPlan.lists).map(([k, l]) => [k, l.length]))), JSON.stringify(deepPlan.cave)); }
   flora.boulders.push(...deepRocks(scene, deepPlan, flora.rockGeo, propMaterial()));   // серые камни глубины — обычные валуны под кирку
   await loadStep(60, 'Разбиваем лагерь…');
   const camp = buildCamp(scene, flora.spawn);
