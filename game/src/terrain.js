@@ -47,9 +47,12 @@ export const tunLocal = (T, x, z) => [(x - T.x) * T.dx + (z - T.z) * T.dz, (x - 
 const tunK = (t) => smoothstep(5, 14, t);
 // середина хода (сдвиг поперёк от прямой оси), полуширина и высота свода в точке t
 export const tunC = (T, t) => { const [A, f, ph] = T.bend; return A * (Math.sin(t * f + ph) - Math.sin(ph)) * tunK(t); };
-export const tunHW = (T, t) => T.hw * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
+// грот (05.12, выбор Андрюхи): у озера ход раструбом — у входа в 1.5 раза шире и в 1.45 выше, к 13 м — обычный ход
+export const GROT_W = 0.5, GROT_H = 0.45, GROT_L = 13;
+export const tunFlare = (t) => 1 - smoothstep(0, GROT_L, t);
+export const tunHW = (T, t) => T.hw * (1 + GROT_W * tunFlare(t)) * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
 export const tunH = (T, t) => {
-  let h = T.H * (1 + T.hv * tunK(t) * fbm(t * 0.09 + T.seed * 5, 7.1, 2));
+  let h = T.H * (1 + GROT_H * tunFlare(t)) * (1 + T.hv * tunK(t) * fbm(t * 0.09 + T.seed * 5, 7.1, 2));
   for (const [tc, hc, rc] of T.chim) h += hc * Math.exp(-(((t - tc) / rc) ** 2));   // провал в потолке: свод уходит высоко вверх
   return h;
 };
@@ -74,7 +77,14 @@ const tunBase = (T, t, w) => {
   return y;
 };
 // у входа пол хода плавно подхватывает пол шахты перед стеной (в этой же точке поперёк): ни порога, ни щели
-const tunFront = (T, w) => Math.min(heightAt(T.x - T.dx * 1.5 + T.nx * w, T.z - T.dz * 1.5 + T.nz * w), heightAt(T.x - T.dx * 3 + T.nx * w, T.z - T.dz * 3 + T.nz * w));
+// На пороге (t = 0) пол хода — ровно земля в этой точке: ни ступеньки, ни ямки. Раньше брали землю на 1.5–3 м
+// перед входом, а у самого порога она местами на 0.2 м ниже — герой (на рельефе нет шага вверх) упирался в
+// этот порог, как в невидимую стену. Если стена у этого края выступает до t = 0 — землю перед ней
+const tunFront = (T, w) => {
+  const hA = (t) => heightAt(T.x + T.dx * t + T.nx * w, T.z + T.dz * t + T.nz * w);
+  const a = hA(0), b = hA(-1.5);
+  return a < b + 0.6 ? a : b;
+};
 export const tunFloor = (T, t, w) => {
   const b = tunBase(T, t, w);
   if (t >= 4) return b;
@@ -90,7 +100,7 @@ export function nearTunnelMouth(x, z, r = 0) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t > -10 - r && t < 1 + r && Math.abs(w) < T.hw + 2 + r) return true;
+    if (t > -10 - r && t < 1 + r && Math.abs(w) < T.hw * (1 + GROT_W) + 2 + r) return true;
   }
   return false;
 }
@@ -98,16 +108,24 @@ const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в ст
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
   const h = heightAt(x, z);
+  let noCave = false;
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t < T.t0 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace
-    if (Math.abs(w - tunC(T, t)) > tunHW(T, t) - TUN_PAD) continue;
-    const f = tunFloor(T, t, w);
-    if (h > f + 0.3 && y >= f - 1.5 && y < tunRoof(T, t, w) - 0.2) return f;
+    if (t < T.t0 - 0.5 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace
+    const tt = Math.max(T.t0, t), hw = tunHW(T, tt);
+    if (Math.abs(w - tunC(T, tt)) > hw + 1) continue;
+    // в устье пол пещеры (сетка поля 1.2 м) не берём: он лежал на 0.3 м ниже и давал ямки и пороги у входа
+    noCave = true;
+    if (Math.abs(w - tunC(T, tt)) > hw - TUN_PAD) continue;
+    const f = tunFloor(T, tt, w);
+    // пол хода — как только земля поднимается выше него (раньше — лишь с 0.3 м выше: у подножия стены
+    // оставался крутой край высотой 0.3 м, в который герой упирался, как в невидимую стену);
+    // где земля в устье ниже пола хода (ямки у порога) — по земле: пол везде непрерывный
+    if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w) - 0.2) return Math.min(h, f);
   }
   // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
-  if (mineSpace && y < -154) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
+  if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
 let mineSpace = null;
@@ -1262,7 +1280,8 @@ function setupTunnels() {
     // стена шахты неровная: начало хода (t = 0) ставим к самому выступающему месту её подножия по ширине арки
     const F = heightAt(T.x - T.dx * 3, T.z - T.dz * 3);
     let tmin = 3;
-    for (let w = -T.hw; w <= T.hw + 1e-6; w += 0.5) {
+    const HW0 = T.hw * (1 + GROT_W);
+    for (let w = -HW0; w <= HW0 + 1e-6; w += 0.5) {
       for (let t = -8; t < tmin; t += 0.1) {
         if (heightAt(T.x + T.dx * t + T.nx * w, T.z + T.dz * t + T.nz * w) > F + 0.8) { tmin = t; break; }
       }
@@ -1271,7 +1290,7 @@ function setupTunnels() {
     T.F0 = heightAt(T.x - T.dx * 1.5, T.z - T.dz * 1.5);   // уровень пола шахты прямо перед входом: порога нет
     T.ready = true;
     // полоса: по углу — ширина арки с запасом, по радиусу — вся стена (от пола перед ней до уступа над ней)
-    const half = (T.hw + 5) / rw, c0 = Math.floor(((T.th - half) / TAU) * COLS), c1 = Math.ceil(((T.th + half) / TAU) * COLS);
+    const half = (T.hw * (1 + GROT_W) + 5) / rw, c0 = Math.floor(((T.th - half) / TAU) * COLS), c1 = Math.ceil(((T.th + half) / TAU) * COLS);
     let lo = 1e9, hi = -1e9;
     for (let c = c0; c <= c1; c++) { const a = (c / COLS) * TAU, pr = pitR(Math.cos(a) * W.PIT, Math.sin(a) * W.PIT); lo = Math.min(lo, pr); hi = Math.max(hi, pr); }
     let iA = 0; while (iA < ROWS - 1 && radii[iA + 1] <= lo - 4) iA++;

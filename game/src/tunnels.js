@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.min.js';
-import { TUNNELS, tunLocal, tunFloor, tunRoof, tunC, tunHW, tunH, heightAt, meshHeightAt, rockMat } from './terrain.js';
+import { TUNNELS, tunLocal, tunFloor, tunRoof, tunC, tunHW, tunH, heightAt, meshHeightAt, rockMat, GROT_W } from './terrain.js';
 import { STONEAPI } from './descent.js';
 import { chunkMesh } from './chunks.js';
 import { fbm, mulberry32, SEED, smoothstep } from './noise.js';
@@ -48,6 +48,13 @@ function wallShift(T, t, a, yUp, N) {
   return Math.min(1.25, d);
 }
 
+// пол трубы в точке (t, u): у входа чуть ниже пола хода — там поверх него ещё лежит пол шахты (сетка рельефа),
+// и никогда не выше травы: земля у входа местами ниже F0, и пол трубы торчал над ней плитой с тёмной
+// кромкой («юбкой») и мерцал с травой. На самом пороге (t = 0) — ровно трава, без ступеньки
+function floorY(T, t, c, u) {
+  const [x, z] = atU(T, t, u);
+  return Math.min(tunFloor(T, t, c + u) - 0.1 * (1 - smoothstep(2, 5, t)), meshHeightAt(x, z) - 0.15 * Math.min(1, t / 0.3));
+}
 // ход: кольца поперёк через 0.7 м; сечение — свод (почти отвесные стены, верх; в провалах — высокая щель) и пол
 function tube(T, rnd, scene) {
   const KA = 30, KF = 12, DT = 0.7, LT = TUBE_L, NT = Math.ceil(LT / DT) + 1;
@@ -57,13 +64,13 @@ function tube(T, rnd, scene) {
   for (let i = 0; i < NT; i++) {
     const t = Math.min(LT, i * DT), c = tunC(T, t), hw = tunHW(T, t), H = tunH(T, t), f0 = tunFloor(T, t, c);
     // у самого входа стены спокойнее (стык со стеной шахты), к концу трубы — ровно по сечению хода: там стык с пещерой (cave.js)
-    const kM = (0.35 + 0.65 * smoothstep(1, 6, t)) * (1 - smoothstep(3, 5.5, t));
+    const kM = (0.8 + 0.2 * smoothstep(1, 6, t)) * (1 - smoothstep(3.5, 6, t));   // грот: у входа стены неровные сразу
     const r = [];
     // свод: a = 0 (правый низ) … π (левый низ)
     for (let k = 0; k <= KA; k++) {
       const a = (k / KA) * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
       let u = hw * Math.sign(ca) * Math.pow(Math.abs(ca), 0.25);
-      let y = tunFloor(T, t, c + u) + H * sa;
+      let y = floorY(T, t, c, u) + H * sa;
       // сдвиг — к оси хода (внутрь) или в скалу; у пола сходит на нет
       const d = wallShift(T, t, a, y - f0, N) * kM * Math.min(1, sa * 4);
       const cx = -u, cy = Math.min(H, 10) * 0.45 - (y - f0), cl = Math.hypot(cx, cy) || 1;
@@ -73,9 +80,7 @@ function tube(T, rnd, scene) {
     }
     // пол: от левой стены к правой (между краями свода)
     for (let k = 1; k < KF; k++) {
-      // у входа пол хода чуть ниже: там поверх него ещё лежит пол шахты (сетка рельефа), чтобы не мерцали
-      const u = -hw + (2 * hw * k) / KF, y = tunFloor(T, t, c + u) - 0.1 * (1 - smoothstep(2, 5, t));
-      const [x, z] = atU(T, t, u);
+      const u = -hw + (2 * hw * k) / KF, [x, z] = atU(T, t, u), y = floorY(T, t, c, u);
       r.push(pos.length / 3); pos.push(x, y, z);
     }
     ring.push(r);
@@ -94,6 +99,19 @@ function tube(T, rnd, scene) {
   const R0 = ring[0], sk = [];
   for (let k = KA; k <= n; k++) { const v = R0[k % n]; sk.push(pos.length / 3); pos.push(pos[v * 3], pos[v * 3 + 1] - 1.5, pos[v * 3 + 2]); }
   for (let k = KA, j = 0; k < n; k++, j++) { const a = R0[k], b = R0[(k + 1) % n]; idx.push(a, sk[j], b, b, sk[j], sk[j + 1]); }
+  // «воротник» на конце трубы: край сечения отогнут наружу (пол — вниз) на 1.2 м. Пол пещеры за трубой
+  // местами ниже пола трубы, и из пещеры, глядя на выход, была видна чёрная щель под краем
+  const RE = ring[NT - 1], fl = [];
+  const tE = Math.min(LT, (NT - 1) * DT), cE = tunC(T, tE), fE = tunFloor(T, tE, cE), HE = Math.min(tunH(T, tE), 10);
+  for (let k = 0; k < n; k++) {
+    const v = RE[k], x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const [, w] = tunLocal(T, x, z), u = w - cE, floor = k > KA;
+    let ou = floor ? 0 : u, oy = floor ? -1 : y - (fE + HE * 0.45);
+    const ol = Math.hypot(ou, oy) || 1; ou = (ou / ol) * 1.2; oy = (oy / ol) * 1.2;
+    const [x2, z2] = atU(T, tE, u + ou);
+    fl.push(pos.length / 3); pos.push(x2, y + oy, z2);
+  }
+  for (let k = 0; k < n; k++) { const a = RE[k], b = RE[(k + 1) % n], c = fl[k], d = fl[(k + 1) % n]; idx.push(a, b, c, b, d, c, a, c, b, b, c, d); }
   return meshFrom(pos, idx, scene);
 }
 
@@ -126,15 +144,19 @@ function mouthWall(T, scene) {
   const hole = (v) => {
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
     const [t, w] = tunLocal(T, x, z);
-    if (t < 0 || t > T.L) return false;   // перед входом стену шахты не трогаем: ход начинается ровно с t = 0
+    if (t < 0.3 || t > T.L) return false;   // перед входом стену шахты не трогаем; край заходит за порог на 0.3 м — стык со стенами грота без щели
     // вырез чуть меньше сечения хода: край стены заходит на свод, и щёлок по краю арки нет
     const u = Math.abs(w - tunC(T, t)), hw = tunHW(T, t);
-    return u < hw - 0.7 && y > tunFloor(T, t, w) + 0.4 && y < tunRoof(T, t, tunC(T, t) + Math.min(u, hw)) - 0.7;
+    // пол в проёме тоже вырезаем: его рисует труба (тем же камнем). Раньше здесь оставалась полоска у подножия
+    // стены — наклонная «ступенька» поперёк арки с тёмным краем и зубцами
+    // трава заходит в грот неровным языком (1–3 м от порога), под ней — пол пещеры чуть ниже
+    if (y < tunFloor(T, t, w) + 0.5 && t < 1 + 2 * Math.max(0, fbm(w * 0.35 + T.seed * 5, 1.3, 2) + 0.5)) return false;
+    // стены грота у входа неровные (выступы внутрь до 1.1 м, cave.js) — край стены шахты заходит на них с запасом
+    return u < hw - 2.0 && y < tunRoof(T, t, tunC(T, t) + Math.min(u, hw)) - 1.5;
   };
   for (let i = 0; i < nTh; i++) for (let j = 0; j < M; j++) {
     const a = grid[i][j], bb = grid[i + 1][j], c = grid[i][j + 1], d = grid[i + 1][j + 1];
-    if (hole(a) && hole(bb) && hole(c) && hole(d)) continue;
-    if ((hole(a) + hole(bb) + hole(c) + hole(d)) >= 2) continue;
+    if (hole(a) + hole(bb) + hole(c) + hole(d) >= 2) continue;   // у порога под краем травы — пол грота (чуть ниже)
     idx.push(a, bb, c, bb, d, c);
   }
   // нормали — в шахту: если вышли наружу, перевернём
@@ -166,11 +188,16 @@ export function buildTunnels(scene) {
       if (R > 20 || sp.y < T.F0 + 0.5 || sp.y - (sp.T || 3) > T.F0 + 12) continue;
       const [t, w] = tunLocal(T, sp.x, sp.z);
       const low = sp.y < T.F0 + 4;
-      const inMouth = t > -7 - R * 0.5 && t < 2 + R * 0.5 && Math.abs(w) < T.hw - 1.5 + R * 0.5 && low;
-      const inView = sp.kind !== 'built' && t > -12 - R && t < 1 + R && Math.abs(w) - R * 0.8 < 5.5;
+      const inMouth = t > -7 - R * 0.5 && t < 2 + R * 0.5 && Math.abs(w) < T.hw * (1 + GROT_W) - 1.5 + R * 0.5 && low;
+      const inView = sp.kind !== 'built' && t > -12 - R && t < 1 + R && Math.abs(w) - R * 0.8 < 5.5 + T.hw * GROT_W;
       if (inMouth || inView) { TUN_GONE.push(s); STONEAPI.remove(s.id); gone++; }
     }
-    const meshes = [tube(T, rnd, scene), mouthWall(T, scene)];
+    // грот: дальше грибов у входа — слабые бирюзовые отсветы по стенам, к 25 м гаснут совсем
+    [[10, 1, 0.45], [16, -1, 0.32], [23, 1, 0.2]].forEach(([t, sd, k]) => {
+      const w = tunC(T, t) + sd * (tunHW(T, t) - 1.5);
+      TUN_LIGHTS.push({ x: T.x + T.dx * t + T.nx * w, y: tunFloor(T, t, w) - 1.2 - t * 0.12, z: T.z + T.dz * t + T.nz * w, r: 6, k, col: [0.3, 0.85, 0.85] });
+    });
+    const meshes = [mouthWall(T, scene)];   // сам ход от порога рисует пещера (cave.js: грот)
     for (const m of meshes) m.userData.tunnel = true;
     stats.push({ gone, meshes: meshes.length, tris: meshes.reduce((q, m) => q + m.geometry.attributes.position.count / 3, 0) });
   }

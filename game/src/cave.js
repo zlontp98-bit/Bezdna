@@ -11,6 +11,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './terrain.js';
 import { chunkMesh } from './chunks.js';
+import { smoothstep, fbm } from './noise.js';
 import { buildCave2 } from './minegen/cave2.js';
 import { sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
@@ -18,31 +19,41 @@ import { U, mat, LITE } from './shaders.js';
 // Пещера одна на всех: seed выбран заранее, проверен ботом (все узлы проходятся пешком)
 export const CAVE_SEED = 3, CELL = 1.2, CHUNK = 30;
 export const MINE_LIGHTS = [];
-export const TUBE_T = 6;   // до этого места по туннелю ход рисует tunnels.js (труба), дальше — пещера
 export const PIT = { x: 0, z: 0, rx: 1, rz: 1, ca: 1, sa: 0, cloud: -1e9 };
 let W = null, J = null, G = null, group = null;
 const meshes = [];
 
-// ---- ход туннеля у устья: точная форма хода игры (стены — суперэллипс, как у трубы tunnels.js) ----
-// d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 11 м плавно переходит в ход пещеры)
+// ---- ход туннеля у устья: форма хода игры (terrain.js: раструб-грот у озера, дальше обычный ход) ----
+// Грот (05.12): весь вход рисует пещера — те же камень, пол и свет, что дальше; каменной «трубы» больше нет.
+// Стены у входа неровные: выступы только внутрь хода (до 1.1 м), физика (TUN_PAD 1.3) упирается раньше них.
+// d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 27 м плавно переходит в ход пещеры)
 function tubeField(x, y, z) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t < -3 || t > 11) continue;
-    const tt = Math.max(0, t), c = tunC(T, tt), hw = tunHW(T, tt), H = tunH(T, tt), u = w - c;
+    if (t < -3 || t > 27) continue;
+    const tt = Math.max(0, t), c = tunC(T, tt), H = tunH(T, tt), u = w - c;
+    let hw = tunHW(T, tt);
     if (Math.abs(u) > hw + 10) continue;
-    const f = tunFloor(T, tt, w), e = Math.sqrt((u / hw) ** 4 + Math.max(0, (y - f) / H) ** 2);
-    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.3, t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф
-    return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 4)) };
+    const f = tunFloor(T, tt, w), yu = Math.max(0, y - f);
+    // неровные стены и свод грота: гребни и выступы, у самого входа — крупнее, к 12 м сходят на нет
+    const kR = 1 - smoothstep(6, 12, t);
+    if (kR > 0) {
+      const n = fbm(t * 0.32 + T.seed * 3, yu * 0.3 + Math.sign(u) * 7, 2), r = 1 - Math.abs(fbm(t * 0.15 + T.seed, yu * 0.17 + Math.sign(u) * 3, 2));
+      hw -= kR * Math.min(1.1, Math.max(0, n * 1.4) + 0.7 * r * r * r);
+    }
+    const e = Math.sqrt((u / hw) ** 4 + (yu / H) ** 2);
+    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.05 + 0.2 * (1 - smoothstep(1, 4, t)), t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф
+    // к ходу пещеры переходим плавно на 20 м (раньше на 4 м: пол падал на 3 м круче 50°, назад к озеру не подняться)
+    return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 20)) };
   }
   return null;
 }
-// треугольник в первых метрах туннеля — его рисует труба tunnels.js
+// заглушка поля за порогом (t = −0.5, плоскость поперёк входа): её не рисуем — там вход из шахты
 function inTube(x, y, z) {
   for (const T of TUNNELS) {
     const [t, w] = tunLocal(T, x, z);
-    if (t < TUBE_T && t > -6 && Math.abs(w - tunC(T, Math.max(0, t))) < tunHW(T, Math.max(0, t)) + 5 && y < T.F0 + T.H * 2.2) return true;
+    if (t < -0.35 && t > -6 && Math.abs(w - tunC(T, 0)) < tunHW(T, 0) + 5 && y < T.F0 + T.H * 2.2) return true;
   }
   return false;
 }
@@ -113,7 +124,10 @@ function caveMaterial() {
         alb = mix(alb, vec3(0.3, 0.28, 0.25) * cr * (0.5 + alb.g*2.0), up * isB * 0.6);
         alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
         float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
-        vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 2.4*mouth);
+        vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 1.1*mouth);
+        // грот у озера: на полу у входа мох и трава с берега, к 8–10 м от порога сходят на нет
+        float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + (1.0 - smoothstep(58.0, 68.0, length(vW.xz))) * 0.7);
+        c = mix(c, vec3(0.11, 0.27, 0.21) * (0.8 + 0.4*t), moss);
         // прожилки: только пятнами и почти не на полу
         float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth);
         if (zone > 0.0) {
