@@ -8,6 +8,7 @@ import { ST } from './player.js';
 import { U, GLOW_N } from './shaders.js';
 import { loadGLB } from './glb.js';
 import { sfx } from './sound.js';
+import { createGlowPebbleLight } from './glow-pebble-light.js';
 
 // СТАРТОВЫЕ НАХОДКИ (05.12, набор Андрюхи): семь вещей в рюкзаках у останков прошлых искателей
 // у озера и в первых ходах после него. Рюкзак — у скелета из его модели «Last Camp» (глубже — мшистый).
@@ -23,6 +24,7 @@ const WEIGHTS = [25, 23, 16, 14, 12, 7, 3];
 const SECOND = 0.35;                  // вторая находка в рюкзаке — с такой вероятностью
 export const TUNE = {
   throwV: 11, glowMax: 4, glowFade: 1.2,
+  pebI: 95, pebR: 14, pebHold: 25, pebFade: 5, pebGain: 1.0,   // свет брошенного камешка; pebGain — яркость в шейдере пещеры
   ropeLen: 4, ropeReach: 1.3, ropeMinDrop: 1.2,
   resinT: 8, resinMul: 0.7,
   chalkCharges: 3, chalkReach: 3.2,
@@ -34,6 +36,7 @@ const TAU = Math.PI * 2;
 
 // ---------- атлас ----------
 let ATLAS = null;
+const REG = () => ATLAS.tiles || ATLAS.regions;   // atlas.json из архива: tiles, старый формат: regions
 const atlasReady = fetch('./assets/starter-loot/atlas.json').then((r) => r.json()).then((j) => { ATLAS = j; return j; });
 function pixels(url) {
   return new Promise((res) => {
@@ -109,9 +112,9 @@ const M4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new TH
 
 // Модели предметов (метры, хват — в начале координат). Размер — под ладонь (кисть героя ~0.1 м).
 function itemGeo(id) {
-  const R = ATLAS.regions, out = [];
+  const R = REG(), out = [];
   const add = (g, reg, m, sub) => { if (m) g.applyMatrix4(m); out.push(atlasUV(g, reg, sub)); };
-  if (id === 'glow_pebble') add(chip(new THREE.IcosahedronGeometry(1, 1), 0.28, 3), R.glow_pebble, M4(0, 0.03, 0, 0.3, 0.5, 0.2, 0.05, 0.04, 0.046));
+  if (id === 'glow_pebble') out.push(pebbleGeo(R.glow_pebble));
   if (id === 'dried_berries') {
     add(new THREE.CylinderGeometry(0.0035, 0.005, 0.1, 5), R.bark, M4(0, 0.05, 0, 0, 0, 0.25));
     const tips = [[-0.02, 0.08, 0.01], [0.022, 0.075, -0.006], [0.0, 0.05, 0.022], [-0.026, 0.045, -0.012], [0.024, 0.035, 0.014]];
@@ -142,6 +145,29 @@ function itemGeo(id) {
     out.push(ownUV(f, R.firefly_amber, [0.05, 0.05, 0.95, 0.95]));
   }
   return joinGeos(out);
+}
+
+// Плоский окатыш: бока развёрнуты по окружности один раз (u = угол), по высоте — через середину тайла,
+// где идёт опаловая полоса; верх и низ берут серый край того же тайла.
+function pebbleGeo(R) {
+  const NA = 28, NR = 9, rx = 0.05, rz = 0.04, h = 0.016, pos = [], uv = [];
+  const bump = (a) => 1 + 0.07 * Math.sin(a * 3 + 1.3) + 0.04 * Math.sin(a * 5 + 0.4);
+  const P = (i, j) => {
+    const a = (i / NA) * TAU, ph = -Math.PI / 2 + (j / NR) * Math.PI, k = Math.cos(ph) ** 0.55, b = bump(a);
+    const y = Math.sin(ph) * h * (1 + 0.15 * Math.sin(a * 2 + 2.1));
+    return [[Math.cos(a) * rx * k * b, y, Math.sin(a) * rz * k * b], [i / NA, 0.5 + (ph / Math.PI) * 0.9]];
+  };
+  for (let i = 0; i <= NA; i++) for (let j = 0; j <= NR; j++) { const [p, t] = P(i % NA, j); pos.push(...p); uv.push(R[0] + (i / NA) * (R[2] - R[0]), R[1] + t[1] * (R[3] - R[1])); }
+  const idx = [];
+  for (let i = 0; i < NA; i++) for (let j = 0; j < NR; j++) { const a = i * (NR + 1) + j, b = a + NR + 1; idx.push(a, b + 1, b, a, a + 1, b + 1); }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g = g.toNonIndexed();
+  g.translate(0, h, 0);
+  return g;
 }
 
 // Запекание атласа в цвета вершин (формат propMaterial: color + aFx = [свечение, качание, камень])
@@ -193,6 +219,8 @@ export class Starter {
     Object.assign(this, { scene, player, inv, store, deep, hands, toast, quality });
     this.ready = false; this.remTarget = null; this.useIcon = ''; this.useHint = '';
     this.rems = []; this.proj = []; this.glows = []; this.ropes = []; this.arrows = []; this.shelves = [];
+    // один переиспользуемый свет — у последнего брошенного камешка (95, 14 м, 25 с + 5 с затухание)
+    this.pebL = createGlowPebbleLight(scene, { intensity: TUNE.pebI, distance: TUNE.pebR, hold: TUNE.pebHold, fade: TUNE.pebFade });
     this.resin = { pending: false, t: 0 }; this.amberOn = false;
     this.mat = propMaterial();
     let s = null;
@@ -210,8 +238,8 @@ export class Starter {
     this.geo = {}; for (const id of STARTER_IDS) this.geo[id] = itemGeo(id);
     // в мире — запечённые; камешек и янтарь светятся по маске
     this.wgeo = {};
-    for (const id of STARTER_IDS) this.wgeo[id] = bake(this.geo[id], img, mask, id === 'glow_pebble' ? 1 : id === 'firefly_amber' ? 0.9 : 0, 0, id === 'glow_pebble' ? [0.25, 1.0, 0.85] : null);
-    this.glowGeo = bake(this.geo.glow_pebble, img, mask, 1, 0.3, [0.3, 1.0, 0.9]);
+    for (const id of STARTER_IDS) this.wgeo[id] = bake(this.geo[id], img, mask, id === 'glow_pebble' ? 1 : id === 'firefly_amber' ? 0.9 : 0, 0, null);
+    this.glowGeo = bake(this.geo.glow_pebble, img, mask, 1, 0.12);
     this.handItems();
     this.models = { camp, moss };
     // восстановить поставленное
@@ -231,7 +259,7 @@ export class Starter {
     em.colorSpace = THREE.NoColorSpace; em.flipY = true;
     // общие текстуры, разные материалы — разная сила свечения
     const base = new THREE.MeshLambertMaterial({ map: tex, fog: false });
-    const stone = new THREE.MeshLambertMaterial({ map: tex, emissiveMap: em, emissive: 0x3dffd8, emissiveIntensity: 1.4, fog: false });
+    const stone = new THREE.MeshLambertMaterial({ map: tex, emissiveMap: em, emissive: 0x9fe0ff, emissiveIntensity: 0.7, fog: false });
     this.amberMat = new THREE.MeshLambertMaterial({ map: tex, emissiveMap: em, emissive: 0xffe46a, emissiveIntensity: 0.25, fog: false });
     for (const id of STARTER_IDS) {
       const m = new THREE.Mesh(this.geo[id], id === 'glow_pebble' ? stone : id === 'firefly_amber' ? this.amberMat : base);
@@ -251,9 +279,11 @@ export class Starter {
     const caveOk = caveProgress() >= 1;
     for (const sp of SPOTS) {
       if (sp.placed || (sp.cave && !caveOk)) continue;
+      if (sp.retryAt && performance.now() < sp.retryAt) continue;
       const p = this.spotPos(sp);
+      // ход может достраиваться позже озера: нет пола — пробуем ещё раз через 3 с (до 40 раз)
+      if (!p) { sp.tries = (sp.tries || 0) + 1; sp.retryAt = performance.now() + 3000; if (sp.tries >= 40) { sp.placed = true; console.warn('останки: нет места', sp.id); } continue; }
       sp.placed = true;
-      if (!p) { console.warn('останки: нет места', sp.id); continue; }
       this.addRemains(sp, p);
     }
   }
@@ -369,6 +399,7 @@ export class Starter {
     const v = d.clone().multiplyScalar(TUNE.throwV); v.y += 2.2;
     const m = new THREE.Mesh(this.glowGeo, this.mat); m.frustumCulled = false; m.position.copy(p); this.scene.add(m);
     this.proj.push({ p, v, m, t: 0 });
+    this.pebL.launch(m);
     this.inv.remove('glow_pebble', 1);
     sfx('swing', 0.5);
   }
@@ -384,10 +415,17 @@ export class Starter {
         q.p.set(nx, ny, nz);
       }
       q.m.position.copy(q.p); q.m.rotation.x += dt * 9; q.m.rotation.z += dt * 6;
-      if (hit || q.t > 4) {
+      if (!hit && (q.t > 4 || q.p.y < -420)) {   // улетел за пределы уровня: свет гаснет, камешек потерян
+        this.scene.remove(q.m); this.proj.splice(i, 1); this.pebL.clear();
+        continue;
+      }
+      if (hit) {
         // при первом касании останавливаемся: на полу — лёг сверху, на стене — прилип у грани
         const g = groundAt(q.p.x, q.p.z, q.p.y + 0.3), onFloor = g > q.p.y - 0.4 && g <= q.p.y + 0.31;
         const at = { x: q.p.x, y: onFloor ? g + 0.03 : q.p.y, z: q.p.z };
+        const n = onFloor ? new THREE.Vector3(0, 1, 0) : surfNormal(new THREE.Vector3(at.x, at.y, at.z), new THREE.Vector3());
+        q.m.position.set(at.x, at.y, at.z); q.m.updateMatrixWorld();
+        this.pebL.land(q.m, new THREE.Vector3(at.x, at.y, at.z), n);
         this.scene.remove(q.m); this.proj.splice(i, 1);
         this.addGlow(at, true);
         sfx('pick', 0.35);   // тихий стук — один раз
@@ -396,7 +434,7 @@ export class Starter {
   }
   addGlow(g, persist) {
     const m = new THREE.Mesh(this.glowGeo, this.mat); m.frustumCulled = false;
-    m.position.set(g.x, g.y, g.z); m.rotation.set(0.3, g.x * 7 % TAU, 0.2); m.scale.setScalar(1.2);
+    m.position.set(g.x, g.y, g.z); m.rotation.set(0.08, g.x * 7 % TAU, 0.06); m.scale.setScalar(1.2);
     this.scene.add(m);
     const o = { ...g, m, fade: -1 };
     if (!g.demo) {
@@ -435,11 +473,11 @@ export class Starter {
     for (let i = 0; i <= 12; i++) { const k = i / 12; pts.push(new THREE.Vector3(r.x + Math.sin(k * 5 + r.x) * 0.015 * k, r.y + 0.08 - k * (r.len + 0.08), r.z + Math.cos(k * 4 + r.z) * 0.015 * k)); }
     pts.unshift(new THREE.Vector3(r.ax, r.y + 0.06, r.az));
     let g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.03, 6, false);
-    g = ownUV(g, ATLAS.regions.rope_coil);
+    g = ownUV(g, REG().rope_coil);
     g.computeVertexNormals();
     const parts = [bake(g, this.img, null, 0, preview ? 0.55 : 0)];
     // колышек у кромки
-    let peg = atlasUV(new THREE.CylinderGeometry(0.03, 0.02, 0.22, 6), ATLAS.regions.bark); peg.translate(r.ax, r.y + 0.05, r.az);
+    let peg = atlasUV(new THREE.CylinderGeometry(0.03, 0.02, 0.22, 6), REG().bark); peg.translate(r.ax, r.y + 0.05, r.az);
     parts.push(bake(peg, this.img, null, 0, preview ? 0.8 : 0));
     const geo = new THREE.BufferGeometry(), all = parts;
     for (const k of ['position', 'normal', 'color', 'aFx']) {
@@ -489,7 +527,7 @@ export class Starter {
     const sh = new THREE.Shape();
     sh.moveTo(-0.05, -0.22); sh.lineTo(0.05, -0.22); sh.lineTo(0.05, 0.04); sh.lineTo(0.13, 0.04); sh.lineTo(0, 0.22); sh.lineTo(-0.13, 0.04); sh.lineTo(-0.05, 0.04); sh.closePath();
     let g = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: false });
-    g = atlasUV(g, ATLAS.regions.miners_chalk);
+    g = atlasUV(g, REG().miners_chalk);
     return bake(g, this.img, null, 0, preview ? 0.7 : 0.3);
   }
   orient(m, a) {
@@ -534,9 +572,9 @@ export class Starter {
     const parts = [];
     let cap = new THREE.CylinderGeometry(1, 0.92, 1, 18, 1, false, 0, Math.PI);
     cap.applyMatrix4(M4(0, -0.06, 0, 0, Math.PI / 2, 0, TUNE.shelfW / 2, 0.12, TUNE.shelfD));
-    parts.push(bake(atlasUV(cap, ATLAS.regions.shelf_spore), this.img, null, 0, preview ? 0.6 : 0));
+    parts.push(bake(atlasUV(cap, REG().shelf_spore), this.img, null, 0, preview ? 0.6 : 0));
     for (const [x, z] of [[-0.2, 0.18], [0.05, 0.3], [0.25, 0.15]]) {
-      const b = atlasUV(new THREE.IcosahedronGeometry(0.04, 0), ATLAS.regions.shelf_spore, [0.4, 0.45, 0.6, 0.55]); b.translate(x, 0.02, z);
+      const b = atlasUV(new THREE.IcosahedronGeometry(0.04, 0), REG().shelf_spore, [0.4, 0.45, 0.6, 0.55]); b.translate(x, 0.02, z);
       parts.push(bake(b, this.img, null, 0, preview ? 0.6 : 0));
     }
     const geo = new THREE.BufferGeometry();
@@ -626,6 +664,11 @@ export class Starter {
     for (const r of this.rems) if (r.opening) { r.t += dt; const k = Math.min(1, r.t / 0.8); this.setFlap(r, 1 - (1 - k) ** 3); if (k >= 1) r.opening = false; }
     this.aim(camera);
     this.stepProj(dt);
+    // свет камешка: модуль двигает PointLight, а общий шейдер пещеры (без PointLight) берёт его позицию и силу
+    this.pebL.update(dt);
+    { const L = this.pebL.light, k = (L.intensity / TUNE.pebI) * TUNE.pebGain;
+      U.uPebL.value.set(L.position.x, L.position.y, L.position.z, k > 0 ? L.distance : 0);
+      U.uPebC.value.setRGB(L.color.r * k, L.color.g * k, L.color.b * k); }
     // гаснущие огоньки
     for (let i = this.glows.length - 1; i >= 0; i--) {
       const g = this.glows[i];
