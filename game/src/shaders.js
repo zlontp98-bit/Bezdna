@@ -39,6 +39,10 @@ export const U = {
   uGlowP: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1e4, 0, 1)) },
   uGlowC: { value: Array.from({ length: 8 }, () => new THREE.Color(0, 0, 0)) },
   uGlowB: { value: new THREE.Vector4(0, -1e4, 0, 0) }, // сфера, в которой все огоньки (центр, радиус)
+  // Свет последнего брошенного светящегося камешка (starter.js, glow-pebble-light.js): xyz — где, w — радиус;
+  // цвет уже умножен на light.intensity, так что затухание света видно и здесь. Работает и в низкой графике.
+  uPebL: { value: new THREE.Vector4(0, -1e4, 0, 0) },
+  uPebC: { value: new THREE.Color(0, 0, 0) },
 };
 export const GLOW_N = LITE ? 4 : 8;
 const LAKE_Y = -175.0; // уровень озера (terrain.js LAKE.level), для лежащего тумана
@@ -150,6 +154,7 @@ uniform vec4 uLure;
 uniform vec4 uPit, uPitR;
 #define GLOW_N ${GLOW_N}
 uniform vec4 uGlowP[8]; uniform vec3 uGlowC[8]; uniform vec4 uGlowB;
+uniform vec4 uPebL; uniform vec3 uPebC;
 uniform sampler2D uShadow, uShadowH, uNoise, uDetail, uLeaf, uBark, uWater, uWet;
 
 // общая цветокоррекция стиля
@@ -260,6 +265,22 @@ vec3 applyFog(vec3 c, vec3 w){
     gl += uGlowC[i] * (k * k);
   }
   lit += (c*2.2 + 0.035) * gl;
+#ifndef attribute
+  // холодный свет брошенного камешка: затухание по расстоянию и поправка по нормали поверхности
+  // (нормаль — по производным мировой позиции, во фрагментном шейдере; грани, отвёрнутые от камня, темнее)
+  {
+    vec3 pfn = normalize(cross(dFdx(w), dFdy(w)));
+    vec3 pd = uPebL.xyz - w;
+    float pl2 = dot(pd, pd);
+    if (pl2 < uPebL.w * uPebL.w) {
+      float pk = 1.0 - pl2 / (uPebL.w * uPebL.w);
+      float nd = dot(pfn, pd * inversesqrt(pl2 + 1e-4));
+      // камень лежит на самой поверхности: вплотную нормаль почти не важна, дальше — важна
+      float face = mix(1.0, clamp(nd * 0.7 + 0.3, 0.0, 1.0), smoothstep(0.5, 3.0, sqrt(pl2)));
+      lit += (c*3.2 + 0.05) * uPebC * (pk * sqrt(pk) * face);
+    }
+  }
+#endif
   // потолок только для добавленного света: то, что было светлым и без фонарика, не темнеет
   vec3 over = max(lit - max(c, vec3(0.72)), 0.0);
   c = lit - over + over / (1.0 + over*2.5);
