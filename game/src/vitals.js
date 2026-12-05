@@ -14,6 +14,7 @@ export const FOOD = {
   berry: { hp: 10, st: 0 },
   shroom: { hp: 15, st: 30 },
   jelly: { hp: 30, st: 0 },
+  dried_berries: { hp: 0, st: ST.max * 0.2 },   // сушёные ягоды: только силы, +20% шкалы
 };
 
 export class Vitals {
@@ -41,11 +42,11 @@ export class Vitals {
   eat(inv, id, toast) {
     const f = FOOD[id];
     if (!f || !inv.count(id)) return false;
-    if (this.hp >= HP.max && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
+    if ((f.hp ? this.hp >= HP.max : true) && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
     inv.remove(id, 1);
     this.heal(f.hp, f.st);
     sfx('eat');
-    toast && toast(`Ням! +${f.hp} ❤${f.st ? ` · +${f.st} ⚡` : ''}`);
+    toast && toast(`Ням! ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}`);
     return true;
   }
   revive() { this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
