@@ -27,7 +27,6 @@ import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull } from './cave.js';
-import { Slime } from './slime.js';
 import { buildVines } from './vines.js';
 import { buildLanterns, buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -59,7 +58,7 @@ const store = {
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
 let caveBg = false, sky;
-let vitals, vines, lanterns, spores, deep, slime, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest;
+let vitals, vines, lanterns, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, dying = false, creative = null;
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
@@ -239,7 +238,7 @@ async function build() {
   chest = new Chests(scene, STACKS, flora.trees, player, inv, world, toast);
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
-  slime = new Slime(scene); player.slime = slime;   // скользкие лужи на уступах
+  player.slime = deep.puddles;   // лужи слизи от раздавленных грибов — скользкие
   deep.extraLights = [...lanterns, ...TUN_LIGHTS, ...MINE_LIGHTS];   // + фонари в туннелях
   jelly = new Jellies(scene, player, inv, world, toast);
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
@@ -652,7 +651,6 @@ function frame(now) {
     wood.update(dt, act === 'chop' && inp.chop);
     mine.update(dt, act === 'mine' && inp.chop);
     deep.update(dt, act === 'deep' && inp.chop, act === 'deep' && inp.chop && !actHeld);
-    slime.update();
     jelly.update(dt, act === 'hunt' && inp.chop);
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
@@ -916,7 +914,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     $('loading').classList.add('hide');
     if (location.hash === '#play') start();
-    window.__game = { vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, deep, slime, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative };
+    window.__game = { vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative };
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
