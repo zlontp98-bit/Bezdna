@@ -11,6 +11,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './terrain.js';
 import { chunkMesh } from './chunks.js';
+import { smoothstep } from './noise.js';
 import { buildCave2 } from './minegen/cave2.js';
 import { sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
@@ -24,17 +25,19 @@ let W = null, J = null, G = null, group = null;
 const meshes = [];
 
 // ---- ход туннеля у устья: точная форма хода игры (стены — суперэллипс, как у трубы tunnels.js) ----
-// d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 11 м плавно переходит в ход пещеры)
+// d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 21 м плавно переходит в ход пещеры)
 function tubeField(x, y, z) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t < -3 || t > 11) continue;
+    if (t < -3 || t > 21) continue;
     const tt = Math.max(0, t), c = tunC(T, tt), hw = tunHW(T, tt), H = tunH(T, tt), u = w - c;
     if (Math.abs(u) > hw + 10) continue;
     const f = tunFloor(T, tt, w), e = Math.sqrt((u / hw) ** 4 + Math.max(0, (y - f) / H) ** 2);
-    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.3, t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф
-    return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 4)) };
+    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.05 + 0.25 * (1 - smoothstep(3, 6, t)), t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф;
+    // к концу трубы пол пещеры — почти ровно её пол (раньше на 0.3 м ниже — щель на стыке)
+    // к ходу пещеры переходим плавно на 14 м (раньше на 4 м: пол падал на 3 м круче 50°, назад к озеру не подняться)
+    return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 14)) };
   }
   return null;
 }

@@ -74,7 +74,14 @@ const tunBase = (T, t, w) => {
   return y;
 };
 // у входа пол хода плавно подхватывает пол шахты перед стеной (в этой же точке поперёк): ни порога, ни щели
-const tunFront = (T, w) => Math.min(heightAt(T.x - T.dx * 1.5 + T.nx * w, T.z - T.dz * 1.5 + T.nz * w), heightAt(T.x - T.dx * 3 + T.nx * w, T.z - T.dz * 3 + T.nz * w));
+// На пороге (t = 0) пол хода — ровно земля в этой точке: ни ступеньки, ни ямки. Раньше брали землю на 1.5–3 м
+// перед входом, а у самого порога она местами на 0.2 м ниже — герой (на рельефе нет шага вверх) упирался в
+// этот порог, как в невидимую стену. Если стена у этого края выступает до t = 0 — землю перед ней
+const tunFront = (T, w) => {
+  const hA = (t) => heightAt(T.x + T.dx * t + T.nx * w, T.z + T.dz * t + T.nz * w);
+  const a = hA(0), b = hA(-1.5);
+  return a < b + 0.6 ? a : b;
+};
 export const tunFloor = (T, t, w) => {
   const b = tunBase(T, t, w);
   if (t >= 4) return b;
@@ -98,16 +105,24 @@ const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в ст
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
   const h = heightAt(x, z);
+  let noCave = false;
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t < T.t0 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace
-    if (Math.abs(w - tunC(T, t)) > tunHW(T, t) - TUN_PAD) continue;
-    const f = tunFloor(T, t, w);
-    if (h > f + 0.3 && y >= f - 1.5 && y < tunRoof(T, t, w) - 0.2) return f;
+    if (t < T.t0 - 0.5 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace
+    const tt = Math.max(T.t0, t), hw = tunHW(T, tt);
+    if (Math.abs(w - tunC(T, tt)) > hw + 1) continue;
+    // в устье пол пещеры (сетка поля 1.2 м) не берём: он лежал на 0.3 м ниже и давал ямки и пороги у входа
+    noCave = true;
+    if (Math.abs(w - tunC(T, tt)) > hw - TUN_PAD) continue;
+    const f = tunFloor(T, tt, w);
+    // пол хода — как только земля поднимается выше него (раньше — лишь с 0.3 м выше: у подножия стены
+    // оставался крутой край высотой 0.3 м, в который герой упирался, как в невидимую стену);
+    // где земля в устье ниже пола хода (ямки у порога) — по земле: пол везде непрерывный
+    if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w) - 0.2) return Math.min(h, f);
   }
   // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
-  if (mineSpace && y < -154) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
+  if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
 let mineSpace = null;

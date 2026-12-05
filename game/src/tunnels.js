@@ -48,6 +48,13 @@ function wallShift(T, t, a, yUp, N) {
   return Math.min(1.25, d);
 }
 
+// пол трубы в точке (t, u): у входа чуть ниже пола хода — там поверх него ещё лежит пол шахты (сетка рельефа),
+// и никогда не выше травы: земля у входа местами ниже F0, и пол трубы торчал над ней плитой с тёмной
+// кромкой («юбкой») и мерцал с травой. На самом пороге (t = 0) — ровно трава, без ступеньки
+function floorY(T, t, c, u) {
+  const [x, z] = atU(T, t, u);
+  return Math.min(tunFloor(T, t, c + u) - 0.1 * (1 - smoothstep(2, 5, t)), meshHeightAt(x, z) - 0.15 * Math.min(1, t / 0.3));
+}
 // ход: кольца поперёк через 0.7 м; сечение — свод (почти отвесные стены, верх; в провалах — высокая щель) и пол
 function tube(T, rnd, scene) {
   const KA = 30, KF = 12, DT = 0.7, LT = TUBE_L, NT = Math.ceil(LT / DT) + 1;
@@ -63,7 +70,7 @@ function tube(T, rnd, scene) {
     for (let k = 0; k <= KA; k++) {
       const a = (k / KA) * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
       let u = hw * Math.sign(ca) * Math.pow(Math.abs(ca), 0.25);
-      let y = tunFloor(T, t, c + u) + H * sa;
+      let y = floorY(T, t, c, u) + H * sa;
       // сдвиг — к оси хода (внутрь) или в скалу; у пола сходит на нет
       const d = wallShift(T, t, a, y - f0, N) * kM * Math.min(1, sa * 4);
       const cx = -u, cy = Math.min(H, 10) * 0.45 - (y - f0), cl = Math.hypot(cx, cy) || 1;
@@ -73,9 +80,7 @@ function tube(T, rnd, scene) {
     }
     // пол: от левой стены к правой (между краями свода)
     for (let k = 1; k < KF; k++) {
-      // у входа пол хода чуть ниже: там поверх него ещё лежит пол шахты (сетка рельефа), чтобы не мерцали
-      const u = -hw + (2 * hw * k) / KF, y = tunFloor(T, t, c + u) - 0.1 * (1 - smoothstep(2, 5, t));
-      const [x, z] = atU(T, t, u);
+      const u = -hw + (2 * hw * k) / KF, [x, z] = atU(T, t, u), y = floorY(T, t, c, u);
       r.push(pos.length / 3); pos.push(x, y, z);
     }
     ring.push(r);
@@ -94,6 +99,19 @@ function tube(T, rnd, scene) {
   const R0 = ring[0], sk = [];
   for (let k = KA; k <= n; k++) { const v = R0[k % n]; sk.push(pos.length / 3); pos.push(pos[v * 3], pos[v * 3 + 1] - 1.5, pos[v * 3 + 2]); }
   for (let k = KA, j = 0; k < n; k++, j++) { const a = R0[k], b = R0[(k + 1) % n]; idx.push(a, sk[j], b, b, sk[j], sk[j + 1]); }
+  // «воротник» на конце трубы: край сечения отогнут наружу (пол — вниз) на 1.2 м. Пол пещеры за трубой
+  // местами ниже пола трубы, и из пещеры, глядя на выход, была видна чёрная щель под краем
+  const RE = ring[NT - 1], fl = [];
+  const tE = Math.min(LT, (NT - 1) * DT), cE = tunC(T, tE), fE = tunFloor(T, tE, cE), HE = Math.min(tunH(T, tE), 10);
+  for (let k = 0; k < n; k++) {
+    const v = RE[k], x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const [, w] = tunLocal(T, x, z), u = w - cE, floor = k > KA;
+    let ou = floor ? 0 : u, oy = floor ? -1 : y - (fE + HE * 0.45);
+    const ol = Math.hypot(ou, oy) || 1; ou = (ou / ol) * 1.2; oy = (oy / ol) * 1.2;
+    const [x2, z2] = atU(T, tE, u + ou);
+    fl.push(pos.length / 3); pos.push(x2, y + oy, z2);
+  }
+  for (let k = 0; k < n; k++) { const a = RE[k], b = RE[(k + 1) % n], c = fl[k], d = fl[(k + 1) % n]; idx.push(a, b, c, b, d, c, a, c, b, b, c, d); }
   return meshFrom(pos, idx, scene);
 }
 
@@ -129,12 +147,17 @@ function mouthWall(T, scene) {
     if (t < 0 || t > T.L) return false;   // перед входом стену шахты не трогаем: ход начинается ровно с t = 0
     // вырез чуть меньше сечения хода: край стены заходит на свод, и щёлок по краю арки нет
     const u = Math.abs(w - tunC(T, t)), hw = tunHW(T, t);
-    return u < hw - 0.7 && y > tunFloor(T, t, w) + 0.4 && y < tunRoof(T, t, tunC(T, t) + Math.min(u, hw)) - 0.7;
+    // пол в проёме тоже вырезаем: его рисует труба (тем же камнем). Раньше здесь оставалась полоска у подножия
+    // стены — наклонная «ступенька» поперёк арки с тёмным краем и зубцами
+    return u < hw - 0.7 && y < tunRoof(T, t, tunC(T, t) + Math.min(u, hw)) - 0.7;
   };
   for (let i = 0; i < nTh; i++) for (let j = 0; j < M; j++) {
     const a = grid[i][j], bb = grid[i + 1][j], c = grid[i][j + 1], d = grid[i + 1][j + 1];
-    if (hole(a) && hole(bb) && hole(c) && hole(d)) continue;
-    if ((hole(a) + hole(bb) + hole(c) + hole(d)) >= 2) continue;
+    const nh = hole(a) + hole(bb) + hole(c) + hole(d);
+    if (nh === 4) continue;
+    // у пола квадрат на краю выреза оставляем: он чуть заходит на пол трубы (тот ниже) — без щели у порога
+    const low = Math.max(pos[a * 3 + 1], pos[bb * 3 + 1], pos[c * 3 + 1], pos[d * 3 + 1]) < T.F0 + 0.6;
+    if (nh >= 2 && !low) continue;
     idx.push(a, bb, c, bb, d, c);
   }
   // нормали — в шахту: если вышли наружу, перевернём
