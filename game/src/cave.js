@@ -12,7 +12,7 @@ import * as THREE from '../vendor/three.min.js';
 import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './terrain.js';
 import { chunkMesh } from './chunks.js';
 import { smoothstep, fbm } from './noise.js';
-import { buildCave2 } from './minegen/cave2.js';
+import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
 import { sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
 
@@ -216,15 +216,27 @@ function makeMeshes() {
     g.setIndex(new THREE.BufferAttribute(ix, 1));
     const m = chunkMesh(g, material);
     m.userData.mine = true; m.userData.r = g.boundingSphere.radius;
+    m.userData.corr = nearCorridor(m.position, m.userData.r);
     m.layers.set(1);                                    // слой «под землёй» (main.js setupZones: L_UNDER)
     group.add(m); meshes.push(m);
   }
   buildMines.meshes = meshes;
 }
-// дальние куски не рисуем: в пещере темно и дымно, дальше ~100 м всё равно ничего не видно
-const VIEW = LITE ? 85 : 115;
+// дальние куски не рисуем: в пещере темно и дымно, дальше ~100 м всё равно ничего не видно.
+// Кроме прямых ходов от озера: вдоль них взгляд от входа уходит на 130 м и дальше, и на месте
+// невидимых кусков просвечивало светлое небо — «белые пятна в воздухе» в глубине хода (05.12)
+const VIEW = LITE ? 85 : 115, VIEW_CORR = 190;
+const CORR = [[ANCHORS.A.mouth, ANCHORS.A.end, ...PLAN2.lines.L1.slice(1, 4)], [ANCHORS.B.mouth, ANCHORS.B.end, ...PLAN2.lines.L2.slice(1, 3)]];
+function nearCorridor(c, r) {
+  for (const L of CORR) for (let i = 0; i + 1 < L.length; i++) {
+    const a = L[i], b = L[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l2 = dx * dx + dy * dy + dz * dz;
+    const t = Math.max(0, Math.min(1, ((c.x - a[0]) * dx + (c.y - a[1]) * dy + (c.z - a[2]) * dz) / l2));
+    if (Math.hypot(c.x - a[0] - dx * t, c.y - a[1] - dy * t, c.z - a[2] - dz * t) < r + 14) return true;
+  }
+  return false;
+}
 export function caveCull(cam) {
-  for (const m of meshes) m.visible = cam.y < -120 && m.position.distanceTo(cam) - m.userData.r < VIEW;
+  for (const m of meshes) m.visible = cam.y < -120 && m.position.distanceTo(cam) - m.userData.r < (m.userData.corr ? VIEW_CORR : VIEW);
 }
 
 // камень ли в точке мира (по сетке поля)
