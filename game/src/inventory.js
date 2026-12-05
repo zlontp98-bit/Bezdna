@@ -5,16 +5,16 @@
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 export const ITEMS = {
   axe:    { name: 'Топор',   icon: '🪓', max: 1, tool: true, tip: 'Рубит деревья: возьми в руку и подойди к стволу' },
-  berry:  { name: 'Ягоды',   icon: '🫐', max: 20, tip: 'Растут на некоторых кустах. Строитель покупает их' },
+  berry:  { name: 'Ягоды',   icon: '🫐', max: 20, tip: 'Растут на некоторых кустах. Строитель покупает их. Съесть: +10 здоровья' },
   gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Деталь старого механизма. Находится в ящиках на островках. Нужна для улучшения дома' },
   log:    { name: 'Бревно',  icon: '🪵', max: 20, tip: 'Древесина. С одного дерева — три бревна' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
   spear:  { name: 'Копьё',   icon: '🗡️', max: 1, tool: true, tip: 'Сделано своими руками. Пригодится, когда в бездне появятся жители' },
   stone:  { name: 'Камень',  icon: '🪨', max: 20, tip: 'Материал для построек' },
-  shroom: { name: 'Гриб',    icon: '🍄', max: 20, tip: 'Светится в темноте. Растёт на глыбах глубже −75 м, большие — у озера' },
+  shroom: { name: 'Гриб',    icon: '🍄', max: 20, tip: 'Светится в темноте. Растёт на глыбах глубже −75 м, большие — у озера. Съесть: +15 здоровья и +30 выносливости' },
   crystal:{ name: 'Синий кристалл', icon: '💎', max: 20, tip: 'Светится в темноте' },
   dust:   { name: 'Кристальная пыль', icon: '💠', max: 40, tip: 'Выпадает из синих кристаллов, когда разбиваешь их киркой. Большой кристалл даёт больше пыли' },
-  jelly:  { name: 'Желе медузы', icon: '🪼', max: 20, tip: 'Светящееся желе. Выпадает из медуз в озере на дне бездны' },
+  jelly:  { name: 'Желе медузы', icon: '🪼', max: 20, tip: 'Светящееся желе. Выпадает из медуз в озере на дне бездны. Съесть: +30 здоровья' },
 };
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
@@ -153,13 +153,16 @@ export function bindInventoryUI(inv, ui) {
   const actEl = document.createElement('div');
   actEl.id = 'bagAct';
   actEl.innerHTML = '<div class="sel"><b></b><span></span></div><div class="btns">'
+    + '<button type="button" class="eatOne">Съесть</button>'
     + '<button type="button" class="dropOne">−1</button>'
     + '<button type="button" class="dropAll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg><span>Выбросить</span></button>'
     + '</div>';
   bagPanel.insertBefore(actEl, bagPanel.querySelector('.tip'));
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
-  for (const b of [dropOne, dropAll]) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+  const eatOne = actEl.querySelector('.eatOne');
+  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id); });
+  for (const b of [eatOne, dropOne, dropAll]) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 
   // выбросить всю стопку — со вторым касанием, чтобы не потерять нужное случайно
   let armed = false, armTimer = 0;
@@ -197,6 +200,7 @@ export function bindInventoryUI(inv, ui) {
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;
       selTip.textContent = it.tip || '';
       dropOne.hidden = p.n < 2;
+      eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
       dropTxt.textContent = armed ? 'Точно?' : p.n > 1 ? 'Выбросить всё' : 'Выбросить';
     }
   };
