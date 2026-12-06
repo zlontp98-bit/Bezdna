@@ -79,7 +79,7 @@ export function buildCave2(seed = 3, opts = {}) {
   // туннели от озера: ход нашего вида от устья до линии (первые метры у устья в игре задаёт сама игра — opts.tube)
   for (const q of P.slopes) segs.push({ a: q.a, b: q.b, hw: q.w / 2, hh: q.h, kind: 'slope' });
   // ---- 05.12 верхние выходы из залов (план P.climb): ход от уступа на стене и дыра в своде с галереей ----
-  const CLB = P.climb, rU = rng(seed * 389 + 29), uppers = [], domes = [], beams = [];
+  const CLB = P.climb, rU = rng(seed * 389 + 29), uppers = [], domes = [], beams = [], hints = [];
   for (const u of CLB.uppers) {
     const m = rooms.find((q) => q.line === u.hall); if (!m) continue;
     const L = Math.hypot(u.dir[0], u.dir[1]), dx = u.dir[0] / L, dz = u.dir[1] / L, fl = m.c[1];
@@ -360,6 +360,7 @@ export function buildCave2(seed = 3, opts = {}) {
       }
       const st = u.start;
       beams.push({ a: [st[0] - u.dx * 3, fl + 21, st[2] - u.dz * 3], b: [st[0] - u.dx * 4, fl, st[2] - u.dz * 4], r0: 1.1, r1: 2.3 });
+      hints.push({ p: [st[0] - u.dx * 2, fl + u.up + 0.5, st[2] - u.dz * 2], r: 6 });   // подсказка «сюда лезть» — у кромки уступа
     } else {
       const Rs = m.r * 0.72, n = Math.ceil((u.up + 0.4) / 1.45), side = u.side || 1;
       for (let i = 1; i <= n; i++) {
@@ -371,6 +372,7 @@ export function buildCave2(seed = 3, opts = {}) {
         b.y = fl + b.ry * 0.2;
       }
       beams.push({ a: [u.hole[0], fl + u.gal + 4, u.hole[2]], b: [u.hole[0], fl, u.hole[2]], r0: u.r * 0.75, r1: u.r * 1.25 });
+      hints.push({ p: [u.hole[0], fl + u.up + 2.5, u.hole[2]], r: 6 });
     }
   }
   // окно: ступени-глыбы до порога
@@ -619,5 +621,5 @@ export function buildCave2(seed = 3, opts = {}) {
   const slickNear = (x, y, z) => domes.some(({ b }) => Math.abs(x - b.x) < b.rx + 2 && Math.abs(z - b.z) < b.rx + 2 && Math.abs(y - b.y) < b.ry + 2);
   return { seed, field: TW.field, slickNear, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), floating, ledges, pillars, well, nodes: nodesOut,
     crossers: crossers.map((c) => ({ type: c.type, at: [c.x, c.ref, c.z], line: c.s.line, h: c.h, w: c.w })), uppers: uppers.map((u) => ({ name: u.name, kind: u.kind, start: u.start, end: u.pts[u.pts.length - 1], lip: u.lip })),
-    domes: domes.map(({ b }) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rx: b.rx, ry: b.ry, rz: b.rz, yaw: b.yaw, top: b.top })), beams, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
+    hints, domes: domes.map(({ b }) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rx: b.rx, ry: b.ry, rz: b.rz, yaw: b.yaw, top: b.top })), beams, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }

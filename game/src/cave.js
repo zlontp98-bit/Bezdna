@@ -95,13 +95,15 @@ function caveMaterial() {
   const ld = new THREE.TextureLoader(), tx = (f) => { const t = ld.load('./assets/minegen/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   return mat({
     defines: LITE ? { LITE: 1 } : {},
-    uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') }, uBeam: { value: BEAM_U } },
+    uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') }, uBeam: { value: BEAM_U }, uHint: { value: HINT_U }, uHintMode: { value: HINT === 'moss' ? 1 : HINT === 'glow' ? 2 : 0 } },
     vertexShader: /* glsl */ `
       attribute vec3 aB; varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tF, tC, tV, tR;
       uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
+      uniform vec4 uHint[8];   // верхние выходы: x, y, z, радиус — светящийся мох у кромки
+      uniform float uHintMode;
       varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       float tri(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy*s).r*w.x + texture2D(t, p.xz*s).r*w.y + texture2D(t, p.xy*s).r*w.z; }
       void main(){
@@ -147,6 +149,17 @@ function caveMaterial() {
           c += vec3(0.16, 0.26, 0.36) * k * (0.35 + 0.65*max(n.y, 0.0)) * (0.6 + 0.4*t);
         }
         c += sl * vec3(0.02, 0.025, 0.03) * pow(max(n.y, 0.0), 3.0);
+        // светящийся мох у кромки верхнего выхода: пятнами, тускло, гуще у самого края
+        if (uHintMode > 0.5) for (int i = 0; i < 8; i++) {
+          vec4 h = uHint[i];
+          if (h.w <= 0.0) continue;
+          float k = 1.0 - smoothstep(h.w * 0.25, h.w, length(vW - h.xyz));
+          if (k <= 0.0) continue;
+          if (uHintMode > 1.5) { c += vec3(0.07, 0.2, 0.26) * k * k * (0.9 + 0.1*sin(uTime*0.8)); continue; }   // тусклое свечение камня, без пятен
+          float sp = smoothstep(0.52, 0.72, vnoise(vW.xz * 1.9 + vW.y * 1.3) * 0.7 + vnoise(vW.zy * 3.1 + 7.0) * 0.3);
+          c = mix(c, vec3(0.09, 0.32, 0.25) * (0.7 + 0.5 * sp), k * 0.35 * (0.3 + 0.7*sp));
+          c += vec3(0.12, 0.75, 0.52) * k * sp * (0.85 + 0.15*sin(uTime*1.3 + vW.x));
+        }
         gl_FragColor = vec4(applyFog(c, vW), 1.0);
       }`,
   });
@@ -154,8 +167,30 @@ function caveMaterial() {
 // ---- лучи света сверху (05.12): из дыр и трещин в своде над верхними выходами залов. Ориентир: видишь луч —
 // туда можно залезть. Одна полупрозрачная труба (без настоящих ламп) + пылинки, медленно оседающие в луче.
 const BEAM_U = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
+const HINT_U = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
+// подсказка у верхних выходов (06.12, выбор ещё не сделан): beam — луч, moss — светящийся мох, spores — споры-светлячки
+const HINT = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('hint')) || 'moss';
+// споры: медленно кружат у кромки выхода, тусклые
+function hintSpores(list) {
+  if (HINT !== 'spores' || !list.length) return [];
+  const n = LITE ? 24 : 40, pos = new Float32Array(list.length * n * 3), ap = new Float32Array(list.length * n * 4);
+  list.forEach((h, j) => { for (let k = 0; k < n; k++) { const i = j * n + k, a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * h.r * 0.8;
+    pos.set([h.p[0] + Math.cos(a) * r, h.p[1] - 1 + Math.random() * 3.5, h.p[2] + Math.sin(a) * r], i * 3); ap.set([Math.random() * 6, Math.random() * 6, 0.5 + Math.random(), 0], i * 4); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aP', new THREE.BufferAttribute(ap, 4));
+  g.computeBoundingSphere();
+  const m = mat({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `attribute vec4 aP; varying float vA;
+      void main(){
+        vec3 p = position + vec3(sin(uTime*0.35*aP.z + aP.x)*0.9, sin(uTime*0.5*aP.z + aP.y)*0.5, cos(uTime*0.3*aP.z + aP.y)*0.9);
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vA = (0.55 + 0.45*sin(uTime*1.7*aP.z + aP.x*3.0)) * exp(-length(mv.xyz) / 40.0);
+        gl_PointSize = clamp(110.0 / -mv.z, 2.0, 9.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `varying float vA; void main(){ float a = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vec3(0.45, 0.95, 0.7) * a * vA * 1.5, 1.0); }` });
+  const pts = new THREE.Points(g, m); pts.renderOrder = 6; pts.layers.set(1); return [pts];
+}
 function beamMeshes(list) {
   const out = [];
+  if (HINT !== 'beam') return out;
   const m = mat({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: /* glsl */ `varying vec3 vW; varying vec3 vN; varying float vH;
@@ -234,6 +269,8 @@ export function buildMines(scene) {
   group = new THREE.Group(); group.userData.mine = true;
   group.add(pitFloor());
   for (const m of beamMeshes(W.plan.beams || [])) group.add(m);
+  for (const m of hintSpores(W.plan.hints || [])) group.add(m);
+  (W.plan.hints || []).slice(0, 8).forEach((h, i) => HINT_U[i].set(h.p[0], h.p[1], h.p[2], h.r));
   DOMES = (W.plan.domes || []).map((d) => ({ ...d, R: Math.max(d.rx, d.rz) }));
   scene.add(group);
   J = sparseJob(W, CELL);
