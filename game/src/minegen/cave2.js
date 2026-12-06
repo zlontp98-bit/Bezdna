@@ -44,9 +44,15 @@ export const PLAN2 = {
   // chimney — дыра в своде у стены (низ дыры на up м, к ней завал-ступени), над ней галерея на gal м и ход pts.
   // dir — направление от центра зала. dome — гладкий скат под уступом. Над верхними выходами — лучи света.
   climb: {
-    lines: ['L3'],
+    lines: ['L1', 'L2', 'L3'],
+    // гладкие купола на большом спуске: зал (0/1), t — доля по длине, o — сдвиг вбок (доля полуширины), над основой на top м
+    slopeDomes: [[0, 0.3, 0.45, 15], [0, 0.62, -0.5, 14], [0, 0.85, 0.3, 13], [1, 0.3, -0.45, 15], [1, 0.65, 0.5, 14]],
     uppers: [
-      { hall: 'L3', name: 'U3a', kind: 'ledge', dir: [-0.62, -0.78], up: 9, hw: 3.4, hh: 4.6, dome: true, pts: [[-20, -224, -290], [-48, -229, -292], [-72, -236, -287]] },
+      { hall: 'L1', name: 'U1a', kind: 'ledge', dir: [1, 0.25], up: 9, hw: 3.4, hh: 4.6, dome: true, pts: [[124, -191, -148], [120, -193, -128], [104, -196, -114], [96, -197, -116]] },
+      { hall: 'L1', name: 'U1b', kind: 'chimney', dir: [-1, -0.1], up: 10.6, gal: 16, r: 2.6, hw: 3, hh: 4.2, side: 1, pts: [[78, -184, -170], [62, -190, -182], [50, -199, -198], [48, -204, -207]] },
+      { hall: 'L2', name: 'U2a', kind: 'ledge', dir: [-1, -0.2], up: 9, hw: 3.4, hh: 4.6, dome: true, pts: [[-190, -192, -100], [-186, -195, -120], [-164, -202, -134], [-134, -207, -135]] },
+      { hall: 'L2', name: 'U2b', kind: 'chimney', dir: [1, 0.3], up: 10.6, gal: 16, r: 2.6, hw: 3, hh: 4.2, side: -1, pts: [[-134, -186, -64], [-132, -190, -40], [-142, -194, -18]] },
+      { hall: 'L3', name: 'U3a', kind: 'ledge', dir: [-0.62, -0.78], up: 9, hw: 3.4, hh: 4.6, dome: true, pts: [[-20, -224, -290], [-48, -229, -292], [-66, -235, -289], [-81, -241, -282]] },
       { hall: 'L3', name: 'U3b', kind: 'chimney', dir: [-0.55, 0.83], up: 10.6, gal: 16, r: 2.6, hw: 3, hh: 4.2, side: -1, pts: [[2, -213, -233], [5, -208, -212], [5, -207, -203]] },
     ],
   },
@@ -309,7 +315,7 @@ export function buildCave2(seed = 3, opts = {}) {
   const crossers = [], CL = new Set([...CLB.lines, ...uppers.map((u) => u.name)]), DECK = ['step', 'gap', 'pile', 'wall', 'step', 'gap', 'step', 'pile', 'wall', 'gap'];
   let deckI = 0;
   for (const s of segs) {
-    if (s.kind !== 'line' || s.bottom || s.link || s.desc || !CL.has(s.line)) continue;
+    if ((s.kind !== 'line' && s.kind !== 'slit') || s.bottom || s.link || s.desc || !CL.has(s.line)) continue;
     const ux = (s.b[0] - s.a[0]) / s.len, uz = (s.b[2] - s.a[2]) / s.len;
     const fyAt = (al) => s.a[1] + (s.b[1] - s.a[1]) * Math.max(0, Math.min(1, al / s.len));
     const own = (e) => Math.hypot(e[0] - s.a[0], e[2] - s.a[2]) < 1 || Math.hypot(e[0] - s.b[0], e[2] - s.b[2]) < 1;
@@ -318,18 +324,18 @@ export function buildCave2(seed = 3, opts = {}) {
     for (let d = R(rU, [6, 9]); d < s.len - 6;) {
       const x = s.a[0] + ux * d, z = s.a[2] + uz * d, y = fyAt(d);
       const bad = inPuzzle(s, d - 5, d + 5) || inSlope(x, y, z) || nearRoom(x, z) || (!s.upper && nearNode(x, y, z)) || ends.some((e) => Math.hypot(e[0] - x, e[2] - z) < s.hw + 5 && Math.abs(e[1] - y) < 10)
-        || chokes.some((c) => c.s === s && Math.abs(c.d - d) < 16) || (s.drop && d / s.len > 0.4 && d / s.len < 0.8);
+        || chokes.some((c) => c.s === s && Math.abs(c.d - d) < 16) || segs.some((o) => o !== s && o.drop && segInfo([x, y, z], o.a, o.b).hd < o.hw + 8 && segInfo([x, y, z], o.a, o.b).t > 0.3) || (s.drop && d / s.len > 0.4 && d / s.len < 0.8);
       if (bad) { d += 2; continue; }
       // на россыпи — только уступ или стенка (в провал насыплются камни, груда сольётся с россыпью)
       const onScree = scree.some((q) => q.s === s && d > q.a0 - 5 && d < q.a1 + 5);
-      let type = DECK[deckI++ % DECK.length]; if ((s.upper || onScree) && type === 'pile') type = 'step'; if (onScree && type === 'gap') type = 'step';
+      let type = s.kind === 'slit' ? 'step' : DECK[deckI++ % DECK.length]; if ((s.upper || onScree) && type === 'pile') type = 'step'; if (s.upper && type === 'wall') type = 'step';   // в низком верхнем ходе стенка упрётся в свод if (onScree && type === 'gap') type = 'step';
       const c = { s, d, ux, uz, type, hw: s.hw, x, z, y };
       if (type === 'step') { c.h = R(rU, [1.25, 1.6]); c.th = R(rU, [2.5, 5]); }
       else if (type === 'wall') { c.h = R(rU, [3.6, 5.2]); c.th = R(rU, [3, 5]); }
       else if (type === 'gap') { c.w = R(rU, [2.4, 3.4]); c.D = R(rU, [4, 6]); }
       else c.th = 5;
       const rr = s.hw + 9; c.box = [x - rr, x + rr, z - rr, z + rr];
-      crossers.push(c); d += R(rU, [8, 12]) + (c.th || c.w) / 2;
+      crossers.push(c); d += R(rU, [7, 10]) + (c.th || c.w) / 2;
     }
   }
   // залы: груда глыб посередине — уступами по 1,3 м по кругу (залезть наверх и оглядеться), по краям гиганты
@@ -374,6 +380,15 @@ export function buildCave2(seed = 3, opts = {}) {
       beams.push({ a: [u.hole[0], fl + u.gal + 4, u.hole[2]], b: [u.hole[0], fl, u.hole[2]], r0: u.r * 0.75, r1: u.r * 1.25 });
       hints.push({ p: [u.hole[0], fl + u.up + 2.5, u.hole[2]], r: 6 });
     }
+  }
+  // гладкие купола на большом спуске: стоят среди камней-холмов, внизу — площадка (ниже по склону)
+  for (const [qi, t, o, top] of CLB.slopeDomes || []) {
+    const q = P.slopes[qi]; if (!q) continue;
+    const ux = q.b[0] - q.a[0], uz = q.b[2] - q.a[2], L = Math.hypot(ux, uz), vx = -uz / L, vz = ux / L, hw = q.w / 2;
+    const x = q.a[0] + ux * t + vx * o * hw, z = q.a[2] + uz * t + vz * o * hw, base = q.a[1] + (q.b[1] - q.a[1]) * t;
+    const b = add(1, 9, x, 0, z, { cuts: [], lump: 0, slick: true, col: true, k: 1.2 }, rU);
+    b.rx = R(rU, [8, 10]); b.rz = R(rU, [7, 9]); b.ry = R(rU, [8, 10]); b.top = 0.96; b.tilt = 0; b.yaw = rU() * Math.PI; b.y = base + top - b.ry * b.top;
+    domes.push({ b, slope: true });
   }
   // окно: ступени-глыбы до порога
   for (const w of P.windows) {
@@ -524,7 +539,7 @@ export function buildCave2(seed = 3, opts = {}) {
     c.ref = c.type === 'gap' ? ok.reduce((p, q) => p + q, 0) / ok.length : Math.max(...ok); if (c.h) c.top = c.ref + c.h;
   }
   crOn = true;
-  for (const { b, u } of domes) {   // порог уступа: настоящий пол в 2 м вглубь хода
+  for (const { b, u } of domes) if (u) {   // порог уступа: настоящий пол в 2 м вглубь хода
     const st = u.start, p = [st[0] + u.dx * 2, st[1], st[2] + u.dz * 2], lip = floorNear(p);
     b.y = lip - 1.7 - b.ry * b.top; u.lip = lip;
   }
@@ -592,7 +607,7 @@ export function buildCave2(seed = 3, opts = {}) {
     // наклонные залы спуска: камни-холмы как в Альпах PEAK (замеры 30.11: длина 19–74 м, медиана 35; внизу крупнее;
     // центр внутри соседа у 70 %; верхушки плоские — треть поверхности ровная). Бросаем сверху вниз слоями:
     // гиганты → крупные → средние в щели → мелочь. Входы и выход не заваливаем.
-    const mouths = [[[-108, -235, -236], [-100, -236, -252], 9], [[-112, -352, -212], [-125, -352, -212], 9], ...uppers.map((u) => { const e = u.pts[u.pts.length - 1]; return [e, [e[0] - 6, e[1] - 4, e[2]], 8]; })];
+    const mouths = [[[-108, -235, -236], [-100, -236, -252], 9], [[-112, -352, -212], [-125, -352, -212], 9], ...uppers.map((u) => { const e = u.pts[u.pts.length - 1]; return [e, [e[0] - 6, e[1] - 4, e[2]], 8]; }), ...domes.filter((d) => d.slope).map(({ b }) => [[b.x, b.y, b.z], [b.x, b.y + b.ry, b.z], Math.max(b.rx, b.rz) + 1])];
     for (const [qi, q] of P.slopes.entries()) {
       const ux = q.b[0] - q.a[0], uz = q.b[2] - q.a[2], L = Math.hypot(ux, uz), u = [ux / L, 0, uz / L], v = [-uz / L, 0, ux / L];
       const half = (t0, t1) => { const m = (t0 + t1) / 2; return { c: [q.a[0] + ux * m, q.a[1] + (q.b[1] - q.a[1]) * m + q.h * 0.85, q.a[2] + uz * m], u, v, su: L * (t1 - t0) / 2, sv: q.w * 0.46, dir: [0, -1, 0], jit: 0.08 }; };
