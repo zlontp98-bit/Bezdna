@@ -202,6 +202,7 @@ const WALK = 5.2, RUN = 8.6, GRAV = 27, JUMP = 9.4;
 // так герой не попадает в петлю «зашёл — съехал — зашёл», от которой его дёргало
 const MAX_SLOPE = 0.9;
 const SLIDE_IN = 1.05, SLIDE_OUT = 0.8;
+const SLICK_IN = 0.58, SLICK_OUT = 0.42, SLICK_ST = 2;   // гладкий скат: tg 30° / 23°, руки устают вдвое
 const CLIMBV = 2.2, CLIMB = 2.5, STEEP = 0.77, SWIM = 2.6, SWIM_FAST = 4.0;
 // толщина тела у стен: радиус, высота «стены» (круче ~65° на длине радиуса) и куда щупаем
 // Порог до STEP герой перешагивает сам (картинка поднимается плавно), выше — перелезает.
@@ -965,7 +966,8 @@ export class Player {
     if (this.climbing) {
       if (!wasClimb && this.tired) { this.letGo(); return; } // без сил — не держимся
       const my = this.climbMy || 0, amt = this.climbAmt || 0;
-      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1));   // climbMul — липкая смола (starter.js)
+      const slick = this.slickAt && this.slickAt(this.pos.x, this.pos.y, this.pos.z) ? SLICK_ST : 1;
+      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1) * slick);   // climbMul — липкая смола (starter.js)
       if (this.st <= 0) { this.letGo(); return; }
     } else if (wasClimb && inp.jump && !this.mantle) this.spend(ST.push);   // оттолкнулись от стены
     if (this.mantle && !wasMantle) this.spend(ST.mantle);
@@ -1053,8 +1055,11 @@ export class Player {
       const fs = this.footSlope();
       // застряли в узкой крутой выемке (съезжать некуда) — разрешаем стоять и прыгать
       const wedged = Math.hypot(p.x - this.wedge.x, p.z - this.wedge.z) < 0.6;
-      if (this.sliding) { if (fs < SLIDE_OUT || wedged) { this.sliding = false; if (Math.hypot(v.x, v.z) > 5) this.slideOut = 0.7; } }
-      else if (fs > SLIDE_IN && !wedged && this.slideGrace <= 0) this.sliding = true;
+      // гладкий скат в пещере (05.12): съезжаем уже круче 30° (обычный камень — круче 46°)
+      const slick = this.onSlick = !!(this.slickAt && this.slickAt(p.x, p.y, p.z));
+      const sIn = slick ? SLICK_IN : SLIDE_IN, sOut = slick ? SLICK_OUT : SLIDE_OUT;
+      if (this.sliding) { if (fs < sOut || wedged) { this.sliding = false; if (Math.hypot(v.x, v.z) > 5) this.slideOut = 0.7; } }
+      else if (fs > sIn && !wedged && this.slideGrace <= 0) this.sliding = true;
     } else this.sliding = false;
     if (this.sliding) {
       // скорость раскладываем на «вниз по склону» и «поперёк»: вниз разгоняемся,

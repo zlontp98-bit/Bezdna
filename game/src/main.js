@@ -26,7 +26,7 @@ import { Jellies } from './jelly.js';
 import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
-import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull } from './cave.js';
+import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick } from './cave.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -239,6 +239,7 @@ async function build() {
   chest = new Chests(scene, STACKS, flora.trees, player, inv, world, toast);
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
+  player.slickAt = caveSlick;   // гладкие скаты в пещере (05.12)
   player.slime = deep.puddles;   // лужи слизи от раздавленных грибов — скользкие
   deep.extraLights = [...TUN_LIGHTS, ...MINE_LIGHTS];   // огоньки в туннелях и шахтах
   jelly = new Jellies(scene, player, inv, world, toast);

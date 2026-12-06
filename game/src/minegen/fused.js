@@ -37,7 +37,8 @@ export function makeBoulder(r, tier, sz, x, y, z, extra = {}) {
 export function boulderD(b, x, y, z) {
   let dx = x - b.x, dy = y - b.y, dz = z - b.z;
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let lx = dx * c + dz * s, lz = -dx * s + dz * c;
-  const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); const ly = dy * ct - lx * st; lx = lx * ct + dy * st;
+  const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); let ly = dy * ct - lx * st; lx = lx * ct + dy * st;
+  if (b.col && ly < 0) ly = 0;                                    // столб вниз (гладкий скат): под куполом нет пустоты
   const k0 = Math.hypot(lx / b.rx, ly / b.ry, lz / b.rz), k1 = Math.hypot(lx / (b.rx * b.rx), ly / (b.ry * b.ry), lz / (b.rz * b.rz));
   let d = k0 * (k0 - 1) / (k1 || 1e-6);                          // приближённое расстояние до эллипсоида
   const m = Math.min(b.rx, b.ry, b.rz), w = m * 0.75;

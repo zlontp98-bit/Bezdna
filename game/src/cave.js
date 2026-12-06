@@ -95,13 +95,16 @@ function caveMaterial() {
   const ld = new THREE.TextureLoader(), tx = (f) => { const t = ld.load('./assets/minegen/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   return mat({
     defines: LITE ? { LITE: 1 } : {},
-    uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') } },
+    uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') }, uBeam: { value: BEAM_U }, uHint: { value: HINT_U }, uHintMode: { value: HINT === 'moss' ? 1 : HINT === 'glow' ? 2 : 0 } },
     vertexShader: /* glsl */ `
-      attribute vec2 aB; varying vec2 vB; varying vec3 vW; varying vec3 vN;
-      void main(){ vW = position; vN = normal; vB = aB; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+      attribute vec3 aB; varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
+      void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tF, tC, tV, tR;
-      varying vec2 vB; varying vec3 vW; varying vec3 vN;
+      uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
+      uniform vec4 uHint[8];   // верхние выходы: x, y, z, радиус — светящийся мох у кромки
+      uniform float uHintMode;
+      varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       float tri(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy*s).r*w.x + texture2D(t, p.xz*s).r*w.y + texture2D(t, p.xy*s).r*w.z; }
       void main(){
         vec3 n = normalize(vN);
@@ -123,6 +126,9 @@ function caveMaterial() {
         vec3 alb = vec3(0.16*(1.0 + 0.08*(h - 0.5)), 0.162, 0.18*(1.0 - 0.08*(h - 0.5))) * k * max(0.0, 1.0 + 1.5*(t - 1.0));
         alb = mix(alb, vec3(0.3, 0.28, 0.25) * cr * (0.5 + alb.g*2.0), up * isB * 0.6);
         alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
+        // гладкий скат (05.12): светлый, ровный, без крошки — видно издалека, что по нему не взбежать
+        float sl = smoothstep(0.3, 0.9, vS);
+        alb = mix(alb, vec3(0.36, 0.37, 0.4) * (0.55 + 0.45*pow(ao, 0.7)) * (0.94 + 0.12*rk), sl);
         float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
         vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 1.1*mouth);
         // грот у озера: на полу у входа мох и трава с берега, к 8–10 м от порога сходят на нет
@@ -135,9 +141,111 @@ function caveMaterial() {
           vec3 vc = mix(vec3(1.0, 0.45, 0.12), vec3(0.2, 0.85, 0.9), step(0.7, vnoise(vW.xz/23.0 + 5.0 + vW.y*0.03)));
           c += vc * (line * 1.6 + 0.03) * zone;
         }
+        // пятно света под лучом сверху
+        for (int i = 0; i < 8; i++) {
+          vec4 b = uBeam[i];
+          if (b.w <= 0.0) continue;
+          float k = (1.0 - smoothstep(b.w*0.5, b.w*1.7, length(vW.xz - b.xy))) * step(b.z - 2.0, vW.y);
+          c += vec3(0.16, 0.26, 0.36) * k * (0.35 + 0.65*max(n.y, 0.0)) * (0.6 + 0.4*t);
+        }
+        c += sl * vec3(0.02, 0.025, 0.03) * pow(max(n.y, 0.0), 3.0);
+        // светящийся мох у кромки верхнего выхода: пятнами, тускло, гуще у самого края
+        if (uHintMode > 0.5) for (int i = 0; i < 8; i++) {
+          vec4 h = uHint[i];
+          if (h.w <= 0.0) continue;
+          float k = 1.0 - smoothstep(h.w * 0.25, h.w, length(vW - h.xyz));
+          if (k <= 0.0) continue;
+          if (uHintMode > 1.5) { c += vec3(0.07, 0.2, 0.26) * k * k * (0.9 + 0.1*sin(uTime*0.8)); continue; }   // тусклое свечение камня, без пятен
+          float sp = smoothstep(0.52, 0.72, vnoise(vW.xz * 1.9 + vW.y * 1.3) * 0.7 + vnoise(vW.zy * 3.1 + 7.0) * 0.3);
+          c = mix(c, vec3(0.09, 0.32, 0.25) * (0.7 + 0.5 * sp), k * 0.35 * (0.3 + 0.7*sp));
+          c += vec3(0.12, 0.75, 0.52) * k * sp * (0.85 + 0.15*sin(uTime*1.3 + vW.x));
+        }
         gl_FragColor = vec4(applyFog(c, vW), 1.0);
       }`,
   });
+}
+// ---- лучи света сверху (05.12): из дыр и трещин в своде над верхними выходами залов. Ориентир: видишь луч —
+// туда можно залезть. Одна полупрозрачная труба (без настоящих ламп) + пылинки, медленно оседающие в луче.
+const BEAM_U = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
+const HINT_U = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
+// подсказка у верхних выходов (06.12, выбор ещё не сделан): beam — луч, moss — светящийся мох, spores — споры-светлячки
+const HINT = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('hint')) || 'moss';
+// споры: медленно кружат у кромки выхода, тусклые
+function hintSpores(list) {
+  if (HINT !== 'spores' || !list.length) return [];
+  const n = LITE ? 24 : 40, pos = new Float32Array(list.length * n * 3), ap = new Float32Array(list.length * n * 4);
+  list.forEach((h, j) => { for (let k = 0; k < n; k++) { const i = j * n + k, a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * h.r * 0.8;
+    pos.set([h.p[0] + Math.cos(a) * r, h.p[1] - 1 + Math.random() * 3.5, h.p[2] + Math.sin(a) * r], i * 3); ap.set([Math.random() * 6, Math.random() * 6, 0.5 + Math.random(), 0], i * 4); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aP', new THREE.BufferAttribute(ap, 4));
+  g.computeBoundingSphere();
+  const m = mat({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `attribute vec4 aP; varying float vA;
+      void main(){
+        vec3 p = position + vec3(sin(uTime*0.35*aP.z + aP.x)*0.9, sin(uTime*0.5*aP.z + aP.y)*0.5, cos(uTime*0.3*aP.z + aP.y)*0.9);
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vA = (0.55 + 0.45*sin(uTime*1.7*aP.z + aP.x*3.0)) * exp(-length(mv.xyz) / 40.0);
+        gl_PointSize = clamp(110.0 / -mv.z, 2.0, 9.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `varying float vA; void main(){ float a = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vec3(0.45, 0.95, 0.7) * a * vA * 1.5, 1.0); }` });
+  const pts = new THREE.Points(g, m); pts.renderOrder = 6; pts.layers.set(1); return [pts];
+}
+function beamMeshes(list) {
+  const out = [];
+  if (HINT !== 'beam') return out;
+  const m = mat({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `varying vec3 vW; varying vec3 vN; varying float vH;
+      void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; vN = normalize(mat3(modelMatrix) * normal); vH = uv.y; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+    fragmentShader: /* glsl */ `varying vec3 vW; varying vec3 vN; varying float vH;
+      void main(){
+        vec3 v = normalize(cameraPosition - vW);
+        float f = pow(abs(dot(normalize(vN), v)), 2.2);          // в середине луча ярче, края мягкие
+        float h = smoothstep(0.0, 0.25, vH) * (0.55 + 0.45*vH);  // к полу тает
+        float fl = 0.85 + 0.15*sin(uTime*0.7 + vW.y*0.4);
+        float fade = exp(-length(cameraPosition - vW) / 70.0);
+        gl_FragColor = vec4(vec3(0.45, 0.68, 0.95) * f * h * fl * 0.32 * fade, 1.0);
+      }`,
+  });
+  const dm = mat({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: {},
+    vertexShader: /* glsl */ `attribute vec4 aP; varying float vA;
+      void main(){
+        float H = aP.w, y = mod(position.y - uTime*(0.25 + 0.2*aP.z), H);
+        vec3 p = vec3(position.x + sin(uTime*0.3 + aP.x)*0.4, y, position.z + cos(uTime*0.27 + aP.y)*0.4);
+        vec4 w = modelMatrix * vec4(p, 1.0), mv = viewMatrix * w;
+        vA = smoothstep(0.0, 2.0, y) * smoothstep(H, H - 4.0, y) * exp(-length(mv.xyz) / 45.0);
+        gl_PointSize = clamp(60.0 / -mv.z, 1.0, 5.0); gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = 1.0 - smoothstep(0.2, 0.5, length(q)); gl_FragColor = vec4(vec3(0.7, 0.85, 1.0) * a * vA * 0.6, 1.0); }`,
+  });
+  list.forEach((b, i) => {
+    const H = b.a[1] - b.b[1];
+    const g = new THREE.CylinderGeometry(b.r0, b.r1, H, 20, 1, true);
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, (b.a[2] + b.b[2]) / 2);
+    const dx = b.a[0] - b.b[0], dz = b.a[2] - b.b[2]; mesh.rotation.set(dz / H, 0, -dx / H);   // чуть наклонён, если верх сдвинут
+    mesh.frustumCulled = true; mesh.renderOrder = 5; mesh.layers.set(1); out.push(mesh);
+    const n = LITE ? 30 : 60, pos = new Float32Array(n * 3), ap = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * (b.r0 + b.r1) * 0.45;
+      pos.set([Math.cos(a) * r, Math.random() * H, Math.sin(a) * r], k * 3); ap.set([Math.random() * 6, Math.random() * 6, Math.random(), H], k * 4);
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('aP', new THREE.BufferAttribute(ap, 4));
+    pg.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, H / 2, 0), H);
+    const pts = new THREE.Points(pg, dm); pts.position.set(b.b[0], b.b[1], b.b[2]); pts.renderOrder = 6; pts.layers.set(1); out.push(pts);
+    if (i < 8) BEAM_U[i].set(b.b[0], b.b[2], b.b[1], (b.r0 + b.r1) / 2);
+  });
+  return out;
+}
+// гладкие скаты: стоишь на куполе — скользко (player.js: съезжаешь круче 30°, руки устают вдвое)
+let DOMES = [];
+export function caveSlick(x, y, z) {
+  for (const d of DOMES) {
+    const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz > (d.R + 1.5) ** 2) continue;
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), lx = dx * c + dz * s, lz = -dx * s + dz * c, ly = y - d.y;
+    if (Math.hypot(lx / (d.rx + 1.2), ly / (d.ry + 1.2), lz / (d.rz + 1.2)) < 1 && ly < d.ry * d.top + 0.8) return true;
+  }
+  return false;
 }
 // красное облако вместо дна ямы: плоскость под облаком; цвет даёт красная мгла (mineFog)
 function pitFloor() {
@@ -160,6 +268,10 @@ export function buildMines(scene) {
   if (U.uPit) { U.uPit.value.set(PIT.x, PIT.z, 1, 0); U.uPitR.value.set(PIT.rx, PIT.rz, PIT.cloud, 0); }
   group = new THREE.Group(); group.userData.mine = true;
   group.add(pitFloor());
+  for (const m of beamMeshes(W.plan.beams || [])) group.add(m);
+  for (const m of hintSpores(W.plan.hints || [])) group.add(m);
+  (W.plan.hints || []).slice(0, 8).forEach((h, i) => HINT_U[i].set(h.p[0], h.p[1], h.p[2], h.r));
+  DOMES = (W.plan.domes || []).map((d) => ({ ...d, R: Math.max(d.rx, d.rz) }));
   scene.add(group);
   J = sparseJob(W, CELL);
   buildMines.world = W; buildMines.job = J;
@@ -194,17 +306,19 @@ function makeMeshes() {
     let l = buckets.get(key); if (!l) buckets.set(key, l = []);
     l.push(idx[t], idx[t + 1], idx[t + 2]);
   }
+  const slick = new Set((W.plan.domes || []).map((d) => d.id));
   const material = caveMaterial(), remap = new Int32Array(pos.length / 3).fill(-1);
   for (const list of buckets.values()) {
     const vs = [];
     for (const v of list) if (remap[v] < 0) { remap[v] = vs.length; vs.push(v); }
-    const n = vs.length, p = new Float32Array(n * 3), q = new Float32Array(n * 3), ab = new Float32Array(n * 2);
+    const n = vs.length, p = new Float32Array(n * 3), q = new Float32Array(n * 3), ab = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const v = vs[i];
       p[i * 3] = pos[v * 3]; p[i * 3 + 1] = pos[v * 3 + 1]; p[i * 3 + 2] = pos[v * 3 + 2];
       q[i * 3] = nor[v * 3]; q[i * 3 + 1] = nor[v * 3 + 1]; q[i * 3 + 2] = nor[v * 3 + 2];
-      ab[i * 2] = 1 - ao[v];                            // aB.x — затенение щелей (AO по полю)
-      const w = who[v]; ab[i * 2 + 1] = w < 0 ? 0 : 0.5 + 0.5 * (((w * 2654435761) >>> 0) / 4294967296);   // aB.y — глыба (оттенок) или 0 — земля
+      ab[i * 3] = 1 - ao[v];                            // aB.x — затенение щелей (AO по полю)
+      const w = who[v]; ab[i * 3 + 1] = w < 0 ? 0 : 0.5 + 0.5 * (((w * 2654435761) >>> 0) / 4294967296);   // aB.y — глыба (оттенок) или 0 — земля
+      ab[i * 3 + 2] = slick.has(w) ? 1 : 0;   // aB.z — гладкий скат
     }
     const ix = n > 65535 ? new Uint32Array(list.length) : new Uint16Array(list.length);
     for (let i = 0; i < list.length; i++) ix[i] = remap[list[i]];
@@ -212,7 +326,7 @@ function makeMeshes() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(q, 3));
-    g.setAttribute('aB', new THREE.BufferAttribute(ab, 2));
+    g.setAttribute('aB', new THREE.BufferAttribute(ab, 3));
     g.setIndex(new THREE.BufferAttribute(ix, 1));
     const m = chunkMesh(g, material);
     m.userData.mine = true; m.userData.r = g.boundingSphere.radius;

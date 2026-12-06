@@ -105,7 +105,7 @@ export function sparseJob(W, cell = 1.2, B = 8) {
         nor[cur * 3] = gx; nor[cur * 3 + 1] = gy; nor[cur * 3 + 2] = gz;
         let a2 = 0; for (const s of [0.8, 2, 4]) a2 += Math.min(1, Math.max(0, sample(x + gx * s, y + gy * s, z + gz * s) / s));
         ao[cur] = a2 / 3;
-        if (gy > 0.45) { W.field(x, y, z, o); who[cur] = o.who; evals++; }
+        if (gy > 0.45 || (W.slickNear && W.slickNear(x, y, z))) { W.field(x, y, z, o); who[cur] = o.who; evals++; }   // гладкий скат — и по бокам
         if ((cur & 1023) === 0 && tick()) { cur++; return false; }
       }
       return true;

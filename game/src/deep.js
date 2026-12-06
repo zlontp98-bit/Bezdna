@@ -459,7 +459,7 @@ function planCave(W, out, colliders, rnd) {
   }
   { const WL = PLAN2.well; for (let i = 0; i < 10; i++) { const a = rnd() * TAU, d = rnd() * WL.r * 0.85; spots.push([WL.c[0] + Math.cos(a) * d, WL.top - (i + rnd()) * (WL.top - WL.floor) / 10, WL.c[1] + Math.sin(a) * d]); } }
   for (const rm of P.rooms) for (let i = 0; i < 3; i++) { const a = rnd() * TAU, d = rnd() * rm.r * 0.8; spots.push([rm.c[0] + Math.cos(a) * d, rm.c[1] + rm.h * 0.6, rm.c[2] + Math.sin(a) * d]); }
-  for (const bo of W.boulders) if (bo.y > -1e4 && rnd() < 0.45) spots.push([bo.x + (rnd() - 0.5) * bo.rx, bo.y + bo.ry + 3, bo.z + (rnd() - 0.5) * bo.rz]);
+  for (const bo of W.boulders) if (bo.y > -1e4 && rnd() < 0.45 && !bo.slick) spots.push([bo.x + (rnd() - 0.5) * bo.rx, bo.y + bo.ry + 3, bo.z + (rnd() - 0.5) * bo.rz]);
   let nCl = 0;
   for (const sp of spots) {
     let [cx, cy, cz] = sp;
@@ -508,7 +508,7 @@ function planCave(W, out, colliders, rnd) {
   // жёлтые на верхушках высоких глыб: верх на 7+ м выше пола рядом с глыбой
   const tops = [];
   for (const bo of W.boulders) {
-    if (bo.y < -1e4 || bo.y > GOLD.below) continue;
+    if (bo.y < -1e4 || bo.y > GOLD.below || bo.slick) continue;   // на гладкий скат кристаллы не ставим
     const x = bo.x, z = bo.z, t = floor(x, bo.y + bo.ry + 4, z, bo.ry * 2 + 6);
     if (t === null || !inBox(x, t, z) || inPit(x, t, z)) continue;
     let low = Infinity;
