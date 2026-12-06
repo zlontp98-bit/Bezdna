@@ -9,6 +9,7 @@ import { SWING } from './player.js';
 import { sfx } from './sound.js';
 import { objId, RULES } from './world.js';
 import { PLAN2 } from './minegen/cave2.js';
+import { boulderD } from './minegen/fused.js';
 const NO_TRIS = new Float32Array(0); // верх отдельно не передаём: всё тело — в full
 
 // Глубина: светящиеся кристаллы, грибы и рудные камни на глыбах поля.
@@ -434,7 +435,9 @@ function planCave(W, out, colliders, rnd) {
   const used = [];
   const free = (x, y, z, r) => { for (const q of used) if (Math.abs(q[1] - y) < 4 && Math.hypot(q[0] - x, q[2] - z) < q[3] + r) return false; return true; };
   // ровная площадка: пол в 4 точках вокруг почти на той же высоте, сверху свободно
+  const slick = (W.plan.domes || []);
   const flatAt = (x, y, z, r, h) => {
+    for (const d of slick) if (Math.abs(x - d.x) < d.rx + 4 && Math.abs(z - d.z) < d.rx + 4 && boulderD(d, x, y, z) < 2.5) return false;   // на гладком скате кристаллов нет
     for (let i = 0; i < 4; i++) {
       const a = i * Math.PI / 2 + 0.4, q = floor(x + Math.cos(a) * r, y + 0.8, z + Math.sin(a) * r, 2.2);
       if (q === null || Math.abs(q - y) > 0.3 + r * 0.2) return false;

@@ -38,6 +38,10 @@ export function boulderD(b, x, y, z) {
   let dx = x - b.x, dy = y - b.y, dz = z - b.z;
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let lx = dx * c + dz * s, lz = -dx * s + dz * c;
   const ct = Math.cos(b.tilt), st = Math.sin(b.tilt); let ly = dy * ct - lx * st; lx = lx * ct + dy * st;
+  if (b.shape === 'pipe') {   // (06.12) гладкий скат-«рампа»: вогнутая дуга от пола (полого) к уступу (отвесно)
+    const R = b.R, u = -lx, h = dy, w = Math.abs(lz) - b.W / 2;
+    return smax(Math.max(R - Math.hypot(u - R, h - R), u - R, h - R), w, 1.5);
+  }
   if (b.col && ly < 0) ly = 0;                                    // столб вниз (гладкий скат): под куполом нет пустоты
   const k0 = Math.hypot(lx / b.rx, ly / b.ry, lz / b.rz), k1 = Math.hypot(lx / (b.rx * b.rx), ly / (b.ry * b.ry), lz / (b.rz * b.rz));
   let d = k0 * (k0 - 1) / (k1 || 1e-6);                          // приближённое расстояние до эллипсоида

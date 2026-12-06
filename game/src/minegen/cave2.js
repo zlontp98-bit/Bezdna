@@ -361,8 +361,10 @@ export function buildCave2(seed = 3, opts = {}) {
     const m = u.room, fl = m.c[1], a0 = Math.atan2(u.dz, u.dx);
     if (u.kind === 'ledge') {
       if (u.dome) {
-        const R1 = m.r * 0.95 - 2.2, b = add(1, 7, m.c[0] + u.dx * R1, 0, m.c[2] + u.dz * R1, { cuts: [], lump: 0, slick: true, col: true, k: 1 }, rU);
-        b.rx = 7.5; b.rz = 6.5; b.ry = 8.5; b.top = 0.97; b.tilt = 0; b.yaw = a0; b.y = fl + u.up - 1.7 - b.ry * b.top; domes.push({ b, u });
+        // (06.12) не купол-яйцо, а вогнутая гладкая «рампа» у стены под уступом: внизу полого (забежать),
+        // выше круче 30° — съезжаешь, верх отвесный — только хват (руки ×2). Вросла в пол и стену.
+        const Rw = m.r * 0.95, b = add(1, 7, m.c[0] + u.dx * Rw, 0, m.c[2] + u.dz * Rw, { cuts: [], lump: 0, slick: true, shape: 'pipe', k: 1.6 }, rU);
+        b.R = u.up - 0.4; b.W = 9; b.rx = b.rz = b.ry = b.R + 2; b.top = 1; b.tilt = 0; b.yaw = a0; b.y = fl - 0.4; domes.push({ b, u });
       }
       const st = u.start;
       beams.push({ a: [st[0] - u.dx * 3, fl + 21, st[2] - u.dz * 3], b: [st[0] - u.dx * 4, fl, st[2] - u.dz * 4], r0: 1.1, r1: 2.3 });
@@ -387,7 +389,8 @@ export function buildCave2(seed = 3, opts = {}) {
     const ux = q.b[0] - q.a[0], uz = q.b[2] - q.a[2], L = Math.hypot(ux, uz), vx = -uz / L, vz = ux / L, hw = q.w / 2;
     const x = q.a[0] + ux * t + vx * o * hw, z = q.a[2] + uz * t + vz * o * hw, base = q.a[1] + (q.b[1] - q.a[1]) * t;
     const b = add(1, 9, x, 0, z, { cuts: [], lump: 0, slick: true, col: true, k: 1.2 }, rU);
-    b.rx = R(rU, [8, 10]); b.rz = R(rU, [7, 9]); b.ry = R(rU, [8, 10]); b.top = 0.96; b.tilt = 0; b.yaw = rU() * Math.PI; b.y = base + top - b.ry * b.top;
+    // (06.12) низкий широкий «горб», вросший в склон (раньше высокое яйцо 8–10 м)
+    b.rx = R(rU, [12, 14]); b.rz = R(rU, [9, 11]); b.ry = R(rU, [5.5, 6.5]); b.top = 0.97; b.tilt = 0; b.yaw = rU() * Math.PI; b.y = base + top - b.ry * b.top; b.k = 3;
     domes.push({ b, slope: true });
   }
   // окно: ступени-глыбы до порога
@@ -541,7 +544,7 @@ export function buildCave2(seed = 3, opts = {}) {
   crOn = true;
   for (const { b, u } of domes) if (u) {   // порог уступа: настоящий пол в 2 м вглубь хода
     const st = u.start, p = [st[0] + u.dx * 2, st[1], st[2] + u.dz * 2], lip = floorNear(p);
-    b.y = lip - 1.7 - b.ry * b.top; u.lip = lip;
+    b.R = lip - b.y - 0.3; b.rx = b.rz = b.ry = b.R + 2; u.lip = lip;
   }
   // ---- висящие глыбы (01.12): глыба, у которой после всех правок (яма, наклонные залы, завалы срезали пол
   // или убрали глыбу-основание) нет опоры, висела в воздухе. Проверяем по узлам сетки игры (1,2 м, как
@@ -636,5 +639,5 @@ export function buildCave2(seed = 3, opts = {}) {
   const slickNear = (x, y, z) => domes.some(({ b }) => Math.abs(x - b.x) < b.rx + 2 && Math.abs(z - b.z) < b.rx + 2 && Math.abs(y - b.y) < b.ry + 2);
   return { seed, field: TW.field, slickNear, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), floating, ledges, pillars, well, nodes: nodesOut,
     crossers: crossers.map((c) => ({ type: c.type, at: [c.x, c.ref, c.z], line: c.s.line, h: c.h, w: c.w })), uppers: uppers.map((u) => ({ name: u.name, kind: u.kind, start: u.start, end: u.pts[u.pts.length - 1], lip: u.lip })),
-    hints, domes: domes.map(({ b }) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rx: b.rx, ry: b.ry, rz: b.rz, yaw: b.yaw, top: b.top })), beams, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
+    hints, domes: domes.map(({ b }) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rx: b.rx, ry: b.ry, rz: b.rz, yaw: b.yaw, tilt: 0, top: b.top, lump: 0, cuts: [], col: b.col, shape: b.shape, R: b.R, W: b.W })), beams, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }

@@ -13,6 +13,7 @@ import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './
 import { chunkMesh } from './chunks.js';
 import { smoothstep, fbm } from './noise.js';
 import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
+import { boulderD } from './minegen/fused.js';
 import { sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
 
@@ -128,14 +129,16 @@ function caveMaterial() {
         alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
         // гладкий скат (05.12): светлый, ровный, без крошки — видно издалека, что по нему не взбежать
         float sl = smoothstep(0.3, 0.9, vS);
-        alb = mix(alb, vec3(0.36, 0.37, 0.4) * (0.55 + 0.45*pow(ao, 0.7)) * (0.94 + 0.12*rk), sl);
+        // (06.12) не белый пузырь, а мокрый гладкий камень: чуть светлее стен, без прожилок, по нему стекают струйки воды
+        float wet = smoothstep(0.55, 0.9, vnoise(vec2((vW.x + vW.z)*1.3, vW.y*0.12 + uTime*0.25))) * (1.0 - smoothstep(0.55, 0.85, abs(n.y)));   // струйки — только на крутом
+        alb = mix(alb, vec3(0.2, 0.215, 0.24) * (0.6 + 0.4*pow(ao, 0.7)) * (0.95 + 0.1*rk) + vec3(0.05, 0.065, 0.08) * wet, sl);
         float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
         vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 1.1*mouth);
         // грот у озера: на полу у входа мох и трава с берега, к 8–10 м от порога сходят на нет
         float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + (1.0 - smoothstep(58.0, 68.0, length(vW.xz))) * 0.7);
         c = mix(c, vec3(0.11, 0.27, 0.21) * (0.8 + 0.4*t), moss);
         // прожилки: только пятнами и почти не на полу
-        float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth);
+        float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth) * (1.0 - smoothstep(0.3, 0.9, vS));
         if (zone > 0.0) {
           float line = tri(tV, vW, w, 1.0/4.5);
           vec3 vc = mix(vec3(1.0, 0.45, 0.12), vec3(0.2, 0.85, 0.9), step(0.7, vnoise(vW.xz/23.0 + 5.0 + vW.y*0.03)));
@@ -148,7 +151,7 @@ function caveMaterial() {
           float k = (1.0 - smoothstep(b.w*0.5, b.w*1.7, length(vW.xz - b.xy))) * step(b.z - 2.0, vW.y);
           c += vec3(0.16, 0.26, 0.36) * k * (0.35 + 0.65*max(n.y, 0.0)) * (0.6 + 0.4*t);
         }
-        c += sl * vec3(0.02, 0.025, 0.03) * pow(max(n.y, 0.0), 3.0);
+        c += sl * vec3(0.03, 0.04, 0.05) * (0.4 + 0.6*wet) * pow(max(n.y, 0.0), 2.0);   // блеск мокрого верха
         // светящийся мох у кромки верхнего выхода: пятнами, тускло, гуще у самого края
         if (uHintMode > 0.5) for (int i = 0; i < 8; i++) {
           vec4 h = uHint[i];
@@ -241,9 +244,8 @@ function beamMeshes(list) {
 let DOMES = [];
 export function caveSlick(x, y, z) {
   for (const d of DOMES) {
-    const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz > (d.R + 1.5) ** 2) continue;
-    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), lx = dx * c + dz * s, lz = -dx * s + dz * c, ly = y - d.y;
-    if (Math.hypot(lx / (d.rx + 1.2), ly / (d.ry + 1.2), lz / (d.rz + 1.2)) < 1 && ly < d.ry * d.top + 0.8) return true;
+    const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz > (d.R0 + 1.5) ** 2) continue;
+    if (boulderD(d, x, y, z) < 0.9) return true;
   }
   return false;
 }
@@ -271,7 +273,7 @@ export function buildMines(scene) {
   for (const m of beamMeshes(W.plan.beams || [])) group.add(m);
   for (const m of hintSpores(W.plan.hints || [])) group.add(m);
   (W.plan.hints || []).slice(0, 8).forEach((h, i) => HINT_U[i].set(h.p[0], h.p[1], h.p[2], h.r));
-  DOMES = (W.plan.domes || []).map((d) => ({ ...d, R: Math.max(d.rx, d.rz) }));
+  DOMES = (W.plan.domes || []).map((d) => ({ ...d, R0: Math.max(d.rx, d.rz) }));
   scene.add(group);
   J = sparseJob(W, CELL);
   buildMines.world = W; buildMines.job = J;
