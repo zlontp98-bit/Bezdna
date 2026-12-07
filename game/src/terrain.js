@@ -127,7 +127,8 @@ export function terrainAt(x, z, y) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
     const [t, w] = tunLocal(T, x, z);
-    if (t < T.t0 - 0.5 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace
+    if (t < T.t0 - 2.5 || t > TUN_MOUTH) continue;   // дальше устья ход — уже пещера (cave.js): её пол ниже, через mineSpace;
+    // перед порогом (до 2.5 м) под травой лежит край пола грота (cave.js TUBE_OUT) — там тоже только трава
     const tt = Math.max(T.t0, t), hw = tunHW(T, tt);
     if (Math.abs(w - tunC(T, tt)) > hw + 1) continue;
     // в устье пол пещеры (сетка поля 1.2 м) не берём: он лежал на 0.3 м ниже и давал ямки и пороги у входа

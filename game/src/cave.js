@@ -9,7 +9,7 @@
 // по 30 м (камера отсекает невидимые и дальние) и пол под ногами (terrainAt → setMineSpace).
 // Первые метры туннелей у озера (арка и труба) рисует tunnels.js, поле там повторяет их ход точно.
 import * as THREE from '../vendor/three.min.js';
-import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace } from './terrain.js';
+import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace, meshHeightAt } from './terrain.js';
 import { chunkMesh } from './chunks.js';
 import { smoothstep, fbm } from './noise.js';
 import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
@@ -27,6 +27,7 @@ const meshes = [];
 // Грот (05.12): весь вход рисует пещера — те же камень, пол и свет, что дальше; каменной «трубы» больше нет.
 // Стены у входа неровные: выступы только внутрь хода (до 1.1 м), физика (TUN_PAD 1.3) упирается раньше них.
 // d > 0 — воздух; k — насколько поле берётся отсюда (1 — целиком, к 27 м плавно переходит в ход пещеры)
+const TUBE_OUT = 2;   // на сколько метров за порог (под траву шахты) тянется пол грота
 function tubeField(x, y, z) {
   for (const T of TUNNELS) {
     if (!T.ready) continue;
@@ -43,17 +44,23 @@ function tubeField(x, y, z) {
       hw -= kR * Math.min(1.1, Math.max(0, n * 1.4) + 0.7 * r * r * r);
     }
     const e = Math.sqrt((u / hw) ** 4 + (yu / H) ** 2);
-    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.05 + 0.2 * (1 - smoothstep(1, 4, t)), t + 0.5);   // за устьем (t < −0.5) — камень: там шахта, её рисует рельеф
+    // пол грота заходит под траву шахты на 2 м (за порогом уходит вниз, под землю): раньше он кончался у t = −0.5,
+    // а его крайний ряд треугольников срезался вместе с заглушкой — на пороге между травой и полом оставалась щель,
+    // изнутри хода в неё было видно пустоту под дном шахты (тёмные «плиты» поперёк входа)
+    const dip = 0.6 * smoothstep(0.3, -1.5, t);
+    const d = Math.min((1 - e) * Math.min(hw * 0.5, H), y - f + 0.05 + 0.2 * (1 - smoothstep(1, 4, t)) + dip, t + TUBE_OUT);   // дальше за устьем — камень: там шахта, её рисует рельеф
     // к ходу пещеры переходим плавно на 20 м (раньше на 4 м: пол падал на 3 м круче 50°, назад к озеру не подняться)
     return { d, k: 1 - Math.min(1, Math.max(0, (t - 7) / 20)) };
   }
   return null;
 }
-// заглушка поля за порогом (t = −0.5, плоскость поперёк входа): её не рисуем — там вход из шахты
-function inTube(x, y, z) {
+// за порогом (t < −0.35) не рисуем всё, что выше травы шахты: заглушку поля (плоскость поперёк входа у t = −TUBE_OUT)
+// и края стен — там вход из шахты. Пол грота, который уходит под траву, оставляем: он закрывает щель на пороге.
+// Раньше резали по одному t (как и заглушку), и обрезки заглушки сетки 1.2 м торчали над травой тёмными зубцами.
+function inTube(x, y, z, yTop = y) {
   for (const T of TUNNELS) {
     const [t, w] = tunLocal(T, x, z);
-    if (t < -0.35 && t > -6 && Math.abs(w - tunC(T, 0)) < tunHW(T, 0) + 5 && y < T.F0 + T.H * 2.2) return true;
+    if (t < -0.35 && t > -6 && Math.abs(w - tunC(T, 0)) < tunHW(T, 0) + 5 && y < T.F0 + T.H * 2.2 && (t < -TUBE_OUT + 0.15 || yTop > meshHeightAt(x, z) - 0.1)) return true;   // yTop — верхняя вершина: зубцы заглушки, торчащие над травой одним углом, тоже режем
   }
   return false;
 }
@@ -301,7 +308,7 @@ function makeMeshes() {
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t] * 3, b1 = idx[t + 1] * 3, c1 = idx[t + 2] * 3;
     const cx = (pos[a] + pos[b1] + pos[c1]) / 3, cy = (pos[a + 1] + pos[b1 + 1] + pos[c1 + 1]) / 3, cz = (pos[a + 2] + pos[b1 + 2] + pos[c1 + 2]) / 3;
-    if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz)) continue;
+    if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz, Math.max(pos[a + 1], pos[b1 + 1], pos[c1 + 1]))) continue;
     const key = Math.floor((cx - b.x[0]) / CHUNK) + ',' + Math.floor((cy - b.y[0]) / CHUNK) + ',' + Math.floor((cz - b.z[0]) / CHUNK);
     let l = buckets.get(key); if (!l) buckets.set(key, l = []);
     l.push(idx[t], idx[t + 1], idx[t + 2]);
