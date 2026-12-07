@@ -8,6 +8,7 @@ import { STREAMS } from './waterfall.js';
 import { SWING } from './player.js';
 import { sfx } from './sound.js';
 import { objId, RULES } from './world.js';
+import { stoneTint } from './flora.js';
 import { PLAN2 } from './minegen/cave2.js';
 const NO_TRIS = new Float32Array(0); // верх отдельно не передаём: всё тело — в full
 
@@ -556,7 +557,7 @@ export function deepRocks(scene, plan, rockGeo, propMaterial) {
     dummy.scale.set(t.s, t.s * (0.62 + t.hue * 0.3), t.s * (0.85 + t.kk * 0.25));
     dummy.updateMatrix();
     const g = 0.42 + t.hue * 0.16;
-    im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, c.setRGB(g * 0.72, g * 0.78, g * 0.92));
+    im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, stoneTint(c.setRGB(g * 0.72, g * 0.78, g * 0.92)));
     const tris = new Float32Array(P.count * 3);
     for (let k = 0; k < P.count; k++) { v.fromBufferAttribute(P, k).applyMatrix4(dummy.matrix); tris[k * 3] = v.x; tris[k * 3 + 1] = v.y; tris[k * 3 + 2] = v.z; }
     const solid = addMeshTop(NO_TRIS, Math.min(0.3, t.s * 0.15), { soft: t.s < 1.0, full: tris });   // тело целиком: без бесконечного низа (см. flora.js rockSolid)
