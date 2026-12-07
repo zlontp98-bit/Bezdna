@@ -230,7 +230,7 @@ export function updateSound(dt, pl, cam, running) {
   }
   // плаванье: гребок на каждый взмах рук
   if (pl.swimming) {
-    const sp = Math.floor(pl.swimT * (6 + pl.speed * 1.5) / Math.PI);
+    const sp = Math.floor((pl.swimPh || 0) / Math.PI);
     if (sp !== S.swimStep) { S.swimStep = sp; if (pl.speed > 0.3) sfx('swim', 0.8); }
   }
   if (pl.swimming && !S.wasSwim) sfx('splash', Math.min(1, 0.4 + Math.max(0, -S.airMin) / 10));
