@@ -75,6 +75,7 @@ export function propMaterial() {
     vertexShader: /* glsl */ `
       attribute vec3 aFx;
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
+      varying vec3 vLN; varying vec2 vUv;
       void main(){
         mat4 mm = modelMatrix;
         vec3 tint = vec3(1.0);
@@ -94,12 +95,14 @@ export function propMaterial() {
         vW = wp.xyz;
         vN = normalize(mat3(mm) * normal);
         vC = color * tint;
-        vGlow = aFx.x; vStone = aFx.z; vL = position;
+        vGlow = aFx.x; vStone = aFx.z; vL = position; vLN = normal; vUv = uv;
         vSh = shadowAt3(vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5));
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
+      varying vec3 vLN; varying vec2 vUv;
+      uniform sampler2D uStoneA, uStoneB, uStoneM;
       void main(){
         // Гриб, крона или куст вплотную к камере тают «в сеточку»: камера проходит сквозь них,
         // а не застревает внутри шляпки и не закрывает героя
@@ -132,7 +135,21 @@ export function propMaterial() {
           bk = pow(bk, vec3(1.18)) * 1.32; // жилы и сколы читаются и в тени кроны
           alb = bk * (0.85 + 0.25*smoothstep(0.0, 1.2, vL.y));
         }
-        if (vStone > 0.5 && vStone < 1.5) {
+        if (vStone > 1.1 && vStone < 1.5) {
+          // Добываемый камень (как в инвентаре): нарисованная серая поверхность, местами — светлый свежий скол.
+          // vStone 1.4 — готовая модель со своей развёрткой; 1.2 — наш валун: одна выборка по самой
+          // «плоской» для грани оси, координаты — в осях самого камня (рисунок не ползёт, когда он дрожит).
+          vec3 tx;
+          if (vStone > 1.3) tx = texture2D(uStoneM, vUv).rgb;
+          else {
+            vec3 an = abs(vLN);
+            vec2 suv = (an.y > max(an.x, an.z) ? vL.xz : (an.x > an.z ? vL.zy : vL.xy)) * 0.38 + vC.r * 7.0;
+            tx = texture2D(uStoneA, suv).rgb;
+            float fr = smoothstep(0.56, 0.64, vnoise(vL.xz * 1.6 + vL.y * 2.3 + vC.r * 40.0));
+            if (fr > 0.0) tx = mix(tx, texture2D(uStoneB, suv * 1.3 + 0.37).rgb, fr);
+          }
+          alb = vC * tx * 2.15;
+        } else if (vStone > 0.5 && vStone < 1.5) {
           // старый камень: пятна, сколы, тёмные прожилки и мох на верхних гранях
           vec3 q = vL * 1.7;
           float t = vnoise(q.xz + q.y*0.7) * 0.6 + vnoise(q.zy*2.3 + q.x) * 0.4;
@@ -223,7 +240,18 @@ function berryGeo() {
   }
   return merge(parts);
 }
+// Вид добываемого камня (пробный переключатель для сравнения): ?stone=a — текстура на нашем валуне,
+// ?stone=b — готовая модель из набора, без параметра — как было.
+export const STONE = new URLSearchParams(location.search).get('stone') || '';
+let _rockModel = null;
+export function setRockModel(g) { _rockModel = g; }
+export function stoneTint(c) {
+  if (!STONE) return c;
+  const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+  return c.setRGB(l * 1.02, l, l * 0.98);   // нейтральный серый, без синевы и рыжины
+}
 function rockGeo() {
+  if (STONE === 'b' && _rockModel) return _rockModel;
   const g = new THREE.IcosahedronGeometry(1, 1);
   const P = g.attributes.position;
   for (let i = 0; i < P.count; i++) {
@@ -231,7 +259,7 @@ function rockGeo() {
     const k = 1 + fbm(x * 1.3 + 5, z * 1.3 + y * 1.7, 2) * 0.55;
     P.setXYZ(i, x * k, Math.max(-0.25, y * k * 0.72), z * k);
   }
-  return merge([part(g, 0xffffff, { stone: 1 })]);
+  return merge([part(g, 0xffffff, { stone: STONE ? 1.2 : 1 })]);
 }
 function crystalGeo() {
   const s = new THREE.OctahedronGeometry(1, 0);
@@ -565,7 +593,7 @@ export function buildFlora(scene) {
         if (solid) boulders.push({ mesh: im, i, x: t.x, y: t.y, z: t.z, s: t.s, m: dummy.matrix.clone(), solid });
       }
       im.setMatrixAt(i, dummy.matrix);
-      im.setColorAt(i, col.setHex(t.color));
+      im.setColorAt(i, key === 'rock' ? stoneTint(col.setHex(t.color)) : col.setHex(t.color));
     });
     im.instanceMatrix.needsUpdate = true;
     // деревья можно рубить: запоминаем, где какое стоит и какой у него ствол-препятствие

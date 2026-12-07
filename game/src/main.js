@@ -4,7 +4,8 @@ import { U, setStyle, loadTerrainTextures, LITE, GLOW_N } from './shaders.js';
 setStyle('day');
 import { buildCamp } from './camp.js';
 import { W, SOURCES, buildTerrain, bakeShadows, heightAt, terrainAt, rockMat, TUNNELS, tunLocal, GROT_W, GROT_H } from './terrain.js';
-import { buildFlora, buildGrass, updateFloraDist, propMaterial } from './flora.js';
+import { buildFlora, buildGrass, updateFloraDist, propMaterial, STONE, setRockModel } from './flora.js';
+import { loadGLB } from './glb.js';
 import { buildSky, buildClouds, buildMist, buildMotes, buildShafts } from './atmosphere.js';
 import { buildRuins } from './ruins.js';
 import { buildStacks, STACKS } from './stacks.js';
@@ -168,6 +169,18 @@ async function build() {
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
   planWater({ waterDebris, clearShaftDebris, clearWallStones });
   await loadStep(48, 'Сажаем лес…');
+  if (STONE === 'b') {
+    // готовая модель добываемого камня: под размер нашего валуна (низ чуть в земле), цвет — из развёртки в шейдере
+    try {
+      const g = Object.values((await loadGLB('./assets/models/mineable_stone.glb')).nodes)[0].parts[0];
+      const P = g.attributes.position, C = g.attributes.color, F = g.attributes.aFx;
+      for (let i = 0; i < P.count; i++) {
+        P.setXYZ(i, P.getX(i) * 1.05, P.getY(i) * 0.85 - 0.25, P.getZ(i) * 1.05);
+        C.setXYZ(i, 1, 1, 1); F.setZ(i, 1.4);
+      }
+      setRockModel(g);
+    } catch (e) { console.warn('камень: модель не загрузилась', e); }
+  }
   const flora = buildFlora(scene);
   // глубина: кристаллы, грибы и руда на глыбах ниже −75 м (по глыбам загруженной карты)
   { const t0 = performance.now(); deepPlan = planDeep(flora.boulders, buildMines.world);   // + кристаллы в большой пещере (по её полю)

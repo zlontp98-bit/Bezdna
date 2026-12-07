@@ -60,6 +60,7 @@ export async function loadGLB(url) {
       geo.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(N), 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       geo.setAttribute('aFx', new THREE.BufferAttribute(fx, 3));
+      if (UV) geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(UV), 2));
       if (I) geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(I), 1));
       parts.push(geo.index ? geo.toNonIndexed() : geo);
     }
