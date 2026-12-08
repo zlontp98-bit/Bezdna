@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Макет: стройка как в Rust</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9cc3d8; font-family: "Nunito", "Segoe UI", system-ui, sans-serif; color: #fff; }
+  canvas { display: block; }
+  .ui { position: fixed; pointer-events: none; }
+  .bar { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; }
+  .slot { width: 74px; height: 80px; border-radius: 12px; background: rgba(16,26,38,.62); border: 2px solid rgba(255,255,255,.22);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; gap: 2px; }
+  .slot b { font-size: 26px; line-height: 1; }
+  .slot.on { border-color: #ffc247; background: rgba(60,48,20,.7); }
+  .slot i { font-style: normal; opacity: .8; font-size: 11px; }
+  .top { left: 14px; top: 12px; background: rgba(16,26,38,.62); border-radius: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.45; }
+  .top .h { color: #ffc247; font-weight: 700; }
+  .btns { right: 16px; bottom: 112px; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+  .btn { background: rgba(16,26,38,.66); border: 2px solid rgba(255,255,255,.25); border-radius: 30px; padding: 10px 16px; font-size: 15px; font-weight: 700; }
+  .btn.ok { background: rgba(40,120,60,.8); border-color: #9be59b; font-size: 18px; padding: 14px 22px; }
+  .btn.st { background: rgba(80,80,90,.8); }
+  .tag { position: fixed; transform: translate(-50%, -100%); background: rgba(16,26,38,.75); border-radius: 8px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+  .tag.red { background: rgba(140,30,30,.85); }
+  .tag.grn { background: rgba(30,110,50,.85); }
+  .card { right: 16px; top: 12px; background: rgba(16,26,38,.72); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5; width: 230px; }
+  .card .h { color: #ffc247; font-weight: 700; font-size: 14px; }
+  .joy { left: 40px; bottom: 40px; width: 110px; height: 110px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.06); }
+</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from './vendor/three.min.js';
+const P = new URLSearchParams(location.hash.slice(1));
+const VIEW = P.get('view') || 'build';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa9cde0);
+scene.fog = new THREE.Fog(0xa9cde0, 60, 220);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 500);
+
+scene.add(new THREE.HemisphereLight(0xdcefff, 0x5a7040, 1.3));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+sun.position.set(-18, 40, -30); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
+scene.add(sun);
+
+const LM = new THREE.LoadingManager(); let loaded = false; LM.onLoad = () => { loaded = true; };
+const tl = new THREE.TextureLoader(LM);
+function tex(name, rx, ry) {
+  const t = tl.load('./assets/' + name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// рисованные текстуры: доски и каменная кладка
+function canvasTex(draw) { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; }
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const PLANK = canvasTex((g) => { for (let i = 0; i < 8; i++) { const l = 120 + rnd() * 40; g.fillStyle = `rgb(${l + 30},${l - 10},${l - 60})`; g.fillRect(0, i * 32, 256, 32);
+  for (let k = 0; k < 14; k++) { g.strokeStyle = `rgba(70,40,20,${0.15 + rnd() * 0.2})`; g.beginPath(); const y = i * 32 + rnd() * 32; g.moveTo(0, y); g.bezierCurveTo(80, y + rnd() * 6 - 3, 170, y + rnd() * 6 - 3, 256, y); g.stroke(); }
+  g.fillStyle = 'rgba(40,22,10,.8)'; g.fillRect(0, i * 32, 256, 2); g.fillStyle = 'rgba(30,20,10,.9)'; g.beginPath(); g.arc(20, i * 32 + 16, 2.5, 0, 7); g.arc(236, i * 32 + 16, 2.5, 0, 7); g.fill(); } });
+const BRICK = canvasTex((g) => { g.fillStyle = '#5a5650'; g.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 6; r++) { const off = r % 2 ? 0 : 42; for (let c = -1; c < 4; c++) { const l = 140 + rnd() * 45; g.fillStyle = `rgb(${l},${l - 4},${l - 12})`; const x = c * 84 + off + 3, y = r * 42.6 + 3; g.beginPath(); g.roundRect(x, y, 78, 37, 6); g.fill();
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},.06)`; g.fillRect(x + rnd() * 74, y + rnd() * 34, 4, 3); } } } });
+// земля-луг
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400, 80, 80), new THREE.MeshLambertMaterial({ map: tex('grass.jpg', 60, 60) }));
+ground.rotation.x = -Math.PI / 2;
+{ const p = ground.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); const r = Math.hypot(x, y); if (r > 14) p.setZ(i, Math.sin(x * .05) * 1.5 + Math.cos(y * .04) * 1.8 * Math.min(1, (r - 14) / 20)); } ground.geometry.computeVertexNormals(); }
+ground.receiveShadow = true; scene.add(ground);
+
+// материалы трёх уровней
+const M = {
+  twig: new THREE.MeshLambertMaterial({ map: tex('bark.jpg', 2, 2), color: 0xd8c08a, transparent: true, opacity: 0.92 }),
+  wood: new THREE.MeshLambertMaterial({ map: PLANK }),
+  stone: new THREE.MeshLambertMaterial({ map: BRICK }),
+  ghostOk: new THREE.MeshBasicMaterial({ color: 0x5dff7a, transparent: true, opacity: 0.55, depthWrite: false }),
+  ghostBad: new THREE.MeshBasicMaterial({ color: 0xff4a4a, transparent: true, opacity: 0.55, depthWrite: false }),
+};
+const S = 3, H = 3, FH = 1, WT = 0.24;
+const base = new THREE.Group(); scene.add(base);
+function box(w, h, d, mat, x, y, z, ry = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  // повтор текстуры по размеру
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(w, d) / 1.5, uv.getY(i) * h / 1.5);
+  const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; base.add(m); return m;
+}
+// «прутья»: решётка из палок вместо сплошной стены
+function twigWall(x, y, z, ry, w = S, h = H) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; base.add(g);
+  const st = (a, b, c, d, e, f) => { const m = new THREE.Mesh(new THREE.BoxGeometry(a, b, c), M.twig); m.position.set(d, e, f); m.castShadow = true; g.add(m); };
+  for (let i = 0; i <= 5; i++) st(0.09, h, 0.09, -w / 2 + i * w / 5, h / 2, 0);
+  for (const yy of [0.15, h / 2, h - 0.15]) st(w, 0.08, 0.08, 0, yy, 0.05);
+  const d = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(w, h), 0.07, 0.07), M.twig); d.rotation.z = Math.atan2(h, w); d.position.set(0, h / 2, -0.05); g.add(d);
+  return g;
+}
+function wall(tier, x, y, z, ry, kind = 'wall') {
+  if (tier === 'twig') return twigWall(x, y, z, ry);
+  const mat = M[tier];
+  if (kind === 'wall') return box(S, H, WT, mat, x, y + H / 2, z, ry);
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; base.add(g);
+  const add = (w, h, cx, cy) => { const m = box(w, h, WT, mat, 0, 0, 0); base.remove(m); m.position.set(cx, cy, 0); g.add(m); };
+  if (kind === 'door') { add(0.9, H, -1.05, H / 2); add(0.9, H, 1.05, H / 2); add(1.2, 0.8, 0, H - 0.4); }
+  if (kind === 'window') { add(1.0, H, -1.0, H / 2); add(1.0, H, 1.0, H / 2); add(1.0, 1.0, 0, 0.5); add(1.0, 0.8, 0, H - 0.4); }
+  return g;
+}
+function foundation(tier, cx, cz) {
+  if (tier === 'twig') { const g = box(S, FH, S, M.twig, cx, FH / 2, cz); return g; }
+  return box(S, FH, S, M[tier], cx, FH / 2, cz);
+}
+function floor(tier, cx, y, cz) { return box(S, 0.15, S, M[tier], cx, y, cz); }
+
+// ===== База: 2×2 фундамента, первый этаж каменный, второй деревянный, пристройка из прутьев =====
+const T = VIEW === 'tiers' ? null : 1;
+const fnd = [[0, 0, 'stone'], [S, 0, 'stone'], [0, S, 'stone'], [S, S, 'stone'], [2 * S, 0, 'wood'], [2 * S, S, 'twig']];
+if (T) {
+  for (const [x, z, t] of fnd) foundation(t, x, z);
+  const y0 = FH;
+  // первый этаж: камень
+  wall('stone', S / 2, y0, -S / 2, 0, 'door');      // дверной проём спереди
+  wall('stone', -S / 2, y0, 0, Math.PI / 2);
+  wall('stone', -S / 2, y0, S, Math.PI / 2, 'window');
+  wall('stone', 0, y0, S * 1.5, 0);
+  wall('stone', S, y0, S * 1.5, 0);
+  wall('stone', 0, y0, -S / 2, 0, 'window');
+  // пристройка: дерево и прутья
+  wall('wood', 2 * S, y0, -S / 2, 0);
+  wall('wood', 2.5 * S, y0, 0, Math.PI / 2, 'window');
+  twigWall(2.5 * S, y0, S, Math.PI / 2);
+  twigWall(2 * S, y0, 1.5 * S, 0);
+  // дверь (дерево, приоткрыта)
+  const door = new THREE.Group(); door.position.set(S / 2 - 0.6, y0, -S / 2); base.add(door);
+  const dm = box(1.2, H - 0.82, 0.08, M.wood, 0.6, (H - 0.82) / 2, 0); base.remove(dm); door.add(dm); door.rotation.y = -0.9;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshLambertMaterial({ color: 0x333333 })); knob.position.set(1.05, 1.0, 0.08); door.add(knob);
+  // второй этаж: пол + деревянные стены над каменными
+  const y1 = y0 + H;
+  for (const [x, z] of [[0, 0], [S, 0], [0, S], [S, S]]) floor('wood', x, y1 + 0.07, z);
+  wall('wood', 0, y1, -S / 2, 0, 'window'); wall('wood', S, y1, -S / 2, 0);
+  wall('wood', -S / 2, y1, 0, Math.PI / 2); wall('wood', -S / 2, y1, S, Math.PI / 2);
+  wall('wood', 0, y1, 1.5 * S, 0); wall('wood', S, y1, 1.5 * S, 0, 'window');
+  wall('wood', 1.5 * S, y1, S, Math.PI / 2);
+  // крыша: два ската
+  const y2 = y1 + H;
+  for (const s of [-1, 1]) {
+    const r = box(2 * S + 0.6, 0.18, S * 1.18, M.wood, S / 2, y2 + 0.85, S / 2 + s * S * 0.5, 0);
+    r.rotation.x = s * 0.56;
+  }
+  // лестница внутри (видна через открытую дверь)
+  for (let i = 0; i < 10; i++) box(1.3, 0.12, 0.3, M.wood, S + 0.6, y0 + 0.3 * (i + 1), S * 1.25 - i * 0.3);
+}
+
+// ===== Сердце лагеря =====
+const heart = new THREE.Group();
+heart.position.set(0, FH, S); scene.add(heart);
+{ const st = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.9, 8), M.stone); st.position.y = 0.45; st.castShadow = true; heart.add(st);
+  const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshBasicMaterial({ color: 0xff7a5a })); c.position.y = 1.3; c.scale.y = 1.5; heart.add(c);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff9a6a, transparent: true, opacity: 0.22, depthWrite: false })); halo.position.y = 1.3; heart.add(halo);
+  const L = new THREE.PointLight(0xff8a60, 4, 8); L.position.y = 1.4; heart.add(L); }
+// круг 25 м
+const ring = new THREE.Mesh(new THREE.RingGeometry(24.6, 25, 128), new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.25, S); scene.add(ring);
+
+// ===== Призраки (как будет выглядеть деталь до постройки) =====
+const ghosts = [];
+function ghost(ok, w, h, d, x, y, z, ry = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ok ? M.ghostOk : M.ghostBad);
+  m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: ok ? 0xb8ffc4 : 0xffb0b0 })); m.add(e);
+  ghosts.push(m); return m;
+}
+if (VIEW === 'build') {
+  ghost(true, S, H, WT, 2 * S, FH + H + H / 2, -S / 2, 0); // стена ставится на край фундамента
+  ghost(false, S, 0.15, S, 3.4 * S, FH + H + 0.07, -0.3 * S); // пол, который ни на чём не держится
+}
+
+// герой (простая фигурка)
+const hero = new THREE.Group(); scene.add(hero);
+{ const mat = new THREE.MeshLambertMaterial({ color: 0x2f6fa8 }); const skin = new THREE.MeshLambertMaterial({ color: 0xf0c8a0 });
+  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.8, 4, 8), mat); b.position.y = 0.95; b.castShadow = true; hero.add(b);
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skin); h.position.y = 1.62; h.castShadow = true; hero.add(h);
+  const hm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), M.wood); hm.position.set(0.32, 1.0, 0.2); hm.rotation.x = -0.6; hero.add(hm); }
+
+// деревья вокруг
+for (let i = 0; i < 26; i++) {
+  const a = i * 2.39, r = 30 + (i * 37 % 60);
+  const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 4), new THREE.MeshLambertMaterial({ map: tex('bark.jpg', 1, 2) })); tr.position.set(x, 2, z); tr.castShadow = true; scene.add(tr);
+  const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 1), new THREE.MeshLambertMaterial({ color: 0x3f7a35, flatShading: true })); cr.position.set(x, 5.2, z); cr.castShadow = true; scene.add(cr);
+}
+
+// ===== Виды =====
+const ui = document.createElement('div'); document.body.appendChild(ui);
+const tags = [];
+function tag(text, cls, v) { const d = document.createElement('div'); d.className = 'tag ' + cls; d.textContent = text; document.body.appendChild(d); tags.push([d, v]); }
+if (VIEW === 'build') {
+  hero.position.set(4.5, FH, -6.5); hero.rotation.y = Math.PI * 0.1;
+  camera.position.set(1.0, 6.2, -13.5); camera.lookAt(3.6, 2.6, 1.5);
+  tag('Стена · ставится ✓', 'grn', new THREE.Vector3(2 * S, FH + 2 * H + 0.4, -S / 2));
+  tag('Пол в воздухе · нельзя ✗', 'red', new THREE.Vector3(3.4 * S, FH + H + 0.5, -0.3 * S));
+  tag('Камень', '', new THREE.Vector3(0, FH + 0.5, -S / 2));
+  tag('Дерево', '', new THREE.Vector3(2 * S, FH + 1.5, -S / 2));
+  tag('Прутья', '', new THREE.Vector3(2.5 * S, FH + 2.6, S));
+  ui.innerHTML = `
+  <div class="ui top"><span class="h">🔨 Режим стройки</span><br>Цель — в центре экрана, деталь<br>липнет к ближайшему краю.<br>Зелёная — можно, красная — нельзя.</div>
+  <div class="ui card"><span class="h">❤️ Сердце лагеря</span><br>Строить в круге 25 м можешь только ты<br>и те, кого ты записал.<br>Внутри: 🪵 12 · 🪨 30 (расход на ремонт)</div>
+  <div class="ui joy"></div>
+  <div class="ui btns"><div class="btn">↻ Повернуть</div><div class="btn ok">Поставить</div><div class="btn st">✕ Выйти</div></div>
+  <div class="ui bar">
+    <div class="slot"><b>⬛</b>Фундамент<i>🪵 5</i></div>
+    <div class="slot on"><b>▮</b>Стена<i>🪵 3</i></div>
+    <div class="slot"><b>🚪</b>Проём<i>🪵 2</i></div>
+    <div class="slot"><b>🪟</b>Окно<i>🪵 2</i></div>
+    <div class="slot"><b>▭</b>Пол<i>🪵 3</i></div>
+    <div class="slot"><b>🪜</b>Лестница<i>🪵 5</i></div>
+    <div class="slot"><b>⌂</b>Крыша<i>🪵 3</i></div>
+    <div class="slot"><b>🚪</b>Дверь<i>🪵 6</i></div>
+  </div>`;
+}
+if (VIEW === 'upgrade') {
+  hero.position.set(7.6, FH, -4.2); hero.rotation.y = -0.5;
+  camera.position.set(10.5, 4.6, -9.5); camera.lookAt(5.4, 2.4, 0.6);
+  ghost(true, S + 0.05, H + 0.05, WT + 0.1, 2.5 * S, FH + H / 2, S, Math.PI / 2).material = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.25, depthWrite: false });
+  tag('Прутья → Дерево', 'grn', new THREE.Vector3(2.5 * S, FH + H + 0.4, S));
+  ui.innerHTML = `
+  <div class="ui top"><span class="h">🔨 Посмотри на деталь</span><br>Стена из прутьев · прочность 10/100</div>
+  <div class="ui joy"></div>
+  <div class="ui btns">
+    <div class="btn ok">🪵 В дерево · 🪵 3</div>
+    <div class="btn">🪨 В камень · 🪨 6</div>
+    <div class="btn st">🔨 Снести (вернётся 50%)</div>
+  </div>`;
+}
+if (VIEW === 'top') {
+  hero.position.set(4, 0, -9);
+  camera.position.set(-30, 32, -34); camera.lookAt(2, 0, 4);
+  tag('Сердце лагеря', '', new THREE.Vector3(0, FH + 2.2, S));
+  tag('граница 25 м', '', new THREE.Vector3(0, 0.5, S - 25));
+}
+renderer.render(scene, camera);
+function place() { for (const [d, v] of tags) { const p = v.clone().project(camera); d.style.left = (p.x * .5 + .5) * innerWidth + 'px'; d.style.top = (-p.y * .5 + .5) * innerHeight + 'px'; } }
+place();
+let n = 0;
+(function loop() { renderer.render(scene, camera); if (!loaded || ++n < 20) requestAnimationFrame(loop); else document.title += ' ✓'; })();
+</script>
+</body>
+</html>
