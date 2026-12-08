@@ -208,6 +208,7 @@ const CLIMBV = 2.2, CLIMB = 2.5, STEEP = 0.77, SWIM = 2.6, SWIM_FAST = 4.0;
 // Порог до STEP герой перешагивает сам (картинка поднимается плавно), выше — перелезает.
 // Раньше между 0.36 и 0.45 была «мёртвая зона»: ни шагнуть, ни перелезть — герой дёргался у порога.
 const STEP = 0.5;
+const POSE_BLEND = 0.22, POSE_N = 24; // плавная смена позы героя (с), число чисел в позе
 const MANTLE_MIN = 0.45, MANTLE_MAX = 1.9; // перелезть можно уступ такой высоты, м
 // Выносливость (01.12): тратится на лазание, прыжки, подтягивание и быстрое плавание; бег — бесплатно.
 // Пустая шкала — руки разжимаются; хвататься снова можно, когда наберётся ST_GRIP.
@@ -794,6 +795,9 @@ export class Player {
   swimStep(dt, inp, mx, mz, wl) {
     const p = this.pos, v = this.vel;
     this.swimT += dt;
+    // фаза гребка копится по кадрам: раньше это было swimT × частота(скорость) — чем дольше плыли, тем сильнее
+    // любое дрожание скорости (камень, струя) прыгало фазой, и лапы начинали бешено дёргаться (07.12)
+    this.swimPh = (this.swimPh || 0) + dt * (6 + this.speed * 1.5);
     const top = inp.sprint ? SWIM_FAST : SWIM;
     const k = Math.min(1, dt * 4), fp = this.fallP;
     v.x += (mx * top + fp.x - v.x) * k; v.z += (mz * top + fp.z - v.z) * k;
@@ -1245,7 +1249,13 @@ export class Player {
     const D = this.down, upK = D ? Math.max(0, (D.t - (D.dur - KNOCK.up)) / KNOCK.up) : 0;
     const upS = upK * upK * (3 - 2 * upK);
     this.downK += ((D ? (1 - upS) * (D.kind === 'back' ? 1 : 0.5) : 0) - this.downK) * Math.min(1, dt * 9);
-    this.sitK += ((this.sliding && this.grounded ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
+    // что показываем, а не что считает физика: короткий съезд на ребре ступеньки (доли секунды) — не «на попе»,
+    // а шаг с уступа до ~0.8 м (airT < 0.25 без прыжка) — не прыжок с руками вверх. Иначе на спуске по уступам
+    // поза мигала каждые 5–10 кадров (07.12)
+    this.slideVisT = this.sliding && this.grounded ? (this.slideVisT || 0) + dt : 0;
+    const slideVis = this.slideVisT > 0.3;
+    const grVis = this.grounded || (!this.swimming && !this.climbing && !this.mantle && this.airT < 0.25 && v.y < 1);
+    this.sitK += ((slideVis ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
     this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
     if (D && !this.swimming) {
       // ---- шлёп: лежим лапками кверху (или сидим на попе), барахтаемся, встаём ----
@@ -1281,7 +1291,7 @@ export class Player {
     } else if (this.swimming) {
       // гребём по-собачьи: тело лежит на воде, лапы молотят, голова задрана
       const sw = Math.min(1, this.speed / SWIM + 0.35);
-      const ph = this.swimT * (6 + this.speed * 1.5);
+      const ph = this.swimPh || 0;
       const a = Math.sin(ph), b = Math.cos(ph);
       m.armL.rotation.x = -1.4 + a * 0.9 * sw; m.armR.rotation.x = -1.4 - a * 0.9 * sw;
       m.armL.rotation.z = -0.45; m.armR.rotation.z = 0.45;
@@ -1305,7 +1315,7 @@ export class Player {
       rig.scale.set(1, 1, 1);
       m.head.rotation.x = -0.4; m.head.rotation.z = -a * 0.12;
       this.waddle = a * 0.1;
-    } else if (this.sliding && this.grounded) {
+    } else if (slideVis) {
       // едем на попе ногами вперёд, лапы вверх — «уиии!»
       const vib = Math.sin(t * 38) * 0.035 * Math.min(1, this.speed / 6);
       rig.rotation.set(-0.6 + vib, 0, Math.sin(t * 3.1) * 0.07);
@@ -1316,7 +1326,7 @@ export class Player {
       m.armL.rotation.z = -0.75; m.armR.rotation.z = 0.75;
       m.head.rotation.x = 0.35; m.head.rotation.z = Math.sin(t * 3.1) * -0.08;
       this.waddle = 0;
-    } else if (this.grounded) {
+    } else if (grVis) {
       const sw = sn * (0.35 + run * 0.9) * mv;
       m.legL.rotation.x = sw * 1.25; m.legR.rotation.x = -sw * 1.25;
       // шагом руки машут, на бегу — отлетают назад и болтаются
@@ -1349,6 +1359,21 @@ export class Player {
       m.head.rotation.z = Math.sin(t * 18) * 0.06 * panic;
       m.head.rotation.x = up ? -0.2 : 0.18;
     }
+
+    // смена позы (плыл → выпрыгнул, шёл → съехал, повис → залез…) — не рывком за кадр, а плавно за ~0.2 с:
+    // от того, что было на экране, к новой позе
+    const pose = D && !this.swimming ? 'D' : this.swimming ? 'S' : this.climbing ? 'C' : slideVis ? 'L' : grVis ? 'G' : 'A';
+    const PV = this._pv || (this._pv = { from: new Float32Array(POSE_N), cur: new Float32Array(POSE_N), t: 1, has: false });
+    if (PV.has && pose !== this.pose) { PV.from.set(PV.cur); PV.t = 0; }
+    this.pose = pose;
+    const parts = [rig.rotation, rig.position, rig.scale, m.armL.rotation, m.armR.rotation, m.legL.rotation, m.legR.rotation, m.head.rotation];
+    if (PV.t < 1) {
+      PV.t = Math.min(1, PV.t + dt / POSE_BLEND);
+      const w = PV.t * PV.t * (3 - 2 * PV.t);
+      let i = 0;
+      for (const q of parts) { q.x = PV.from[i] + (q.x - PV.from[i]) * w; q.y = PV.from[i + 1] + (q.y - PV.from[i + 1]) * w; q.z = PV.from[i + 2] + (q.z - PV.from[i + 2]) * w; i += 3; }
+    }
+    { let i = 0; for (const q of parts) { PV.cur[i++] = q.x; PV.cur[i++] = q.y; PV.cur[i++] = q.z; } PV.has = true; }
 
     // взмах топором: замах назад-вверх и удар вперёд
     for (const k in m.tools) m.tools[k].visible = this.held === k;
@@ -1384,7 +1409,7 @@ export class Player {
     this.blinkT -= dt;
     if (this.blinkT < -0.13) this.blinkT = 1.5 + Math.random() * 3.5;
     const open = this.blinkT < 0 && !panic ? 0.12 : 1;
-    const wide = 1 + panic * 0.22 + this.landT * 0.25 + (D || (this.sliding && this.grounded) ? 0.25 : 0);
+    const wide = 1 + panic * 0.22 + this.landT * 0.25 + (D || slideVis ? 0.25 : 0);
     m.eyes.scale.set(wide, open * wide, 1);
     this.gazeT -= dt;
     if (this.gazeT < 0) { this.gazeT = 1.2 + Math.random() * 2.5; this.gaze = mv > 0.3 ? 0 : (Math.random() - 0.5) * 2; }

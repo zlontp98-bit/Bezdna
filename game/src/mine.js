@@ -25,7 +25,7 @@ export class Miner {
     }
     // осколки, летящие к герою
     this.chips = new THREE.InstancedMesh(rockGeo, propMaterial(), CHIPS * 2);
-    const c = new THREE.Color(0.55, 0.52, 0.48);
+    const c = new THREE.Color(0.53, 0.52, 0.51);   // серые, как сам камень
     for (let i = 0; i < this.chips.count; i++) { this.chips.setMatrixAt(i, ZERO); this.chips.setColorAt(i, c); }
     this.chips.frustumCulled = false; this.chips.matrixAutoUpdate = false;
     scene.add(this.chips);
