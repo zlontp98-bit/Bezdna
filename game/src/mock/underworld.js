@@ -126,15 +126,15 @@ function paint(g, T, kind) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = Math.abs(n.getY(i));
     const r = Math.hypot(x, z), v = fbm(x * 0.03, y * 0.03, z * 0.03, 4);
     let c;
-    if (kind === 'ceil') { const k = 0.1 + 0.05 * v; c = [k, k * 0.98, k * 1.08]; }
+    if (kind === 'ceil') { const k = 0.07 + 0.04 * v; c = [k * 0.8, k * 1.1, k * 1.15]; }
     else {
-      const grass = [0.2 + 0.08 * v, 0.33 + 0.1 * v, 0.11], dry = [0.42, 0.38, 0.22], rock = [0.2 + 0.06 * v, 0.19 + 0.05 * v, 0.2 + 0.05 * v];
+      const grass = [0.12 + 0.06 * v, 0.36 + 0.1 * v, 0.12], dry = [0.36, 0.42, 0.16], rock = [0.11 + 0.04 * v, 0.15 + 0.04 * v, 0.16 + 0.04 * v];
       const g = sm(0.72, 0.86, ny) * (1 - sm(110, 150, y));
       const base = [0, 1, 2].map((k) => grass[k] * (1 - 0.35 * sm(0.4, 0.8, v)) + dry[k] * 0.35 * sm(0.4, 0.8, v));
       c = [0, 1, 2].map((k) => rock[k] + (base[k] - rock[k]) * g);
       // мох/светлая шапка на верхах скал в горах
       const cap = sm(0.8, 0.9, ny) * sm(60, 90, y);
-      c = c.map((q, k) => q + ([0.36, 0.42, 0.3][k] - q) * cap * 0.6);
+      c = c.map((q, k) => q + ([0.17, 0.4, 0.14][k] - q) * cap * 0.8);
       // тёмнее у стен (свет луча туда хуже доходит)
       const dim = T.P.R ? 1 - 0.45 * sm(250, T.P.R, r) : 1 - 0.45 * sm(0.35, 1, Math.hypot(x / T.P.LX, z / T.P.LZ));
       c = c.map((q) => q * dim * (1 - 0.45 * sm(90, 190, y) * (1 - sm(0.75, 0.9, ny))));
@@ -156,7 +156,7 @@ function terrainMat(tex, side) {
       vec3 gr = texture2D(tG, vWP.xz / 6.0).rgb;
       float up = smoothstep(0.72, 0.88, abs(nw.y));
       float lr = dot(rk, vec3(0.33)) / 0.45, lg = dot(gr, vec3(0.33)) / 0.35;
-      diffuseColor.rgb *= mix(lr * 0.85, lg, up) * 0.9 + 0.1;`);
+      diffuseColor.rgb *= mix(mix(1.0, lr, 0.45) * 0.9, lg, up) * 0.9 + 0.1;`);
   };
   return m;
 }
@@ -230,9 +230,10 @@ function pileMountains(T, R, rocks) {
   const m = mergeGeos(geos.map((g) => g.index ? g.toNonIndexed() : g));
   const pp = m.attributes.position, nn = m.attributes.normal, col = new Float32Array(pp.count * 3);
   for (let i = 0; i < pp.count; i++) {
-    const up = sm(0.7, 0.78, nn.getY(i)), v = 0.9 + 0.2 * n3(pp.getX(i) * 0.03, pp.getY(i) * 0.03, pp.getZ(i) * 0.03, 5);
+    const ny = nn.getY(i), mossN = n3(pp.getX(i) * 0.08, pp.getY(i) * 0.08, pp.getZ(i) * 0.08, 9);
+    const up = sm(0.5 + 0.2 * mossN, 0.6 + 0.2 * mossN, ny), v = 0.9 + 0.2 * n3(pp.getX(i) * 0.03, pp.getY(i) * 0.03, pp.getZ(i) * 0.03, 5);
     const dim = 1 - 0.35 * sm(250, P.R, Math.hypot(pp.getX(i), pp.getZ(i)));
-    const side = [0.15 * v, 0.17 * v, 0.2 * v], cap = [0.4 * v, 0.46 * v, 0.3 * v];   // бока сине-серые, шапка — светлый мох
+    const under = sm(-0.6, 0.1, ny), side = [0.1 * v * (0.55 + 0.45 * under), 0.15 * v * (0.55 + 0.45 * under), 0.16 * v * (0.55 + 0.45 * under)], cap = [0.17 * v, 0.42 * v, 0.14 * v];   // бока сине-серые, шапка — светлый мох
     col.set(side.map((q, k) => (q + (cap[k] - q) * up) * dim), i * 3);
   }
   m.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -297,7 +298,7 @@ function scatterRocks(T, R, list) {
   for (let i = 0; i < col.length / 3; i++) {
     const up = sm(0.75, 0.9, nn.getY(i)), v = 0.85 + 0.3 * n3(pp.getX(i) * 0.05, pp.getY(i) * 0.05, pp.getZ(i) * 0.05, 7);
     const dim = P.R ? 1 - 0.4 * sm(250, P.R, Math.hypot(pp.getX(i), pp.getZ(i))) : 1 - 0.4 * sm(0.35, 1, Math.hypot(pp.getX(i) / P.LX, pp.getZ(i) / P.LZ));
-    const c = [0.27 * v, 0.26 * v, 0.28 * v].map((q, k) => (q + ([0.42, 0.46, 0.33][k] - q) * up * 0.7) * dim);
+    const c = [0.12 * v, 0.16 * v, 0.17 * v].map((q, k) => (q + ([0.17, 0.42, 0.14][k] - q) * up * 0.8) * dim);
     col.set(c, i * 3);
   }
   merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -311,6 +312,45 @@ function mergeGeos(gs) {
   const m = new THREE.BufferGeometry();
   m.setAttribute('position', new THREE.BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   return m;
+}
+
+// ---------- растения: папоротники и кусты на макушках камней и у подножий ----------
+function fern(R, x, y, z, s, out) {
+  // куст из выгнутых листьев: каждый лист — полоска из 5 звеньев, сужается к кончику, поднимается и свисает
+  const n = 7 + Math.floor(R() * 6);
+  for (let k = 0; k < n; k++) {
+    const a = k / n * TAU + R() * 0.5, L = s * (0.7 + R() * 0.6), W = L * 0.13, lift = 0.6 + R() * 0.7;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx, S = 5;
+    let prev = null;
+    for (let j = 0; j <= S; j++) {
+      const t = j / S, w = W * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.05)) * (1 - 0.6 * t);
+      const cx = x + dx * L * t, cz = z + dz * L * t, cy = y + L * lift * (t * 0.9 - t * t * 0.85);
+      const l = [cx + px * w, cy, cz + pz * w], r = [cx - px * w, cy, cz - pz * w];
+      if (prev) out.push(...prev[0], ...prev[1], ...l, ...prev[1], ...r, ...l);
+      prev = [l, r];
+    }
+  }
+}
+function plants(pg, T, R) {
+  const p = pg.attributes.position, n = pg.attributes.normal, out = [];
+  for (let i = 0; i < p.count; i += 3) {
+    if (n.getY(i) < 0.75 || R() > 0.09) continue;
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const c = 2 + Math.floor(R() * 6);
+    for (let k = 0; k < c; k++) fern(R, x + (R() - 0.5) * 7, y - 0.3, z + (R() - 0.5) * 7, 1.6 + R() * 3, out);
+  }
+  // кусты по лугу рощицами
+  for (let k = 0; k < 2500; k++) {
+    const x = (R() * 2 - 1) * T.ext, z = (R() * 2 - 1) * T.extZ, y = T.H(x, z);
+    if (y > 60 || Math.hypot(x, z) > T.P.R - 40 || fbm(x * 0.01, 0, z * 0.01, 33) < 0.45) continue;
+    fern(R, x, y - 0.1, z, 1 + R() * 1.6, out);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
+  const nor = new Float32Array(out.length); for (let i = 1; i < nor.length; i += 3) nor[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));   // листья освещены ровно, как в PEAK
+  const col = new Float32Array(out.length);
+  for (let i = 0; i < out.length / 3; i++) { const v = 0.75 + 0.5 * ((i * 2654435761 >>> 0) % 997) / 997; const t = (i % 18) / 18; col.set([(0.07 + 0.08 * t) * v, (0.2 + 0.14 * t) * v, (0.05 + 0.04 * t) * v], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
 }
 
 // ---------- деревья-великаны, руины, герой ----------
@@ -331,7 +371,7 @@ function trees(T, R) {
   }
   const g = new THREE.Group();
   g.add(new THREE.Mesh(mergeGeos(trunk), new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 1, flatShading: true })));
-  g.add(new THREE.Mesh(mergeGeos(crown), new THREE.MeshStandardMaterial({ color: 0x3f6a2c, roughness: 1, flatShading: true })));
+  g.add(new THREE.Mesh(mergeGeos(crown), new THREE.MeshStandardMaterial({ color: 0x2f6a2a, roughness: 1, flatShading: true })));
   return g;
 }
 
@@ -370,7 +410,7 @@ function beam(T, scene) {
     fragmentShader: 'varying vec2 vU; void main(){ float d = length(vU - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * pow(1.0 - d, 3.0) * 0.5, 1.0); }' }));
   pool.rotation.x = -Math.PI / 2; pool.position.set(bx, T.H(bx, bz) + 1.2, bz); scene.add(pool);
   // свет: как от солнца в центре — тёплый, сильный, далеко
-  const L = new THREE.PointLight(0xfff0d8, 3.2, 0, 0); L.position.set(bx, top - 40, bz); scene.add(L);
+  const L = new THREE.PointLight(0xffe2b0, 3.8, 0, 0); L.position.set(bx, top - 40, bz); scene.add(L);
   const L2 = new THREE.PointLight(0xfff0d8, 2.0, 0, 0); L2.position.set(bx, bot + 20, bz); scene.add(L2);
   return { bx, bz, top, bot };
 }
@@ -420,7 +460,7 @@ function entryPath(T, scene, R) {
     const w = i < 4 ? 9 : 5;
     const g = new THREE.BoxGeometry(w, 2.5, w).toNonIndexed(); g.translate(x, y - 1.25, z); g.computeVertexNormals(); gs.push(g);
   }
-  scene.add(new THREE.Mesh(mergeGeos(gs), new THREE.MeshStandardMaterial({ color: 0x5a5148, roughness: 1, flatShading: true })));
+  scene.add(new THREE.Mesh(mergeGeos(gs), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 1, flatShading: true })));
   return pts;
 }
 
@@ -433,7 +473,7 @@ export function buildUnderworld(scene, v = 'A', tex) {
   ceil.name = 'ceil'; scene.add(ceil);
   const rocks = [];
   scene.add(new THREE.Mesh(scatterRocks(T, R, rocks), terrainMat(tex, THREE.FrontSide)));
-  if (T.P.R) { const pm = new THREE.Mesh(pileMountains(T, R, rocks), peakMat()); pm.name = 'peaks'; scene.add(pm); }
+  if (T.P.R) { const pg = pileMountains(T, R, rocks), pm = new THREE.Mesh(pg, peakMat()); pm.name = 'peaks'; scene.add(pm); scene.add(plants(pg, T, R)); }
   scene.add(trees(T, R));
   scene.add(ruins(T, R, T.P.beam[0], T.P.beam[1]));
   const B = beam(T, scene);

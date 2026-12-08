@@ -25,12 +25,13 @@ const v = q.get('v') || 'A', view = q.get('view') || 'entry';
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0b10);
-scene.fog = new THREE.FogExp2(0x4a4640, view === 'top' ? 0 : 0.0016);
+scene.background = new THREE.Color(0x1c3a3c);
+scene.fog = new THREE.FogExp2(0x4f8a84, view === 'top' ? 0 : +(q.get('fog') || (view === 'close' || view === 'mtn' ? 0.004 : 0.0019)));
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 5000);
 const L = new THREE.TextureLoader(), T = (f) => Object.assign(L.load('./assets/' + f), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
 const tex = { grass: T('grass.jpg'), rock: T('rock_mtn.jpg') };
-scene.add(new THREE.HemisphereLight(0xb8c0d0, 0x302820, 0.55));
+scene.add(new THREE.HemisphereLight(0x9fe0d0, 0x24301c, 0.7));
+renderer.toneMappingExposure = 1.1;
 
 const W = buildUnderworld(scene, v, tex), P = W.T.P;
 const labels = [];
@@ -93,6 +94,15 @@ if (view === 'top') {
   label('герой', at(hx, hz, 2.6));
   for (const m of W.marks) if (!m.entry) { const dd = Math.hypot(m.p[0] - x, m.p[2] - z); if (dd < 400) label(m.name, m.p); }
   cap = P.name + ' — горы как в PEAK: груды плит 20–90 м, наверху подъём выше';
+}
+if (view === 'close') {
+  // среди камней горы 1, на средней высоте: как кадр PEAK «глыбы в тумане»
+  const M = P.mtn[0], cand = W.rocks.filter((r) => r.r > 14 && r.y > 45 && r.y < 90 && Math.abs(Math.atan2(r.z, r.x) - M.th) < 0.4).sort((a, b) => a.y - b.y);
+  const r = cand[+(q.get('k') || 0) % cand.length], out = new THREE.Vector3(r.x, 0, r.z).normalize();
+  const top = (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 400, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(scene.getObjectByName('peaks'))[0]; return h ? h.point.y : W.T.H(x, z); };
+  const hx = r.x - out.x * 4, hz = r.z - out.z * 4, hy = top(hx, hz); scene.add(hero(hx, hy, hz));
+  camera.position.set(hx + out.x * 9 + out.z * 3, hy + 3.5, hz + out.z * 9 - out.x * 3); camera.lookAt(hx - out.x * 60, hy - 12, hz - out.z * 60);
+  cap = P.name + ' — среди камней горы, на высоте ~' + Math.round(hy) + ' м';
 }
 document.getElementById('cap').textContent = cap;
 
