@@ -33,6 +33,7 @@ export const U = {
   uRockWall: { value: null }, uRockPlain: { value: null }, uGround: { value: null }, uRockMtn: { value: null }, uGrass: { value: null }, uPath: { value: null },
   uLeaf: { value: null }, uBark: { value: null }, uWater: { value: null },
   uStoneA: { value: null }, uStoneB: { value: null }, // добываемый камень: поверхность и свежий скол (как на иконке «Камень»)
+  uUW: { value: new THREE.Vector4(0, 0, 0, 0) },   // главная локация под пещерами (underworld.js): центр xz, радиус, камера внутри (1)
   uLure: { value: new THREE.Vector4(0, -1e4, 0, 0) }, // фонарик героя: где он и насколько ярко светит
   // Свет от ближайших к камере кристаллов и грибов (main.js каждые ~0.2 с выбирает самые близкие):
   // xyz — где, w — радиус света; цвет уже умножен на яркость. Настоящих источников света в сцене нет —
@@ -153,6 +154,7 @@ uniform vec3 uSun, uSunCol, uAmbHi, uAmbLo, uFogCol, uAbyssA, uAbyssB;
 uniform float uFogDen, uTime, uExt, uSat;
 uniform vec3 uZenith;
 uniform vec4 uLure;
+uniform vec4 uUW;
 uniform vec4 uPit, uPitR;
 #define GLOW_N ${GLOW_N}
 uniform vec4 uGlowP[8]; uniform vec3 uGlowC[8]; uniform vec4 uGlowB;
@@ -227,6 +229,12 @@ vec3 mineFog(vec3 c, vec3 w, float d){
 // Дымка: вдали — цвет неба, в глубине провала — бирюзовый и фиолетовый туман
 vec3 applyFog(vec3 c, vec3 w){
   float d = distance(w, cameraPosition);
+  // главная локация под пещерами: светло от луча, бирюзовая дымка (без тьмы пещеры)
+  if (uUW.w > 0.5) {
+    float ld0 = distance(w, uLure.xyz);
+    c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * 0.4;
+    return grade(mix(c, vec3(0.31, 0.54, 0.52), 1.0 - exp(-d * 0.0021)));
+  }
 #ifdef WET
   // мокрые скалы рядом с водопадом: темнее и с редкими бликами (карта сверху + полоса высот)
   {

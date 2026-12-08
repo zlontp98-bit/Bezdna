@@ -141,11 +141,13 @@ export function terrainAt(x, z, y) {
     if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w) - 0.2) return mouthFloor(T, tt, w, f);
   }
   // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
+  if (uwSpace && y < -300) { const f = uwSpace(x, z, y); if (f !== undefined) return f === null ? h : f; }   // главная локация под пещерами
   if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
-let mineSpace = null;
+let mineSpace = null, uwSpace = null;
 export function setMineSpace(fn) { mineSpace = fn; }
+export function setUwSpace(fn) { uwSpace = fn; }
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
 
 const angDiff = (a, b) => {

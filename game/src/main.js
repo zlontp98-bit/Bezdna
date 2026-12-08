@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.min.js';
 import { U, setStyle, loadTerrainTextures, LITE, GLOW_N } from './shaders.js';
 setStyle('day');
 import { buildCamp } from './camp.js';
-import { W, SOURCES, buildTerrain, bakeShadows, heightAt, terrainAt, rockMat, TUNNELS, tunLocal, GROT_W, GROT_H } from './terrain.js';
+import { W, SOURCES, buildTerrain, bakeShadows, heightAt, terrainAt, rockMat, TUNNELS, tunLocal, GROT_W, GROT_H, setUwSpace } from './terrain.js';
 import { buildFlora, buildGrass, updateFloraDist, propMaterial } from './flora.js';
 import { buildSky, buildClouds, buildMist, buildMotes, buildShafts } from './atmosphere.js';
 import { buildRuins } from './ruins.js';
@@ -27,13 +27,14 @@ import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick } from './cave.js';
+import { buildUnderworld, uwSpace, uwTick, uwInside, uwCanBuild, UW, UW_FALL_Y } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
 import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
-import { Base } from './base.js';
+import { Base, OPEN } from './base.js';
 import { initSound, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,7 +60,7 @@ const store = {
 };
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
-let caveBg = false, sky;
+let caveBg = 0, sky;
 let base, vitals, vines, spores, deep, jelly, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, craft, mine, chest, starter;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, dying = false, creative = null;
@@ -165,6 +166,8 @@ async function build() {
   const underFrom = scene.children.length;
   console.log('> пещера', JSON.stringify(buildMines(scene)));   // пещера после озера: план сразу, поле и сетка — понемногу каждый кадр (caveTick)
   const underObjs = scene.children.slice(underFrom);
+  console.log('> главная локация', JSON.stringify(buildUnderworld(scene)));   // под пещерами: луг, горы-груды, луч (underworld.js)
+  setUwSpace(uwSpace); OPEN.push({ test: uwCanBuild });
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
   planWater({ waterDebris, clearShaftDebris, clearWallStones });
@@ -678,7 +681,7 @@ function frame(now) {
     vitals.update(dt);
   }
   // упал в колодец — следующий слой ещё не открыт, возвращаем на уступ
-  if ((player.pos.y < -400 || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
+  if ((player.pos.y < (uwInside(player.pos.x, player.pos.z, player.pos.y + 60) ? UW_FALL_Y : -400) || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
   // Красная пропасть: упал в туман — смерть, просыпаемся на последнем уступе
   // Красная пропасть: туман жжёт (01.12 — раньше убивал сразу), можно успеть выскочить
   if (!falling && !creative.on && inDeadlyFog(player.pos)) vitals.hurt(HP.fog * dt, 'fog');
@@ -713,8 +716,9 @@ function frame(now) {
   { const p = player.pos, deepIn = p.y < -165 && Math.hypot(p.x, p.z) > 62;
     if (caveTick(deepIn ? Infinity : p.y < -60 ? 20 : 6)) caveCull(camera.position);
     // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
-    const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64;
-    if (inCave !== caveBg) { caveBg = inCave; renderer.setClearColor(inCave ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !inCave; } }
+    const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
+    const bg = inUW ? 2 : inCave ? 1 : 0;
+    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 2 ? 0x4f8a84 : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
   renderer.render(scene, camera);
   hands.render(renderer, camera);
   updateSound(dt, player, camera, !falling && !creative.on); // руки от первого лица — поверх всего
