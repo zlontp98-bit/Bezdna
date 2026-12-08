@@ -12,6 +12,7 @@ const THICK = 0.045;       // толщина инструмента, м
 const META = {
   pickaxe: { theta: -0.0278, gx: 0.5127, gy: 0.6878, ext: 0.9074, size: 0.62 },
   axe:     { theta: 0.3912, gx: 0.2663, gy: 0.6878, ext: 0.971, size: 0.55 },
+  hammer:  { theta: 0.712, gx: 0.293, gy: 0.732, ext: 1.0, size: 0.5 },
   spear:   { theta: 0.707, gx: 0.2514, gy: 0.7804, ext: 1.1872, size: 1.25 },
 };
 export const TOOL_IDS = Object.keys(META);

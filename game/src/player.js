@@ -164,7 +164,7 @@ export function buildModel(look) {
   }
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools: { axe, pickaxe, spear } };
+  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools };
 }
 
 // мягкое свечение: точка, всегда повёрнутая к камере, складывается со сценой
