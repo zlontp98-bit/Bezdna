@@ -14,6 +14,7 @@ const LOAD = 420;               // до какого расстояния чан
 const LODS = [[170, 2], [290, 4], [1e9, 8]]; // [дальше чем — шаг сетки, м]
 const BLEND = 160;              // за столько метров от кольца горы переходят в большой мир
 const SKIRT = 8;                // «юбка» по краю чанка: прячет щели между чанками разной подробности
+const RIN2 = (W.OUTER - 1) ** 2; // клетки чанка ближе этого к центру — под полярной землёй кольца, их не рисуем
 
 // ---- рельеф большого мира ----
 // Равнины с холмами (место под дома), гряды гор, широкие пологие долины. Всё из одного семени.
@@ -87,7 +88,12 @@ function build(cx, cz, step) {
     nor[p] = -ex / nl; nor[p + 1] = 1 / nl; nor[p + 2] = -ez / nl;
     p += 3;
   }
+  // Клетки целиком внутри кольца не рисуем. Там своя (полярная) земля, а грубая сетка чанка (шаг 4–8 м
+  // вдали) на отвесных стенах гор не повторяет её: треугольники между узлами протыкали склон и торчали
+  // из него частоколом вертикальных шипов (08.12). Остаются только клетки, через которые проходит край.
+  const inR = (i, j) => { const x = x0 + i * step, z = z0 + j * step; return x * x + z * z < RIN2; };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    if (inR(i, j) && inR(i + 1, j) && inR(i, j + 1) && inR(i + 1, j + 1)) continue;
     const a = j * V + i, b = a + 1, c = a + V, d = c + 1;
     idx.push(a, d, b, a, c, d);           // диагональ a–d, как в outerHeight
   }
@@ -104,7 +110,11 @@ function build(cx, cz, step) {
     nor[q * 3] = nor[e * 3]; nor[q * 3 + 1] = nor[e * 3 + 1]; nor[q * 3 + 2] = nor[e * 3 + 2];
     sk.push(q++);
   }
-  for (let k = 0; k + 1 < edge.length; k++) idx.push(edge[k], edge[k + 1], sk[k + 1], edge[k], sk[k + 1], sk[k]);
+  const inV = (e) => pos[e * 3] ** 2 + pos[e * 3 + 2] ** 2 < RIN2;
+  for (let k = 0; k + 1 < edge.length; k++) {
+    if (inV(edge[k]) && inV(edge[k + 1])) continue;   // юбка внутри кольца тоже не нужна
+    idx.push(edge[k], edge[k + 1], sk[k + 1], edge[k], sk[k + 1], sk[k]);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, q * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor.subarray(0, q * 3), 3));
