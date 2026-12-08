@@ -1,0 +1,501 @@
+import * as THREE from '../vendor/three.min.js';
+import * as B from './build/engine.js';
+import { part, merge, propMaterial } from './flora.js';
+import { addBox, addMeshTop, removeSolid, blockedByStone } from './solids.js';
+import { heightAt, W, SOURCES } from './terrain.js';
+import { iconHtml, withIcons, ITEMS } from './inventory.js';
+import { sfx } from './sound.js';
+
+// Стройка как в Rust: молоток в руке → внизу полоса деталей, по центру прицел, перед тобой «призрак» детали
+// (зелёный — можно, красный — нельзя, причина подписана). Сначала всё ставится из прутьев, потом молотком
+// улучшается до дерева и камня. Сердце лагеря — центр базы: в круге 25 м строят только записанные в него.
+// Правила — в build/engine.js (их же потом возьмёт сервер), решает мир (world.js), тут — картинка, касания, опора.
+
+// ---------- где строить нельзя ----------
+// Пока стройка — на верхнем лугу. Когда главная локация под пещерами будет в игре, её место добавляется в OPEN.
+export const OPEN = [];   // [{ test(x, y, z) → true, если тут можно строить }] — разрешённые места кроме луга
+export function makeZone(camp) {
+  return (x, z, y) => {
+    for (const o of OPEN) if (o.test(x, y, z)) return '';
+    if (y < -30) return 'Тут строить нельзя: дома — на лугу, а потом в главной локации';
+    if (Math.hypot(x, z) < W.R + 12) return 'У края бездны строить нельзя: тут спуск';
+    if (Math.hypot(x - camp.x, z - camp.z) < 34) return 'В лагере строить нельзя — отойди подальше';
+    if (Math.hypot(x - W.CRAG.x, z - W.CRAG.z) < 32) return 'На смотровой скале строить нельзя';
+    for (const s of SOURCES) if (Math.hypot(x - s.x, z - s.z) < 26) return 'У истока ручья строить нельзя';
+    if (Math.hypot(x, z) > W.OUTER - 20) return 'Слишком близко к краю мира';
+    return '';
+  };
+}
+
+// ---------- как выглядят детали ----------
+const WOOD = [0x9b6b3f, 0x8c5e36, 0xa77748, 0x93633a, 0x87592f];
+const STONE = [0xa29e95, 0x8f8b84, 0xaeaaa1, 0x98948c, 0x8a867e];
+const TWIG = [0xc9a564, 0xb89155, 0xd4b274];
+const MORTAR = 0x5d5a54, WOOD_D = 0x5b3b20, IRON = 0x3b3b40, BODY = [0x8a6a44, 0x6e4a2c, 0x7f7b74];
+const hash = (s, i) => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); h = Math.imul(h ^ i, 2654435761); return ((h >>> 0) % 1000) / 1000; };
+const pick = (arr, s, i) => arr[Math.floor(hash(s, i) * arr.length)];
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const boxG = new THREE.BoxGeometry(1, 1, 1), cylG = new THREE.CylinderGeometry(0.5, 0.5, 1, 8), octG = new THREE.OctahedronGeometry(0.5);
+
+// Сборщик деталей в собственных координатах детали: x — вдоль, y — вверх, z — поперёк
+class Kit {
+  constructor(P) { this.P = P; this.out = []; this.seed = String(P.id || 'g'); this.n = 0; }
+  // коробка w×h×d с серединой в (x, y, z); rx — наклон вокруг x
+  box(w, h, d, color, x, y, z, o = {}) {
+    _e.set(o.rx || 0, o.ry || 0, 0); _q.setFromEuler(_e);
+    const L = new THREE.Matrix4().compose(_v.set(x, y, z), _q, new THREE.Vector3(w, h, d));
+    if (o.pre) L.premultiply(o.pre);
+    this.out.push(part(o.geo || boxG, color, { m: this.P.clone().multiply(L), stone: o.stone || 0, glow: o.glow || 0 }));
+  }
+  c(arr) { return pick(arr, this.seed, this.n++); }
+}
+const pieceM = (p) => new THREE.Matrix4().compose(_v.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(0, p.r, 0)), _one);
+
+// заполнить прямоугольник стены (x0..x1, y0..y1) кладкой уровня g; толщина th, середина толщины z = 0
+function fillRect(k, g, x0, x1, y0, y1, th) {
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0.02 || h <= 0.02) return;
+  if (g === 1) {
+    for (let y = y0; y < y1 - 0.02; y += 0.3) { const hh = Math.min(0.3, y1 - y); k.box(w, hh - 0.025, th, k.c(WOOD), (x0 + x1) / 2, y + hh / 2, 0); }
+    k.box(w + 0.02, h, th * 0.7, WOOD_D, (x0 + x1) / 2, (y0 + y1) / 2, 0); // щели между досками — тёмные
+  } else if (g === 2) {
+    k.box(w, h, th * 0.8, MORTAR, (x0 + x1) / 2, (y0 + y1) / 2, 0);
+    let r = 0;
+    for (let y = y0; y < y1 - 0.02; y += 0.5, r++) {
+      const hh = Math.min(0.5, y1 - y), off = (r % 2) * 0.375;
+      for (let bx = x0 - off; bx < x1; bx += 0.75) {
+        const a = Math.max(bx, x0), b = Math.min(bx + 0.75, x1);
+        if (b - a < 0.08) continue;
+        k.box(b - a - 0.045, hh - 0.045, th + 0.02 * hash(k.seed, k.n), k.c(STONE), (a + b) / 2, y + hh / 2, 0, { stone: 1 });
+      }
+    }
+  } else {
+    const n = Math.max(1, Math.round(w / 0.55));
+    for (let i = 0; i <= n; i++) k.box(0.08, h, 0.08, k.c(TWIG), x0 + 0.04 + (w - 0.08) * i / n, (y0 + y1) / 2, 0);
+    for (const yy of h > 1 ? [y0 + 0.12, (y0 + y1) / 2, y1 - 0.1] : [y0 + 0.06, y1 - 0.06]) k.box(w, 0.07, 0.07, k.c(TWIG), (x0 + x1) / 2, yy, 0.06);
+    if (w > 1.5 && h > 2) diag(k, x0, x1, y0, y1);
+  }
+}
+// диагональная палка в рамке из прутьев (повёрнута вокруг z)
+function diag(k, x0, x1, y0, y1) {
+  const w = x1 - x0, h = y1 - y0, L = Math.hypot(w, h), a = Math.atan2(h, w);
+  const R = new THREE.Matrix4().compose(_v.set((x0 + x1) / 2, (y0 + y1) / 2, -0.06), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, a)), new THREE.Vector3(L, 0.06, 0.06));
+  k.out.push(part(boxG, k.c(TWIG), { m: k.P.clone().multiply(R) }));
+}
+// прямоугольники стены: сплошная, с проёмом, с окном
+export function wallRects(t) {
+  const s = B.S / 2, dw = B.DOOR_W / 2, ww = B.WIN_W / 2;
+  if (t === 'doorway') return [[-s, -dw, 0, B.H], [dw, s, 0, B.H], [-dw, dw, B.DOOR_H, B.H]];
+  if (t === 'window') return [[-s, -ww, 0, B.H], [ww, s, 0, B.H], [-ww, ww, 0, B.WIN_Y0], [-ww, ww, B.WIN_Y1, B.H]];
+  return [[-s, s, 0, B.H]];
+}
+// верх клетки (фундамент, пол): доски, плиты или решётка из прутьев; y — верх
+function deck(k, g, th) {
+  const s = B.S;
+  if (g === 1) { for (let i = 0; i < 10; i++) k.box(0.28, th, s, k.c(WOOD), -s / 2 + 0.15 + i * 0.3, -th / 2, 0); }
+  else if (g === 2) { k.box(s, th * 0.8, s, MORTAR, 0, -th / 2, 0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) k.box(0.71, th, 0.71, k.c(STONE), -1.125 + i * 0.75, -th / 2 + 0.01, -1.125 + j * 0.75, { stone: 1 }); }
+  else { for (let i = 0; i < 6; i++) { k.box(0.08, 0.08, s, k.c(TWIG), -s / 2 + 0.1 + i * 0.56, -0.04, 0); k.box(s, 0.07, 0.07, k.c(TWIG), 0, -0.1, -s / 2 + 0.1 + i * 0.56); } }
+}
+
+// Все части одной детали (уже в мире)
+export function pieceParts(p, ground) {
+  const k = new Kit(pieceM(p)), g = p.g, s = B.S;
+  if (p.t === 'fnd') {
+    const depth = p.y - (ground ? B.groundRange(p, ground).min : p.y - 2) + 0.4;
+    if (g === 0) {
+      for (const [x, z] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35], [0, 0]]) k.box(0.2, depth, 0.2, k.c(TWIG), x, -depth / 2, z);
+      for (const z of [-1.4, 1.4]) k.box(s, 0.16, 0.16, k.c(TWIG), 0, -0.2, z);
+      for (const x of [-1.4, 1.4]) k.box(0.16, 0.16, s, k.c(TWIG), x, -0.2, 0);
+      deck(k, 0, 0.08);
+    } else {
+      k.box(s - 0.06, depth, s - 0.06, BODY[g], 0, -depth / 2 - 0.05, 0, { stone: g === 2 ? 1 : 0 });
+      if (g === 1) for (const [x, z] of [[-1.42, -1.42], [1.42, -1.42], [-1.42, 1.42], [1.42, 1.42]]) k.box(0.24, depth, 0.24, WOOD_D, x, -depth / 2, z);
+      deck(k, g, 0.12);
+    }
+  } else if (p.t === 'floor') {
+    if (g === 0) deck(k, 0, 0.08);
+    else { deck(k, g, B.FL); k.box(s - 0.02, 0.04, s - 0.02, g === 1 ? WOOD_D : MORTAR, 0, -B.FL + 0.02, 0); }
+  } else if (B.isWall(p.t)) {
+    for (const [x0, x1, y0, y1] of wallRects(p.t)) fillRect(k, g, x0, x1, y0, y1, B.WT);
+    if (p.t === 'doorway' && g > 0) { // наличник
+      for (const x of [-B.DOOR_W / 2 - 0.05, B.DOOR_W / 2 + 0.05]) k.box(0.1, B.DOOR_H, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, x, B.DOOR_H / 2, 0);
+      k.box(B.DOOR_W + 0.2, 0.12, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, 0, B.DOOR_H + 0.04, 0);
+    }
+    if (p.door) doorParts(k, p);
+    if (p.bars) for (let i = 0; i < 5; i++) k.box(0.06, B.WIN_Y1 - B.WIN_Y0, 0.06, WOOD_D, -0.4 + i * 0.2, (B.WIN_Y0 + B.WIN_Y1) / 2, 0);
+    if (p.bars) k.box(B.WIN_W, 0.06, 0.06, WOOD_D, 0, (B.WIN_Y0 + B.WIN_Y1) / 2, 0);
+  } else if (p.t === 'stairs') {
+    for (let i = 0; i < 10; i++) {
+      const h = (i + 1) * 0.3, z = -s / 2 + 0.15 + i * 0.3;
+      if (g === 0) { k.box(1.4, 0.06, 0.26, k.c(TWIG), 0, h - 0.03, z); if (i % 3 === 0) for (const x of [-0.65, 0.65]) k.box(0.08, h, 0.08, k.c(TWIG), x, h / 2, z); }
+      else k.box(1.4, h, 0.3, g === 1 ? k.c(WOOD) : k.c(STONE), 0, h / 2, z, { stone: g === 2 ? 1 : 0 });
+    }
+    if (g === 0) for (const x of [-0.72, 0.72]) { const L = Math.hypot(s, B.H); k.box(0.08, 0.08, L, k.c(TWIG), x, B.H / 2, 0, { rx: -Math.atan2(B.H, s) }); }
+  } else if (p.t === 'roof') {
+    const L = Math.hypot(s, B.RH), a = Math.atan2(B.RH, s), n = 5;
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n - 0.5, y = B.RH / 2 + f * B.RH + 0.08, z = f * s;
+      const col = g === 0 ? k.c(TWIG) : g === 1 ? k.c(WOOD) : k.c(STONE);
+      k.box(s + 0.2, g === 0 ? 0.06 : 0.12, L / n + 0.1, col, 0, y, z, { rx: -a, stone: g === 2 ? 1 : 0 });
+    }
+    if (g === 0) for (const x of [-1.3, 0, 1.3]) k.box(0.08, 0.08, L, k.c(TWIG), x, B.RH / 2, 0, { rx: -a });
+    // фронтон — треугольник по бокам (с обеих сторон), чтобы под скатом дом не светился насквозь
+    if (g > 0) for (const x of [-s / 2 + 0.02, s / 2 - 0.02]) for (const v of [[0, 0, -s / 2, 0, 0, s / 2, 0, B.RH, s / 2], [0, 0, -s / 2, 0, B.RH, s / 2, 0, 0, s / 2]]) {
+      const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      k.out.push(part(tri, g === 1 ? WOOD[0] : STONE[1], { m: k.P.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, 0)), stone: g === 2 ? 1 : 0 }));
+    }
+  } else if (p.t === 'heart') {
+    k.box(0.9, 0.25, 0.9, STONE[1], 0, 0.125, 0, { stone: 1 });
+    k.box(0.6, 0.7, 0.6, STONE[0], 0, 0.6, 0, { stone: 1, geo: cylG });
+    k.box(0.8, 0.12, 0.8, STONE[3], 0, 0.98, 0, { stone: 1, geo: cylG });
+    k.box(0.42, 0.7, 0.42, 0xff7a5a, 0, 1.45, 0, { geo: octG, glow: 1 });
+    for (let i = 0; i < 3; i++) { const a = i * 2.094; k.box(0.14, 0.32, 0.14, 0xff9a70, Math.cos(a) * 0.3, 1.18, Math.sin(a) * 0.3, { geo: octG, glow: 0.8 }); }
+  }
+  return k.out;
+}
+function doorParts(k, p) {
+  const d = p.door, w = B.DOOR_W - 0.04, h = B.DOOR_H - 0.03;
+  // открытая дверь повёрнута на петле у левого края проёма
+  const hinge = new THREE.Matrix4().compose(_v.set(-B.DOOR_W / 2, 0, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, d.open ? -Math.PI / 2 : 0, 0)), _one);
+  const add = (bw, bh, bd, col, x, y, z) => { const L = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(bw, bh, bd)); k.out.push(part(boxG, col, { m: k.P.clone().multiply(hinge).multiply(L) })); };
+  for (let i = 0; i < 4; i++) add(w / 4 - 0.02, h, 0.07, k.c(WOOD), w / 8 + i * w / 4 + 0.02, h / 2, 0);
+  for (const y of [0.4, h - 0.4]) add(w - 0.06, 0.14, 0.1, WOOD_D, w / 2 + 0.02, y, 0);
+  add(0.06, 0.06, 0.16, IRON, w - 0.12, 1.05, 0);
+  if (d.lock) { add(0.13, 0.18, 0.16, IRON, w - 0.12, 1.25, 0); add(0.05, 0.05, 0.18, 0xd9b44a, w - 0.12, 1.25, 0); }
+}
+
+// ---------- опора для героя ----------
+function pieceSolids(p, ground) {
+  const out = [], s = B.S;
+  const box = (lx, lz, hx, hz, top, bottom, r = p.r) => { const [dx, dz] = B.rot(lx, lz, p.r); out.push(addBox(p.x + dx, p.z + dz, hx, hz, r, top, bottom)); };
+  if (p.t === 'fnd') box(0, 0, s / 2, s / 2, p.y, B.groundRange(p, ground).min - 2);
+  else if (p.t === 'floor') box(0, 0, s / 2, s / 2, p.y, p.y - B.FL);
+  else if (B.isWall(p.t)) {
+    for (const [x0, x1, y0, y1] of wallRects(p.t)) box((x0 + x1) / 2, 0, (x1 - x0) / 2, B.WT / 2, p.y + y1, p.y + y0);
+    if (p.door && !p.door.open) box(0, 0, B.DOOR_W / 2, 0.06, p.y + B.DOOR_H, p.y);
+    if (p.bars) box(0, 0, B.WIN_W / 2, 0.05, p.y + B.WIN_Y1, p.y + B.WIN_Y0);
+  } else if (p.t === 'stairs') {
+    for (let i = 0; i < 10; i++) box(0, -s / 2 + 0.15 + i * 0.3, 0.7, 0.16, p.y + (i + 1) * 0.3, p.y - 0.3);
+  } else if (p.t === 'roof') {
+    const c = [[-s / 2, 0.1, -s / 2], [s / 2, 0.1, -s / 2], [s / 2, B.RH + 0.1, s / 2], [-s / 2, B.RH + 0.1, s / 2]].map(([x, y, z]) => { const [dx, dz] = B.rot(x, z, p.r); return [p.x + dx, p.y + y, p.z + dz]; });
+    out.push(addMeshTop([...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], 0.25, { under: p.y - 0.02 }));
+  } else if (p.t === 'heart') box(0, 0, 0.4, 0.4, p.y + 1.1, p.y);
+  return out;
+}
+
+// ---------- значки для полосы деталей ----------
+const svg = (body) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
+const ICON = {
+  fnd: svg('<path d="M4 13l12-6 12 6-12 6z"/><path d="M4 13v6l12 6 12-6v-6M16 19v6"/>'),
+  wall: svg('<rect x="6" y="5" width="20" height="22"/><path d="M6 12h20M6 19h20M13 5v7M19 12v7M13 19v8"/>'),
+  doorway: svg('<path d="M5 27V5h22v22"/><path d="M12 27V12h8v15"/>'),
+  window: svg('<rect x="5" y="5" width="22" height="22"/><rect x="11" y="11" width="10" height="8"/>'),
+  floor: svg('<path d="M3 17l13-7 13 7-13 7z"/><path d="M9.5 13.5l13 7M16 10l13 7" opacity=".5"/>'),
+  stairs: svg('<path d="M4 27h6v-6h6v-6h6V9h6"/><path d="M4 27h24V9"/>'),
+  roof: svg('<path d="M3 17L16 6l13 11"/><path d="M7 14v12h18V14"/>'),
+  door: svg('<rect x="9" y="4" width="14" height="24" rx="1"/><circle cx="19" cy="16" r="1.4" fill="currentColor"/>'),
+  bars: svg('<rect x="6" y="6" width="20" height="20"/><path d="M11 6v20M16 6v20M21 6v20M6 16h20"/>'),
+  lock: svg('<rect x="8" y="14" width="16" height="13" rx="2"/><path d="M11 14v-4a5 5 0 0110 0v4"/><circle cx="16" cy="20" r="1.5" fill="currentColor"/>'),
+  heart: svg('<path d="M16 4l6 9-6 15-6-15z" fill="#ff8a66" stroke="#ffd2c2"/><path d="M8 28h16"/>'),
+};
+const SLOTS = [
+  { id: 'hammer', name: 'Улучшить' },
+  { id: 'fnd' }, { id: 'wall' }, { id: 'doorway', name: 'Проём' }, { id: 'window' }, { id: 'floor' }, { id: 'stairs' }, { id: 'roof' },
+  { id: 'door', addon: true }, { id: 'bars', addon: true }, { id: 'lock', addon: true }, { id: 'heart', name: 'Сердце' },
+];
+const costHtml = (c) => Object.keys(c).map((id) => `${withIcons(ITEMS[id].icon)} ${c[id]}`).join(' ');
+const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
+const CSS = `
+#bUi { display: none; } #bUi.on { display: block; }
+#bCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
+#bCross::before, #bCross::after { content: ''; position: absolute; background: rgba(255,255,255,.9); box-shadow: 0 0 3px rgba(0,0,0,.6); }
+#bCross::before { left: 10px; top: 0; width: 2px; height: 22px; } #bCross::after { top: 10px; left: 0; height: 2px; width: 22px; }
+#bInfo { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 14px; border-radius: 12px; font-size: 14px; text-align: center; max-width: 70vw; pointer-events: none; }
+#bInfo b { color: var(--accent); } #bInfo .bad { color: #ff8f8f; } #bInfo .ok { color: #9be59b; }
+#bBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(96px, calc(env(safe-area-inset-bottom) + 90px)); display: flex; gap: 4px; padding: 5px; border-radius: 14px; max-width: calc(100vw - 430px); overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+#bBar::-webkit-scrollbar { display: none; }
+#bBar button { flex: 0 0 auto; width: 58px; height: 64px; border-radius: 10px; background: rgba(255,255,255,.07); border: 2px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10px; line-height: 1.1; padding: 2px; color: #fff; }
+#bBar button.on { border-color: var(--accent); background: rgba(255,194,71,.18); }
+#bBar button svg, #bBar button img { width: 26px; height: 26px; } #bBar .c { opacity: .85; white-space: nowrap; } #bBar .c img.mi { width: 12px; height: 12px; vertical-align: -2px; }
+#bRot { position: absolute; right: max(122px, calc(env(safe-area-inset-right) + 100px)); bottom: max(184px, calc(env(safe-area-inset-bottom) + 170px)); width: 54px; height: 54px; border-radius: 50%; display: none; place-items: center; font-size: 26px; color: #fff; }
+#bRot.show { display: grid; }
+#bMenu { position: absolute; left: max(78px, calc(env(safe-area-inset-left) + 70px)); top: max(84px, calc(env(safe-area-inset-top) + 70px)); display: none; flex-direction: column; gap: 7px; padding: 10px; border-radius: 14px; width: 230px; }
+#bMenu.show { display: flex; } #bMenu .t { font-size: 13px; opacity: .9; text-align: center; }
+#bMenu button { padding: 9px 12px; line-height: 1.25; border-radius: 22px; font-size: 15px; font-weight: 700; background: rgba(255,255,255,.12); color: #fff; }
+#bMenu button.up { background: rgba(60,130,70,.85); } #bMenu button.del { background: rgba(140,60,50,.8); }
+#bMenu button:disabled { opacity: .45; } #bMenu img.mi { width: 16px; height: 16px; vertical-align: -3px; }
+#chop.bad { filter: grayscale(1) brightness(.75); }
+`;
+
+export class Base {
+  constructor({ scene, world, player, inv, toast, store, camp, hud }) {
+    this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
+    this.pieces = new Map(); this.solids = new Map(); this.geo = new Map();
+    this.st = new Map(); this.dirty = true;
+    this.zone = makeZone(camp);
+    this.env = { ground: (x, z) => heightAt(x, z), zone: this.zone, blocked: (p) => this.blocked(p) };
+    world.auth.buildEnv = this.env; // пока мир решает в телефоне, он берёт землю и запреты отсюда
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), propMaterial());
+    this.mesh.frustumCulled = false; this.mesh.visible = false;
+    scene.add(this.mesh);
+    this.ghostMat = { ok: ghostMat(0x5dff7a), bad: ghostMat(0xff4a4a), sel: ghostMat(0xffd060, 0.3) };
+    this.ghost = new THREE.Mesh(new THREE.BufferGeometry(), this.ghostMat.ok);
+    this.ghost.visible = false; this.ghost.frustumCulled = false; this.ghost.renderOrder = 5;
+    scene.add(this.ghost);
+    this.slot = Math.max(0, Math.min(SLOTS.length - 1, +store.get('bezdna.bslot', 1) || 0));
+    this.rotK = 0; this.cand = null; this.why = ''; this.target = null; this.act = ''; this.on = false;
+    for (const p of world.snapshot().base || []) this.pieces.set(p.id, p);
+    for (const p of this.pieces.values()) this.addSolids(p);
+    world.on((ev) => this.onEvent(ev));
+    this.ui(hud);
+  }
+
+  // ---------- мир → картинка ----------
+  onEvent(ev) {
+    const mine = ev.by === this.world.me;
+    if (ev.type === 'bDenied') { if (mine) this.toast('⛔ ' + ev.why); return; }
+    if (ev.type === 'bPlaced' || ev.type === 'bChanged') {
+      const old = this.pieces.get(ev.piece.id);
+      if (old) this.dropSolids(old.id);
+      this.pieces.set(ev.piece.id, ev.piece);
+      this.addSolids(ev.piece);
+      this.dirty = true;
+      if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
+      if (mine && ev.type === 'bPlaced') { sfx('chop', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
+      if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g === 2 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
+      if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx('swing');
+    }
+    if (ev.type === 'bRemoved') {
+      for (const id of ev.ids) { this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id); }
+      this.dirty = true;
+      sfx('land', 1);
+      if (mine) {
+        for (const id in ev.refund || {}) this.inv.add(id, ev.refund[id]);
+        const r = costText(ev.refund || {});
+        this.toast(`🔨 Снесено${r ? ' · +' + r : ''}${ev.fell ? ` · обрушилось ещё ${ev.fell}` : ''}`);
+      }
+    }
+  }
+  addSolids(p) { const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
+  dropSolids(id) { for (const s of this.solids.get(id) || []) removeSolid(s); this.solids.delete(id); }
+
+  rebuild() {
+    this.dirty = false;
+    const all = [...this.pieces.values()];
+    this.st = B.stability(all);
+    const parts = [];
+    for (const p of all) {
+      const key = JSON.stringify(B.pack(p));
+      let c = this.geo.get(p.id);
+      if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground) }; this.geo.set(p.id, c); }
+      parts.push(...c.parts);
+    }
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = parts.length ? merge(parts) : new THREE.BufferGeometry();
+    this.mesh.visible = parts.length > 0;
+  }
+
+  // ---------- что мешает поставить ----------
+  blocked(p) {
+    const b = B.bounds(p), pl = this.player.pos;
+    // герой внутри детали
+    const [lx, lz] = B.rot(pl.x - b.x, pl.z - b.z, -b.r);
+    if (Math.abs(lx) < b.hx + 0.25 && Math.abs(lz) < b.hz + 0.25 && pl.y + 1.7 > b.y - b.hy && pl.y < b.y + b.hy - 0.05) return 'Ты стоишь на этом месте';
+    // деревья, валуны, палатка — круги из player.cells (то, обо что герой и сам ударяется)
+    if (b.y - b.hy < heightAt(b.x, b.z) + 9) {
+      const kx = (b.x / 8) | 0, kz = (b.z / 8) | 0;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        for (const c of this.player.cells.get((kx + i) + ',' + (kz + j)) || []) {
+          if (c.off) continue;
+          const [cx, cz] = B.rot(c.x - b.x, c.z - b.z, -b.r);
+          const qx = Math.max(-b.hx, Math.min(b.hx, cx)), qz = Math.max(-b.hz, Math.min(b.hz, cz));
+          if ((cx - qx) ** 2 + (cz - qz) ** 2 < (c.r * 0.8) ** 2) return 'Мешает дерево или камень';
+        }
+      }
+      if (blockedByStone(b.x, b.z, Math.min(b.hx, b.hz))) return 'Мешают камни руин';
+    }
+    return '';
+  }
+  canPay(c) { for (const id in c) if (this.inv.count(id) < c[id]) return false; return true; }
+  missing(c) { const m = {}; for (const id in c) { const n = c[id] - this.inv.count(id); if (n > 0) m[id] = n; } return m; }
+
+  // ---------- каждый кадр ----------
+  update(dt, camera, yaw) {
+    if (this.dirty) this.rebuild();
+    const held = this.inv.held && this.inv.held.id === 'hammer';
+    if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); this.slotSig = ''; }
+    this.act = ''; this.cand = null; this.target = null;
+    const o = camera.position, d = camera.getWorldDirection(new THREE.Vector3()), pl = this.player.pos;
+    // что под прицелом (или прямо перед героем)
+    const hit = this.rayPiece(o, d);
+    if (!held) {
+      this.ghost.visible = false; this.showMenu(null);
+      // дверь — открыть/закрыть, Сердце — поговорить
+      const near = hit && Math.hypot(hit.x - pl.x, hit.z - pl.z) < 3.2 ? hit : this.nearest(pl, 2.2);
+      if (near && near.door) { this.act = 'door'; this.actPiece = near; }
+      else if (near && near.t === 'heart') { this.act = 'heart'; this.actPiece = near; }
+      return;
+    }
+    const S = SLOTS[this.slot];
+    this.rotEl.classList.toggle('show', S.id === 'stairs' || S.id === 'roof' || S.id === 'fnd' || S.id === 'heart');
+    if (S.id === 'hammer') {
+      this.target = hit;
+      this.showGhost(hit, 'sel');
+      this.showMenu(hit);
+      this.info(hit ? `<b>${B.PIECES[hit.t].name}</b> · ${hit.t === 'heart' ? 'центр лагеря' : B.TIERS[hit.g].name + ' · прочность ' + B.TIERS[hit.g].hp} · опора ${Math.round((this.st.get(hit.id) || 0) * 100)}%` : 'Наведи прицел на деталь, чтобы улучшить или снести');
+      if (hit && (hit.door || hit.t === 'heart')) { this.act = hit.door ? 'door' : 'heart'; this.actPiece = hit; }
+      return;
+    }
+    this.showMenu(null);
+    const all = [...this.pieces.values()];
+    let cand = null, why = '', cost;
+    if (S.addon) {
+      const A = B.ADDONS[S.id];
+      cost = A.cost;
+      if (hit && (S.id === 'lock' ? hit.door && !hit.door.lock : hit.t === A.on && !(S.id === 'door' ? hit.door : hit.bars))) {
+        cand = { ...hit, [S.id === 'door' ? 'door' : S.id === 'bars' ? 'bars' : 'lock']: S.id === 'bars' ? 1 : { open: false } };
+        if (S.id === 'lock') cand.door = { ...hit.door, open: false, lock: { auth: [] } };
+        if (!B.privileged(this.world.me, hit.x, hit.z, all)) why = 'Это чужой лагерь';
+      } else why = S.id === 'door' ? 'Наведи на пустой дверной проём' : S.id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка';
+    } else {
+      cost = B.cost(S.id, 0);
+      cand = this.pickSocket(S.id, all, o, d, yaw);
+      if (!cand) why = S.id === 'fnd' ? 'Посмотри на землю перед собой' : S.id === 'heart' || S.id === 'stairs' ? 'Наведи на фундамент или пол' : S.id === 'floor' || S.id === 'roof' ? 'Наведи на верх стены' : 'Наведи на край фундамента или пола';
+      else why = B.check(cand, all, this.st, { ...this.env, me: this.world.me });
+    }
+    if (cand && !why && !this.canPay(cost)) why = 'Не хватает: ' + costText(this.missing(cost));
+    this.cand = cand; this.why = why; this.cost = cost;
+    this.showGhost(cand, why ? 'bad' : 'ok');
+    const name = S.addon ? B.ADDONS[S.id].name : B.PIECES[S.id].name;
+    this.info(`<b>${name}</b> · ${withIcons(costText(cost))}${S.addon || S.id === 'heart' ? '' : ' · прутья'}<br>${why ? `<span class="bad">${withIcons(why)}</span>` : '<span class="ok">Можно ставить — жми ✔</span>'}`);
+    this.act = 'build';
+  }
+  info(html) { if (html !== this._info) { this._info = html; this.infoEl.innerHTML = html; } }
+
+  // деталь под прицелом: ближайшая, в которую упирается луч, и не дальше REACH от героя
+  rayPiece(o, d) {
+    let best = null, bt = 1e9;
+    const pl = this.player.pos;
+    for (const p of this.pieces.values()) {
+      const b = B.bounds(p);
+      if (Math.hypot(b.x - pl.x, b.z - pl.z) > B.REACH + 2) continue;
+      const t = B.rayBox(o, d, b);
+      if (t >= 0 && t < bt) { bt = t; best = p; }
+    }
+    return best;
+  }
+  nearest(pl, r) {
+    let best = null, bd = r;
+    for (const p of this.pieces.values()) {
+      if (!p.door && p.t !== 'heart') continue;
+      const dd = Math.hypot(p.x - pl.x, p.z - pl.z);
+      if (dd < bd && Math.abs(p.y - pl.y) < 2) { bd = dd; best = p; }
+    }
+    return best;
+  }
+  // куда встанет деталь: гнездо ближе всего к лучу прицела; фундамент — ещё и просто на землю
+  pickSocket(t, all, o, d, yaw) {
+    const pl = this.player.pos, nearAll = all.filter((p) => Math.hypot(p.x - pl.x, p.z - pl.z) < B.REACH + 6);
+    let best = null, bs = 2.6;
+    for (const s of B.sockets(t, nearAll, this.rotK)) {
+      const b = B.bounds(s);
+      if (Math.hypot(b.x - pl.x, b.z - pl.z) > B.REACH || B.occupied(s, nearAll)) continue;
+      const vx = b.x - o.x, vy = b.y - o.y, vz = b.z - o.z, tt = vx * d.x + vy * d.y + vz * d.z;
+      if (tt < 0) continue;
+      const perp = Math.hypot(vx - d.x * tt, vy - d.y * tt, vz - d.z * tt);
+      if (perp < bs) { bs = perp; best = s; }
+    }
+    if (best) { delete best.on; return best; }
+    if (t !== 'fnd') return null;
+    // свободный фундамент: где луч встретил землю (в пределах досягаемости), иначе — в 3.5 м перед героем
+    let gx = pl.x - Math.sin(yaw) * 3.5, gz = pl.z - Math.cos(yaw) * 3.5;
+    for (let tt = 0.5; tt < 30; tt += 0.25) {
+      const x = o.x + d.x * tt, y = o.y + d.y * tt, z = o.z + d.z * tt;
+      if (y <= heightAt(x, z)) { if (Math.hypot(x - pl.x, z - pl.z) < B.REACH) { gx = x; gz = z; } break; }
+    }
+    if (Math.hypot(gx - pl.x, gz - pl.z) < 2.4) { const a = Math.atan2(gx - pl.x, gz - pl.z); gx = pl.x + Math.sin(a) * 2.4; gz = pl.z + Math.cos(a) * 2.4; }
+    return B.freeFoundation(gx, gz, yaw + this.rotK * Math.PI / 4, this.env.ground);
+  }
+  showGhost(p, kind) {
+    if (!p) { this.ghost.visible = false; return; }
+    const key = kind + JSON.stringify([p.t, p.g, p.x, p.y, p.z, p.r, !!p.door, !!(p.door && p.door.lock), !!p.bars]);
+    if (key !== this.ghostKey) {
+      this.ghostKey = key;
+      this.ghost.geometry.dispose();
+      const gp = kind === 'sel' ? pieceParts(p, this.env.ground) : pieceParts({ ...p, id: 'ghost', g: p.g || 0 }, this.env.ground);
+      this.ghost.geometry = merge(gp);
+    }
+    this.ghost.material = this.ghostMat[kind];
+    this.ghost.visible = true;
+  }
+
+  // ---------- действия ----------
+  place() {
+    const S = SLOTS[this.slot];
+    if (!this.on || S.id === 'hammer') return;
+    if (!this.cand || this.why) { this.toast('⛔ ' + (this.why || 'Некуда поставить')); return; }
+    const c = this.cand;
+    if (S.addon) this.world.send({ type: 'bAddon', id: c.id, what: S.id });
+    else this.world.send({ type: 'bPlace', p: { t: c.t, x: c.x, y: c.y, z: c.z, r: c.r } });
+  }
+  toggleDoor() { if (this.actPiece) this.world.send({ type: 'bDoor', id: this.actPiece.id }); }
+  // окно Сердца лагеря (в том же окне, что и разговор с жителями)
+  heartDialog() {
+    const h = this.actPiece, me = this.world.me;
+    if (!h || !this.pieces.has(h.id)) return { name: 'Сердце лагеря', text: 'Его уже нет.', acts: [] };
+    const auth = h.auth || [], inList = auth.includes(me);
+    const n = [...this.pieces.values()].filter((p) => p.t !== 'heart' && Math.hypot(p.x - h.x, p.z - h.z) < B.HEART_R).length;
+    return {
+      name: '❤️ Сердце лагеря',
+      text: `Центр твоей базы. В круге ${B.HEART_R} м строить, улучшать и сносить могут только записанные.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nПлатить за содержание пока не нужно: это появится вместе с «Сыростью».`,
+      acts: [
+        { label: inList ? 'Ты записан ✓' : 'Записаться', can: !inList, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'add' }) },
+        { label: 'Очистить список', can: auth.length > 0, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'clear' }) },
+      ],
+    };
+  }
+
+  // ---------- интерфейс ----------
+  ui(hud) {
+    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    const el = this.el = document.createElement('div'); el.id = 'bUi';
+    el.innerHTML = '<div id="bCross"></div><div id="bInfo" class="glass"></div><div id="bMenu" class="glass"></div><div id="bBar" class="glass"></div><button id="bRot" class="glass" aria-label="Повернуть">↻</button>';
+    hud.appendChild(el);
+    this.infoEl = el.querySelector('#bInfo'); this.menuEl = el.querySelector('#bMenu'); this.barEl = el.querySelector('#bBar'); this.rotEl = el.querySelector('#bRot');
+    const stop = (e) => e.stopPropagation();
+    for (const x of [this.menuEl, this.barEl, this.rotEl]) { x.addEventListener('pointerdown', stop); x.addEventListener('touchstart', stop, { passive: true }); }
+    this.rotEl.addEventListener('click', () => { this.rotK = (this.rotK + 1) % 8; });
+    SLOTS.forEach((s, i) => {
+      const b = document.createElement('button');
+      const name = s.name || (s.addon ? B.ADDONS[s.id].name : B.PIECES[s.id].name);
+      const c = s.id === 'hammer' ? '' : costHtml(s.addon ? B.ADDONS[s.id].cost : B.cost(s.id, 0));
+      b.innerHTML = `${s.id === 'hammer' ? iconHtml('hammer') : ICON[s.id]}<span>${name}</span><span class="c">${c}</span>`;
+      b.addEventListener('click', () => { this.slot = i; this.store.set('bezdna.bslot', String(i)); this.rotK = 0; this.paintBar(); });
+      this.barEl.appendChild(b);
+    });
+    this.paintBar();
+  }
+  paintBar() { [...this.barEl.children].forEach((b, i) => b.classList.toggle('on', i === this.slot)); }
+  showMenu(p) {
+    const me = this.world.me;
+    if (!p) { if (this.menuSig !== '') { this.menuSig = ''; this.menuEl.classList.remove('show'); } return; }
+    const priv = B.privileged(me, p.x, p.z, [...this.pieces.values()]);
+    const rows = [];
+    if (p.t !== 'heart') for (const g of [1, 2]) if (g > p.g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `В ${g === 1 ? 'дерево' : 'камень'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
+    const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
+    rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
+    const sig = p.id + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
+    if (sig === this.menuSig) return;
+    this.menuSig = sig;
+    this.menuEl.innerHTML = `<div class="t">${priv ? '' : '🔒 Чужой лагерь: ты не записан в Сердце'}</div>`;
+    for (const r of rows) {
+      const b = document.createElement('button'); b.className = r.cls; b.innerHTML = r.html; b.disabled = !r.can;
+      b.addEventListener('click', () => { r.run(); this.menuSig = 'x'; });
+      this.menuEl.appendChild(b);
+    }
+    this.menuEl.classList.add('show');
+  }
+}
+function ghostMat(color, op = 0.42) {
+  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}

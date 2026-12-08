@@ -14,7 +14,7 @@ export function blockedByStone(x, z, rad) {
   const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
   if (!list) return false;
   for (const s of list) {
-    if (s.field) continue; // валуны и острова — отдельные модели, их растения уже обходят
+    if (s.field || s.base) continue; // валуны и острова — отдельные модели, их растения уже обходят; постройки игрока — не помеха
     if (Math.hypot(x - s.x, z - s.z) < s.rad + rad) return true;
   }
   return false;
