@@ -235,8 +235,39 @@ const SWIM_R = 0.4; // радиус тела в воде
 const BODY = 0.3, WALL_H = 0.66, FEEL = [[1, 0], [0.64, 0.77], [0.64, -0.77]];
 const TURN = [0.5, -0.5, 1.0, -1.0].map((a) => [Math.cos(a), Math.sin(a)]);
 
-// В выживании за горное кольцо не выйти: дальше этого радиуса шаг не засчитывается
-const RING_LIM = 285, RING_UNDER = -150;
+// В выживании на горы не залезть и за край карты не выйти (08.12, выбор Андрюхи): невидимая стена
+// стоит у самого подножия гор. Подножие ищем по самой земле: идём по лучу от луга наружу, и где
+// рельеф поднялся на FOOT_RISE м над самой низкой точкой луга перед ним — там начинается гора.
+// Под землёй (ниже RING_UNDER) стены нет: пещеры уходят под горы, там края держат стены пещеры.
+const RING_UNDER = -150, FOOT_N = 720, FOOT_RISE = 8, FOOT_BACK = 1.5;
+let footLim = null;
+function footR(x, z) {
+  if (!footLim) {
+    const raw = new Float32Array(FOOT_N);
+    for (let i = 0; i < FOOT_N; i++) {
+      const th = (i / FOOT_N) * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+      let base = 1e9, lim = 300;
+      for (let r = 180; r < 300; r += 0.5) {
+        const h = heightAt(c * r, s * r);
+        base = Math.min(base, h);
+        if (h - base > FOOT_RISE) { lim = r; break; }
+      }
+      raw[i] = lim;
+    }
+    // по углу берём ближайшее из соседей (стена не заходит на склон в узких местах) и чуть отступаем
+    footLim = new Float32Array(FOOT_N);
+    for (let i = 0; i < FOOT_N; i++) {
+      let m = 1e9;
+      for (let k = -3; k <= 3; k++) m = Math.min(m, raw[(i + k + FOOT_N) % FOOT_N]);
+      footLim[i] = m - FOOT_BACK;
+    }
+  }
+  let t = (Math.atan2(z, x) / (Math.PI * 2)) * FOOT_N;
+  if (t < 0) t += FOOT_N;
+  const i = Math.floor(t), f = t - i;
+  return footLim[i % FOOT_N] * (1 - f) + footLim[(i + 1) % FOOT_N] * f;
+}
+export { footR };
 // Звёздочки над головой после сильного удара и камешки из-под попы при съезде
 const STAR_N = 4, PEB_N = 28;
 class KnockFx {
@@ -1019,6 +1050,12 @@ export class Player {
     const wasGr = this.grounded, wasMantle = !!this.mantle, wasClimb0 = this.climbing;
     // без сил хвататься нельзя, пока шкала не наберётся до ST.grip
     if (this.tired && this.st >= ST.grip) this.tired = false;
+    // оказались за стеной у подножия (например, долетели туда в раскладке и вышли из неё) — домой, на последнее
+    // безопасное место внутри; если и оно снаружи — в лагерь
+    if (p.y > RING_UNDER && Math.hypot(p.x, p.z) > footR(p.x, p.z) + 4) {
+      const sf = this.safe && Math.hypot(this.safe.x, this.safe.z) < footR(this.safe.x, this.safe.z) ? this.safe : this.home;
+      p.copy(sf); v.set(0, 0, 0); this.climbing = false; this.face = null; this.mantle = null;
+    }
     const px0 = p.x, pz0 = p.z;
     // лежим: ходить и хвататься нельзя; прыжок — встать быстрее
     let downTap = false;
@@ -1212,9 +1249,18 @@ export class Player {
     // граница горного кольца: изнутри наружу не пускаем (если попали наружу полётом — не мешаем вернуться).
     // Только наверху: пещера после озера уходит под горы дальше 285 м от центра (залы спуска — до ~350 м),
     // и там этот круг был невидимой стеной поперёк обоих залов (01.12). Под землёй края держат стены пещеры.
-    if (p.y > RING_UNDER && Math.hypot(p.x, p.z) > RING_LIM && Math.hypot(px0, pz0) <= RING_LIM) {
-      p.x = px0; p.z = pz0; v.x = 0; v.z = 0;
-      if (this.climbing) { this.climbing = false; this.face = null; this.climbCd = 0.4; this.airT = 1; }
+    // 08.12: стена перенесена к подножию гор (footR) — на сами горы больше не залезть. Наружу не пускаем:
+    // радиус обрезаем до стены (вдоль неё идти можно, герой не «прилипает»), карабканье по склону за ней срываем.
+    // (за стену уводит и сама стена: по углу она то ближе, то дальше — поэтому обрезаем всегда, а не только шаг наружу)
+    if (p.y > RING_UNDER) {
+      const r1 = Math.hypot(p.x, p.z), lim = footR(p.x, p.z);
+      if (r1 > lim) {
+        const k = lim / r1;
+        p.x *= k; p.z *= k;
+        const vr = (v.x * p.x + v.z * p.z) / Math.max(1e-3, Math.hypot(p.x, p.z));
+        if (vr > 0) { v.x -= vr * p.x / Math.hypot(p.x, p.z); v.z -= vr * p.z / Math.hypot(p.x, p.z); }
+        if (this.climbing) { this.climbing = false; this.face = null; this.climbCd = 0.4; this.airT = 1; }
+      }
     }
 
     // ---- анимация: вразвалку, с болтающимися руками, глазами и фонариком ----
