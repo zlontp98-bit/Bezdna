@@ -78,7 +78,7 @@ export function buildHands() {
   const tools = buildTools();
   const CHOP_TWIST = 1.0;
   const restQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0.12, 0.3));
-  const aim = { axe: [-0.14, 0.88, -0.45], pickaxe: [-0.14, 0.88, -0.45], spear: [-0.06, 0.5, -0.86] };
+  const aim = { axe: [-0.14, 0.88, -0.45], pickaxe: [-0.14, 0.88, -0.45], hammer: [-0.14, 0.88, -0.45], spear: [-0.06, 0.5, -0.86] };
   for (const id in tools) {
     const g = tools[id];
     const d = new THREE.Vector3(...aim[id]).normalize().applyQuaternion(restQ.clone().invert());
