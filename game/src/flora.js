@@ -75,7 +75,7 @@ export function propMaterial() {
     vertexShader: /* glsl */ `
       attribute vec3 aFx;
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
-      varying vec3 vLN;
+      varying vec3 vLN; varying vec2 vUv;
       void main(){
         mat4 mm = modelMatrix;
         vec3 tint = vec3(1.0);
@@ -96,13 +96,14 @@ export function propMaterial() {
         vN = normalize(mat3(mm) * normal);
         vC = color * tint;
         vGlow = aFx.x; vStone = aFx.z; vL = position; vLN = normal;
+        vUv = uv;   // есть только у готовых моделей (медная руда, вариант Б)
         vSh = shadowAt3(vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5));
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
-      varying vec3 vLN;
-      uniform sampler2D uStoneA, uStoneB;
+      varying vec3 vLN; varying vec2 vUv;
+      uniform sampler2D uStoneA, uStoneB, uCopperA, uCopperB, uCopperM;
       void main(){
         // Гриб, крона или куст вплотную к камере тают «в сеточку»: камера проходит сквозь них,
         // а не застревает внутри шляпки и не закрывает героя
@@ -135,7 +136,22 @@ export function propMaterial() {
           bk = pow(bk, vec3(1.18)) * 1.32; // жилы и сколы читаются и в тени кроны
           alb = bk * (0.85 + 0.25*smoothstep(0.0, 1.2, vL.y));
         }
-        if (vStone > 1.1 && vStone < 1.5) {
+        float cu = 0.0;   // сколько в этой точке меди (для блеска)
+        if (vStone > 1.25 && vStone < 1.55) {
+          // Медная руда: серая порода с рыжей жилой. vStone 1.3 — наш валун с текстурой (как камень),
+          // 1.5 — готовая модель из набора со своей развёрткой.
+          vec3 tx;
+          if (vStone > 1.4) tx = texture2D(uCopperM, vUv).rgb;
+          else {
+            vec3 an = abs(vLN);
+            vec2 suv = (an.y > max(an.x, an.z) ? vL.xz : (an.x > an.z ? vL.zy : vL.xy)) * 0.45 + vC.r * 7.0;
+            tx = texture2D(uCopperA, suv).rgb;
+            float fr = smoothstep(0.6, 0.68, vnoise(vL.xz * 1.4 + vL.y * 2.1 + vC.r * 40.0));
+            if (fr > 0.0) tx = mix(tx, texture2D(uCopperB, suv * 1.2 + 0.37).rgb, fr);
+          }
+          cu = smoothstep(0.06, 0.2, tx.r - tx.b);
+          alb = tx * 0.92;
+        } else if (vStone > 1.1 && vStone < 1.25) {
           // Добываемый камень (как на иконке «Камень»): нарисованная серая поверхность, местами светлый свежий скол.
           // Одна выборка по самой «плоской» для грани оси; координаты в осях самого камня, поэтому рисунок
           // не ползёт, когда камень дрожит от удара. Сдвиг по оттенку экземпляра: соседние камни не одинаковые.
@@ -158,6 +174,8 @@ export function propMaterial() {
         vec3 c = shade(alb, n, vSh);
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         c += uSunCol * rim * 0.16 * (0.4 + 0.6*vSh);
+        // медь чуть блестит: светлый отблеск на гранях, повёрнутых к камере боком
+        if (cu > 0.0) c += alb * cu * (0.28 * pow(1.0 - max(dot(n, v), 0.0), 2.0) + 0.05);
         c = mix(c, vC * (1.25 + 0.2*sin(uTime*1.7 + vW.x + vW.z)), vGlow);
         vec3 f = applyFog(c, vW);
         // в тёмных шахтах светящееся (фонари, кристаллы, глаза пауков) не тонет в дымке: светит сквозь неё

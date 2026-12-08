@@ -32,6 +32,7 @@ export const U = {
   uDetail: { value: null },
   uRockWall: { value: null }, uRockPlain: { value: null }, uGround: { value: null }, uRockMtn: { value: null }, uGrass: { value: null }, uPath: { value: null },
   uLeaf: { value: null }, uBark: { value: null }, uWater: { value: null },
+  uCopperA: { value: null }, uCopperB: { value: null }, uCopperM: { value: null }, // медная руда: поверхность, свежий скол, развёртка готовой модели
   uStoneA: { value: null }, uStoneB: { value: null }, // добываемый камень: поверхность и свежий скол (как на иконке «Камень»)
   uLure: { value: new THREE.Vector4(0, -1e4, 0, 0) }, // фонарик героя: где он и насколько ярко светит
   // Свет от ближайших к камере кристаллов и грибов (main.js каждые ~0.2 с выбирает самые близкие):
@@ -129,9 +130,10 @@ const LAKE_Y = -175.0; // уровень озера (terrain.js LAKE.level), д�
   U.uRockWall.value = fb(158, 115, 83); U.uRockPlain.value = fb(168, 117, 87); U.uGround.value = fb(148, 111, 52); U.uRockMtn.value = fb(150, 135, 140); U.uGrass.value = fb(110, 150, 40); U.uPath.value = fb(180, 135, 80);
   U.uLeaf.value = fb(110, 160, 40); U.uBark.value = fb(140, 90, 60); U.uWater.value = fb(40, 140, 160);
   U.uStoneA.value = fb(114, 108, 110); U.uStoneB.value = fb(136, 130, 132);
+  U.uCopperA.value = fb(110, 92, 88); U.uCopperB.value = fb(140, 100, 86); U.uCopperM.value = fb(112, 94, 90);
 }
 export function loadTerrainTextures() {
-  const files = { uRockWall: 'rock_wall', uRockPlain: 'rock_plain', uGround: 'ground', uRockMtn: 'rock_mtn', uGrass: 'grass', uPath: 'path', uLeaf: 'leaf', uBark: 'bark', uWater: 'water', uStoneA: 'stone_weathered', uStoneB: 'stone_fracture' };
+  const files = { uRockWall: 'rock_wall', uRockPlain: 'rock_plain', uGround: 'ground', uRockMtn: 'rock_mtn', uGrass: 'grass', uPath: 'path', uLeaf: 'leaf', uBark: 'bark', uWater: 'water', uStoneA: 'stone_weathered', uStoneB: 'stone_fracture', uCopperA: 'copper_weathered', uCopperB: 'copper_fracture', uCopperM: 'copper_node' };
   return Promise.all(Object.entries(files).map(([u, f]) => new Promise((done) => {
     const im = new Image();
     im.onload = () => {

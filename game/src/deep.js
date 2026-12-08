@@ -546,8 +546,27 @@ function tint(kind, o) {
 // ---------- серые камни ----------
 // Такие же камни, как на дне шахты (модель и материал из flora.js): большие и маленькие.
 // Отдаём их в общий список валунов — кирка разбивает их тем же кодом (mine.js), что и остальные.
-export function deepRocks(scene, plan, rockGeo, propMaterial) {
-  const L = plan.rocks, out = [];
+// Медная руда (пробно, ?copper=a|b): часть больших камней — с рыжей жилой. Тот же валун под кирку,
+// но выпадает ещё и «Медная руда». a — наш валун с текстурой из набора, b — готовая модель из набора.
+export const COPPER = new URLSearchParams(location.search).get('copper') || 'a';
+export const isCopper = (t) => t.s >= 1.1 && posRand(t.x + 3.1, t.z - 7.7) < 0.3;
+export function copperRockGeo(rockGeo, model) {
+  if (COPPER === 'b' && model) return model;
+  const g = rockGeo.clone(), F = g.attributes.aFx.clone();
+  for (let i = 0; i < F.count; i++) F.setZ(i, 1.3);
+  g.setAttribute('aFx', F);
+  return g;
+}
+export function deepRocks(scene, plan, rockGeo, propMaterial, copperModel = null) {
+  const out = [];
+  if (!plan.rocks.length) return out;
+  const cu = plan.rocks.filter(isCopper);
+  out.push(...rockSet(scene, plan.rocks.filter((t) => !isCopper(t)), rockGeo, propMaterial, false));
+  out.push(...rockSet(scene, cu, copperRockGeo(rockGeo, copperModel), propMaterial, true));
+  return out;
+}
+function rockSet(scene, L, rockGeo, propMaterial, copper) {
+  const out = [];
   if (!L.length) return out;
   const im = new THREE.InstancedMesh(rockGeo, propMaterial, L.length), dummy = new THREE.Object3D(), c = new THREE.Color(), v = new THREE.Vector3();
   const P = rockGeo.attributes.position;
@@ -561,7 +580,7 @@ export function deepRocks(scene, plan, rockGeo, propMaterial) {
     const tris = new Float32Array(P.count * 3);
     for (let k = 0; k < P.count; k++) { v.fromBufferAttribute(P, k).applyMatrix4(dummy.matrix); tris[k * 3] = v.x; tris[k * 3 + 1] = v.y; tris[k * 3 + 2] = v.z; }
     const solid = addMeshTop(NO_TRIS, Math.min(0.3, t.s * 0.15), { soft: t.s < 1.0, full: tris });   // тело целиком: без бесконечного низа (см. flora.js rockSolid)
-    out.push({ mesh: im, i, x: t.x, y: t.y, z: t.z, s: t.s, m: dummy.matrix.clone(), solid });
+    out.push({ mesh: im, i, x: t.x, y: t.y, z: t.z, s: t.s, m: dummy.matrix.clone(), solid, ore: copper ? 'copper' : null });
   });
   im.frustumCulled = false; im.matrixAutoUpdate = false;
   scene.add(im);

@@ -76,7 +76,7 @@ export class Miner {
       if (b.state === 'idle' || b.state === 'shake') {
         b.state = 'shake'; b.t = 0; sfx('mine');
         if (!this.busy.includes(b)) this.busy.push(b);
-        if (--b.hp <= 0) { b.hp = RULES.boulder.hits(b.s); this.world.send({ type: 'mine', id: b.id, s: b.s }); }
+        if (--b.hp <= 0) { b.hp = RULES.boulder.hits(b.s); this.world.send({ type: 'mine', id: b.id, s: b.s, ore: b.ore || null }); }
       }
     }
     if (want && this.target && this.cd <= 0) {
@@ -127,7 +127,9 @@ export class Miner {
     const r = b.reward; b.reward = null;
     if (!r) return; // разбивал не я
     const n = r.stone || 0, left = this.inv.add('stone', n);
-    this.toast(left === 0 ? `+${n} 🪨 Камень` : left < n ? `+${n - left} 🪨 — инвентарь полон` : 'Инвентарь полон');
+    const cu = r.copper || 0, cl = cu ? this.inv.add('copper', cu) : 0;
+    const msg = left === 0 ? `+${n} 🪨 Камень` : left < n ? `+${n - left} 🪨 — инвентарь полон` : 'Инвентарь полон';
+    this.toast(cu ? (cl < cu ? `+${cu - cl} 🟠 Медная руда · ` : 'Медь не влезла · ') + msg : msg);
     for (let i = 0; i < Math.min(n, CHIPS * 2); i++) {
       const a = i * 1.7 + b.x;
       this.flying.push({ t: -i * 0.06, x: b.x, y: b.y + b.s * 0.4, z: b.z, vx: Math.cos(a) * 1.2, vz: Math.sin(a) * 1.2, rot: a });

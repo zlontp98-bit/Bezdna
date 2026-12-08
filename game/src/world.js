@@ -37,6 +37,7 @@ export const RULES = {
     size: (s) => Math.min(1, Math.max(0, (s - 0.6) / 2.2)),
     hits: (s) => 3 + Math.round(3 * RULES.boulder.size(s)),
     stones: (s) => 2 + Math.round(4 * RULES.boulder.size(s)),
+    copper: (s) => 1 + Math.round(2 * RULES.boulder.size(s)),   // медная руда из камня с жилой (пробно): 1–3
     respawnMs: (id) => 180000 + idRand(id) * 60000,
   },
   // камушки на лугу: подобрал — через пару минут на том же месте лежит новый
@@ -157,7 +158,7 @@ class LocalAuthority {
       if (at !== undefined && now - at < RULES.boulder.respawnMs(ev.id)) return; // уже разбит
       this.mined[ev.id] = now;
       this.save();
-      emit({ type: 'mined', id: ev.id, at: now, by: this.me, reward: { stone: RULES.boulder.stones(ev.s) } }); // размер сервер возьмёт из своей копии мира
+      emit({ type: 'mined', id: ev.id, at: now, by: this.me, reward: ev.ore === 'copper' ? { stone: Math.max(1, RULES.boulder.stones(ev.s) - 2), copper: RULES.boulder.copper(ev.s) } : { stone: RULES.boulder.stones(ev.s) } }); // размер сервер возьмёт из своей копии мира
     }
     if (ev.type === 'harvest' && RULES.deep[ev.kind]) {
       const rule = RULES.deep[ev.kind], at = this.dug[ev.id];

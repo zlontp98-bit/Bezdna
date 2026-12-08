@@ -21,7 +21,8 @@ import { Pickups } from './pickups.js';
 import { Crafting } from './craft.js';
 import { Miner } from './mine.js';
 import { Chests } from './chest.js';
-import { planDeep, Deep, deepRocks } from './deep.js';
+import { planDeep, Deep, deepRocks, COPPER } from './deep.js';
+import { loadGLB } from './glb.js';
 import { Jellies } from './jelly.js';
 import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
@@ -172,7 +173,17 @@ async function build() {
   // глубина: кристаллы, грибы и руда на глыбах ниже −75 м (по глыбам загруженной карты)
   { const t0 = performance.now(); deepPlan = planDeep(flora.boulders, buildMines.world);   // + кристаллы в большой пещере (по её полю)
     console.log('> глубина', Math.round(performance.now() - t0), 'мс', JSON.stringify(Object.fromEntries(Object.entries(deepPlan.lists).map(([k, l]) => [k, l.length]))), JSON.stringify(deepPlan.cave)); }
-  flora.boulders.push(...deepRocks(scene, deepPlan, flora.rockGeo, propMaterial()));   // серые камни глубины — обычные валуны под кирку
+  let copperModel = null;
+  if (COPPER === 'b') {
+    // готовая модель медной жилы из набора: под размер нашего валуна (низ чуть в земле), цвет — из развёртки в шейдере
+    try {
+      const g = Object.values((await loadGLB('./assets/models/copper_ore_node.glb')).nodes)[0].parts[0];
+      const P = g.attributes.position, C = g.attributes.color, F = g.attributes.aFx;
+      for (let i = 0; i < P.count; i++) { P.setXYZ(i, P.getX(i) * 0.9, P.getY(i) * 0.75 - 0.25, P.getZ(i) * 1.05); C.setXYZ(i, 1, 1, 1); F.setZ(i, 1.5); }
+      g.computeBoundingSphere(); copperModel = g;
+    } catch (e) { console.warn('медь: модель не загрузилась', e); }
+  }
+  flora.boulders.push(...deepRocks(scene, deepPlan, flora.rockGeo, propMaterial(), copperModel));   // серые камни глубины — обычные валуны под кирку
   await loadStep(60, 'Разбиваем лагерь…');
   const camp = buildCamp(scene, flora.spawn);
   await loadStep(66, 'Раскладываем тени…');
