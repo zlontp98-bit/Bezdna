@@ -55,12 +55,7 @@ function floorA(P, x, z) {
   let m = 0;
   for (const M of P.mtn) {
     const d = Math.abs(angD(th, M.th)) / M.w, mask = (1 - sm(0.6, 1.05, d)) * sm(250, 400, r);
-    m = Math.max(m, mask * M.h * 0.45 * (0.35 + 0.65 * ridged(x * 0.0075, z * 0.0075, 11)));
-    // массивы-вершины: несколько больших гор в зоне, к стене выше
-    for (const [da, rr2, hh, w] of M.peaks) {
-      const px = Math.cos(M.th + da) * rr2, pz = Math.sin(M.th + da) * rr2, q = Math.hypot(x - px, z - pz) / w;
-      m = Math.max(m, hh * 1.12 * Math.exp(-q * q * 1.3) * (0.8 + 0.35 * ridged(x * 0.02, z * 0.02, 17)));
-    }
+    m = Math.max(m, mask * 18 * (0.35 + 0.65 * ridged(x * 0.0075, z * 0.0075, 11)));   // низкое основание: саму гору складывают камни
   }
   h = Math.max(h, h * 0.4 + m);
   // стена: от края пол уходит вверх к своду
@@ -166,6 +161,95 @@ function terrainMat(tex, side) {
   return m;
 }
 
+// ---------- горы как в PEAK: груда огромных скруглённых плит 20–70 м ----------
+// Форма камня — «скруглённый кирпич/плита»: почти отвесные бока, плоская (чуть наклонная) верхушка с кромкой,
+// гладкие большие поверхности. Камни кидаются в груду: каждый садится на то, что уже лежит, и тонет в нём на 30–50 %.
+function slabGeo(R, ex, ey, ez) {
+  const g = new THREE.IcosahedronGeometry(1, 4), p = g.attributes.position, n = 3.2 + R() * 1.6, sd = R() * 100;
+  const tx = (R() - 0.5) * 0.25, tz = (R() - 0.5) * 0.25;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = Math.pow(Math.abs(x) ** n + Math.abs(y) ** n + Math.abs(z) ** n, -1 / n);
+    let X = x * k * ex, Y = y * k * ey, Z = z * k * ez;
+    const w = 1 + 0.07 * (n3(x * 1.6 + sd, y * 1.6, z * 1.6, 3) - 0.5) * 2;
+    if (Y > 0.6 * ey) Y = 0.6 * ey + (Y - 0.6 * ey) * 0.3;
+    X *= w; Z *= w; Y = Y * (Y > 0 ? 1 : w) + (Y > 0 ? (X * tx + Z * tz) : 0);
+    p.setXYZ(i, X, Y, Z);
+  }
+  smoothNormals(g);
+  return g;
+}
+// гладкие нормали для неиндексной сетки: складываем нормали граней в одинаковых точках
+function smoothNormals(g) {
+  const p = g.attributes.position, n = p.count, acc = new Map(), key = (i) => Math.round(p.getX(i) * 50) + ',' + Math.round(p.getY(i) * 50) + ',' + Math.round(p.getZ(i) * 50);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nor = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    const f = b.clone().sub(a).cross(c.clone().sub(a));
+    for (let k = 0; k < 3; k++) { const kk = key(i + k), v = acc.get(kk) || [0, 0, 0]; v[0] += f.x; v[1] += f.y; v[2] += f.z; acc.set(kk, v); }
+  }
+  for (let i = 0; i < n; i++) { const v = acc.get(key(i)), L = Math.hypot(...v) || 1; nor[i * 3] = v[0] / L; nor[i * 3 + 1] = v[1] / L; nor[i * 3 + 2] = v[2] / L; }
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+}
+function pileMountains(T, R, rocks) {
+  const P = T.P, geos = [], C = 4, N = Math.ceil(T.ext * 2 / C), hp = new Float32Array(N * N).fill(-1e9);
+  const gi = (x, z) => { const i = Math.floor((x + T.ext) / C), j = Math.floor((z + T.ext) / C); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
+  const top = (x, z) => { const i = gi(x, z); return Math.max(T.H(x, z), i < 0 ? -1e9 : hp[i]); };
+  for (const M of P.mtn) {
+    // цель: высота груды в каждой точке зоны (вершины у стены, к лугу ниже)
+    const target = (x, z) => {
+      let t = 0;
+      for (const [da, rr2, hh, w] of M.peaks) { const px = Math.cos(M.th + da) * rr2, pz = Math.sin(M.th + da) * rr2, q = Math.hypot(x - px, z - pz) / (w * 1.25); t = Math.max(t, hh * 1.1 * Math.exp(-q * q)); }
+      return t;
+    };
+    let placed = 0;
+    for (let tries = 0; tries < 60000 && placed < 230; tries++) {
+      const a = M.th + (R() * 2 - 1) * M.w * 0.9, r = 250 + R() * (P.R - 250), x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (r > wallR(P, a) - 8) continue;
+      const tg = target(x, z), cur = top(x, z);
+      if (tg < 12 || cur > tg - 6 || R() > Math.pow((tg - cur) / tg, 0.5)) continue;
+      // размер: медиана ~45 м (Альпы PEAK 19/35/74), огромные 70–90 м
+      const u = R(), L = u < 0.2 ? 70 + R() * 20 : u < 0.65 ? 38 + R() * 22 : 20 + R() * 14;
+      const ex = L * (0.42 + R() * 0.16), ez = L * (0.32 + R() * 0.16), ey = Math.max(8, Math.min(tg - cur + 10, L * (0.3 + R() * 0.25)));
+      // опора: самое низкое из того, что под камнем, камень тонет на 30–50 %
+      let base = 1e9; for (const [ox, oz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) base = Math.min(base, top(x + ox * ex, z + oz * ez));
+      const y = Math.max(base, cur - ey * 0.4) + ey * (0.15 + R() * 0.3);
+      const g = slabGeo(R, ex, ey, ez), ry = R() * TAU;
+      g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((R() - 0.5) * 0.45, ry, (R() - 0.5) * 0.45)));
+      g.translate(x, y, z); geos.push(g); rocks.push({ x, y, z, r: L / 2 });
+      // обновить высоту груды
+      const c = Math.cos(ry), s2 = Math.sin(ry);
+      for (let dz = -ex; dz <= ex; dz += C) for (let dx = -ex; dx <= ex; dx += C) {
+        const lx = dx * c - dz * s2, lz = dx * s2 + dz * c;
+        const q = Math.abs(lx / ex) ** 4 + Math.abs(lz / ez) ** 4; if (q > 0.85) continue;
+        const i = gi(x + dx, z + dz); if (i >= 0) hp[i] = Math.max(hp[i], y + ey * 0.92);
+      }
+      placed++;
+    }
+  }
+  const m = mergeGeos(geos.map((g) => g.index ? g.toNonIndexed() : g));
+  const pp = m.attributes.position, nn = m.attributes.normal, col = new Float32Array(pp.count * 3);
+  for (let i = 0; i < pp.count; i++) {
+    const up = sm(0.7, 0.78, nn.getY(i)), v = 0.9 + 0.2 * n3(pp.getX(i) * 0.03, pp.getY(i) * 0.03, pp.getZ(i) * 0.03, 5);
+    const dim = 1 - 0.35 * sm(250, P.R, Math.hypot(pp.getX(i), pp.getZ(i)));
+    const side = [0.15 * v, 0.17 * v, 0.2 * v], cap = [0.4 * v, 0.46 * v, 0.3 * v];   // бока сине-серые, шапка — светлый мох
+    col.set(side.map((q, k) => (q + (cap[k] - q) * up) * dim), i * 3);
+  }
+  m.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return m;
+}
+
+// гладкий камень PEAK: без мелкой текстуры, мягкий шум крупных пятен, тёмные швы дают сами стыки
+function peakMat() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb *= 0.9 + 0.12 * sin(vWP.x * 0.05 + sin(vWP.z * 0.07) * 2.0) * sin(vWP.z * 0.045 + vWP.y * 0.03);`);
+  };
+  return m;
+}
+
 // ---------- гигантские камни-холмы (15–40 м), гранёные, наполовину в земле ----------
 function rockGeo(R, r) {
   const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
@@ -196,7 +280,7 @@ function scatterRocks(T, R, list) {
   };
   // горы: степень (мало огромных, больше средних)
   let tries = 0;
-  for (let n = 0; n < 700 && tries < 20000; tries++) {
+  for (let n = 0; n < (P.R ? 0 : 700) && tries < 20000; tries++) {
     const x = (R() * 2 - 1) * T.ext, z = (R() * 2 - 1) * T.extZ;
     if (!inMtn(x, z)) continue;
     const u = R(), r = u < 0.15 ? 26 + R() * 18 : u < 0.5 ? 15 + R() * 10 : 6 + R() * 7;
@@ -306,7 +390,7 @@ function exitsAndEntry(T, scene) {
     // подъёмы наверх: на вершине каждой горной зоны дыра в своде/стене
     for (const [i, M] of P.mtn.entries()) {
       const r = wallR(P, M.th) - 12, x = Math.cos(M.th) * r, z = Math.sin(M.th) * r;
-      put(x, z, M.peaks[0][2] * 1.12 + 6, 'подъём наверх ' + (i + 1), false);
+      put(x, z, Math.min(T.C(x, z) - 14, M.peaks[0][2] * 1.12 + 6), 'подъём наверх ' + (i + 1), false);
     }
     const th = P.entry.th, r = wallR(P, th) - 26, x = Math.cos(th) * r, z = Math.sin(th) * r;
     marks.push({ name: 'вход из пещеры (балкон)', p: [x, P.entry.y, z], entry: true });
@@ -349,6 +433,7 @@ export function buildUnderworld(scene, v = 'A', tex) {
   ceil.name = 'ceil'; scene.add(ceil);
   const rocks = [];
   scene.add(new THREE.Mesh(scatterRocks(T, R, rocks), terrainMat(tex, THREE.FrontSide)));
+  if (T.P.R) { const pm = new THREE.Mesh(pileMountains(T, R, rocks), peakMat()); pm.name = 'peaks'; scene.add(pm); }
   scene.add(trees(T, R));
   scene.add(ruins(T, R, T.P.beam[0], T.P.beam[1]));
   const B = beam(T, scene);

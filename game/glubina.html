@@ -85,14 +85,14 @@ if (view === 'top') {
   cap = P.name + ' — на лугу: свет как днём';
 } else if (view === 'mtn') {
   let x, z, tx, tz, ty;
-  if (isA) { const M = P.mtn[0], a = M.th + 0.12; x = Math.cos(a) * 215; z = Math.sin(a) * 215; const pk = M.peaks[0]; tx = Math.cos(M.th + pk[0]) * pk[1]; tz = Math.sin(M.th + pk[0]) * pk[1]; ty = pk[2] * 0.6; }
+  if (isA) { const M = P.mtn[0], a = M.th + 0.12; x = Math.cos(a) * 150; z = Math.sin(a) * 150; const pk = M.peaks[0]; tx = Math.cos(M.th + pk[0]) * pk[1]; tz = Math.sin(M.th + pk[0]) * pk[1]; ty = pk[2] * 0.6; }
   else { x = 60; z = -110; tx = 60; tz = -260; ty = 90; }
   const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz);
-  const hx = x + dx / d * 22, hz = z + dz / d * 22; H(hx, hz); H(hx + 2, hz + 1.5);
-  camera.position.set(x - dz / d * 4, W.T.H(x, z) + 6, z + dx / d * 4); camera.lookAt(tx, ty, tz);
+  const hx = x + dx / d * 60, hz = z + dz / d * 60; H(hx, hz); H(hx + 2, hz + 1.5);
+  camera.position.set(x - dz / d * 4, W.T.H(x, z) + 14, z + dx / d * 4); camera.lookAt(tx, ty * 0.75, tz);
   label('герой', at(hx, hz, 2.6));
   for (const m of W.marks) if (!m.entry) { const dd = Math.hypot(m.p[0] - x, m.p[2] - z); if (dd < 400) label(m.name, m.p); }
-  cap = P.name + ' — горная зона: камни-холмы 15–40 м, наверху подъём выше';
+  cap = P.name + ' — горы как в PEAK: груды плит 20–90 м, наверху подъём выше';
 }
 document.getElementById('cap').textContent = cap;
 
