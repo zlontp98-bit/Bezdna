@@ -1445,6 +1445,26 @@ export class Player {
     this.scene.add(this.m.root);
   }
 
+  // Выход из полёта (творчество). Пока летали, player.update не работал, и «высота начала падения» осталась
+  // старой: вылетел на 200 м ниже — при касании пола это считалось падением с 200 м, и герой умирал.
+  // Теперь ставим героя на пол прямо под ним (застрял в камне — на ближайший пол выше), без урона.
+  leaveFly() {
+    const p = this.pos;
+    let y = p.y, g = groundAt(p.x, p.z, y);
+    if (g > y + 0.05) { // внутри скалы или земли — ищем свободное место выше
+      let ok = false;
+      for (let k = 1; k <= 400 && !ok; k++) { const yy = p.y + k * 0.5, gg = groundAt(p.x, p.z, yy); if (gg <= yy + 0.05) { g = gg; ok = true; } }
+      if (!ok) g = y;
+    }
+    const w = waterAt(p.x, p.z, g);
+    p.y = w > g ? w : g;
+    this.vel.set(0, 0, 0); this.vOff.set(0, 0, 0);
+    this.grounded = w <= g; this.airT = 0;
+    this.climbing = false; this.face = null; this.mantle = null; this.sliding = false;
+    this.fallTop = p.y; this.fell = false; this.landHurt = 0;
+    this.down = null; this.bounceV = 0; this.limp = false;
+  }
+
   respawn() {
     this.pos.copy(this.safe);
     this.vel.set(0, 0, 0);
