@@ -549,10 +549,12 @@ function updateCamera(dt, inp) {
 // Рисование скалы с обеих сторон — страховка: если камера всё же оказалась у стены или в камне, мы увидим
 // камень изнутри, а не пустоту и мир «сквозь текстуры». Включаем, только когда это может понадобиться:
 // в открытом поле лишние задние грани не рисуются (дешевле).
+// В творчестве наоборот: изнанку не рисуем совсем — влетел в скалу, и видно сквозь неё, а не темноту.
 function setRockSides(both) {
-  const v = both ? THREE.DoubleSide : THREE.FrontSide;
+  const xray = !!(creative && creative.on);
+  const v = both && !xray ? THREE.DoubleSide : THREE.FrontSide;
   if (rockMat && rockMat.side !== v) rockMat.side = v;
-  if (rockMat && rockMat.userData.back) rockMat.userData.back.visible = !both; // при двусторонней изнанка уже нарисована
+  if (rockMat && rockMat.userData.back) rockMat.userData.back.visible = !both && !xray; // при двусторонней изнанка уже нарисована
 }
 
 function setNear(v) {
@@ -681,7 +683,7 @@ function frame(now) {
     vitals.update(dt);
   }
   // упал в колодец — следующий слой ещё не открыт, возвращаем на уступ
-  if ((player.pos.y < (uwInside(player.pos.x, player.pos.z, player.pos.y + 60) ? UW_FALL_Y : -400) || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
+  if (!creative.on && (player.pos.y < (uwInside(player.pos.x, player.pos.z, player.pos.y + 60) ? UW_FALL_Y : -400) || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
   // Красная пропасть: упал в туман — смерть, просыпаемся на последнем уступе
   // Красная пропасть: туман жжёт (01.12 — раньше убивал сразу), можно успеть выскочить
   if (!falling && !creative.on && inDeadlyFog(player.pos)) vitals.hurt(HP.fog * dt, 'fog');

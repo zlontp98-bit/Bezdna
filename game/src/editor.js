@@ -266,11 +266,12 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     if (hit) { dot.position.set(hit.x, hit.y, hit.z); dot.scale.setScalar(Math.max(0.12, Math.min(1.2, 0.012 * camera.position.distanceTo(dot.position)))); }
   };
   function toggle(v) {
+    const was = C.on;
     C.on = v ?? !C.on;
     document.body.classList.toggle('crea', C.on);
     panel.style.display = C.on ? 'block' : 'none';
     setLight(C.on);
-    if (!C.on) { dot.visible = false; selLine.visible = false; player.vel.set(0, 0, 0); }
+    if (!C.on) { dot.visible = false; selLine.visible = false; player.vel.set(0, 0, 0); if (was && player.leaveFly) player.leaveFly(); }
     else { refreshUI(); toast('Творчество: лети, ставь и убирай глыбы'); }
     if (onToggle) onToggle(C.on);
   }
