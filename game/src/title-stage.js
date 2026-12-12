@@ -1,136 +1,175 @@
-import * as THREE from '../vendor/three.min.js';
-import { buildModel } from './player.js';
+import * as T from '../vendor/three.min.js';
+import { portrait, portraitMaterial } from './title-hero.js';
+
+// Начало координат пейзажа — левый верхний угол rim-dawn.jpg.
+// У воды, тумана и огоньков свой ход времени. Картинка остаётся неподвижной.
+function landscape(scene, clock) {
+  const layer=new T.Group();
+  scene.add(layer);
+  // Шесть узких участков с движущимися струями, без полноэкранного фильтра.
+  const positions=[], uv=[], indices=[];
+  for(const [x,y,w,h,dx] of [[604,194,39,106,-13],[975,169,32,115,-20],[1205,159,47,122,-26],
+    [539,311,31,104,4],[544,437,55,142,8],[1089,447,52,170,-29]]) {
+    const n=positions.length/3;
+    positions.push(x-w/2,-y,0,x+w/2,-y,0,x-w/2+dx,-y-h,0,x+w/2+dx,-y-h,0);
+    uv.push(0,0,1,0,0,1,1,1);
+    indices.push(n,n+2,n+1,n+1,n+2,n+3);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);
+  const falls=new T.Mesh(geo,new T.ShaderMaterial({
+    uniforms:{time:clock},transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 p;
+      void main(){p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 p; uniform float time;
+      void main(){
+        float x=p.x+.025*sin(10.*p.y-time*3.);
+        float t=pow(p.y,.62)*14.-time*6.4;
+        float a=.5+.5*sin(46.*x+sin(t+7.*x))*sin(22.*x+.4*t);
+        float b=.5+.5*sin(t+sin(28.*x)*3.);
+        float mask=sin(3.14159*p.x)*(1.-smoothstep(.2,1.,p.y));
+        gl_FragColor=vec4(.9,.89,1.,mask*(.10+.59*a*b));
+      }`
+  }));
+  layer.add(falls);
+
+  // Всё свечение и низкие облака используют одну мягкую текстуру.
+  const tex=document.createElement('canvas');
+  tex.width=tex.height=96;
+  const ctx=tex.getContext('2d'), gradient=ctx.createRadialGradient(48,48,0,48,48,48);
+  for(const [p,a] of [[0,1],[.24,.65],[.6,.18],[1,0]]) gradient.addColorStop(p,'rgba(255,255,255,'+a+')');
+  ctx.fillStyle=gradient;ctx.fillRect(0,0,96,96);
+  const texture=new T.CanvasTexture(tex);
+  function haze(parent,x,y,w,h,color,opacity,z=1) {
+    const m=new T.Sprite(new T.SpriteMaterial({map:texture,color,opacity,transparent:true,depthWrite:false}));
+    m.scale.set(w,h,1);m.position.set(x,y,z);parent.add(m);return m;
+  }
+  const lights=[[500,118,123],[386,188,89],[795,150,240]].map(([x,y,d])=>haze(layer,x,-y,d,d,0xffd982,.36));
+  const clouds=[[254,294,490,93],[906,322,614,123],[1396,249,640,168],[541,418,290,67],
+    [496,559,449,124],[1134,573,485,168],[1349,688,576,142]].map(([x,y,w,h])=>haze(layer,x,-y,w,h,0xfcd8fe,.27));
+  // Небольшая стая над дальним акведуком.
+  const wings=new T.BufferGeometry(), vertices=new Float32Array(5*18);
+  wings.setAttribute('position',new T.BufferAttribute(vertices,3));
+  const flock=new T.Mesh(wings,new T.MeshBasicMaterial({color:0x544070,side:T.DoubleSide,transparent:true,opacity:.73,depthWrite:false}));
+  flock.frustumCulled=false;layer.add(flock);
+  function move(t) {
+    lights.forEach((s,i)=>s.material.opacity=.35+.16*Math.sin(t*2.7+i)+.07*Math.sin(t*4.12));
+    clouds.forEach((s,i)=>{
+      const x0=s.userData.x0 ??= s.position.x;
+      s.position.x=x0+95*Math.sin(.28*t+i*3.4);
+      s.material.opacity=.27+.105*Math.cos(.67*t+i);
+    });
+    for(let i=0;i<5;i++){
+      const k=i%2===0?1:-1;
+      const x=(t*61+930)%2270-270-i*27,y=-101+k*i*6+11*Math.sin(t*.6+i*.36);
+      const w=10-i*.65,dy=w*(.28+Math.sin(t*6+i)*.51);
+      for(const s of [-1,1]){
+        const a=i*18+(s+1)*4.5;
+        vertices[a]=x;vertices[a+1]=y;
+        vertices[a+3]=x+w*s;vertices[a+4]=y+dy;
+        vertices[a+6]=x+3*s;vertices[a+7]=y+dy*.57+2;
+      }
+    }
+    wings.attributes.position.needsUpdate=true;
+  }
+  return {layer,move,haze};
+}
 
 export function createTitleStage(canvas) {
-  const renderer = new THREE.WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'low-power'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.setClearColor(0, 0);
-  const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-2, 2, 1.2, -1.2, .1, 15);
-  camera.position.set(0, 1.85, 5);
-  camera.lookAt(0, .94, 0);
-  scene.add(new THREE.HemisphereLight(0xf0fbff, 0x80919f, 1.55));
-  const key = new THREE.DirectionalLight(0xffedca, 1.7);
-  key.position.set(-2, 4, 3);
-  scene.add(key);
-  const glint = new THREE.PointLight(0x92eeff, 5, 6);
-  scene.add(glint);
-  // buildModel supplies display-space palette colors (game color management is disabled).
-  // Shade those colors directly so the crystal light cannot bleach the character.
-  const skin = new THREE.ShaderMaterial({
-    vertexColors: true,
-    vertexShader: `
-      varying vec3 palette;
-      varying vec3 surfaceNormal;
-      void main() {
-        palette = color;
-        surfaceNormal = normalMatrix * normal;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      varying vec3 palette;
-      varying vec3 surfaceNormal;
-      void main() {
-        vec3 n = normalize(surfaceNormal);
-        float keyLight = max(dot(n, normalize(vec3(-0.55, 0.70, 0.50))), 0.0);
-        vec3 shade = mix(vec3(0.52, 0.59, 0.72), vec3(1.0, 0.98, 0.96), keyLight);
-        gl_FragColor = vec4(palette * shade, 1.0);
-      }`
-  });
-  let hero, angle = -.18;
-
+  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
+  renderer.setClearColor(0,0);
+  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,.5,-.5,.1,12);
+  camera.position.z=5;
+  const clock={value:0}, scenery=landscape(scene,clock);
+  const platform=new T.Group();
+  scene.add(platform);
+  scenery.haze(platform,0,.005,1.47,.182,0x331937,.77,-.7);
+  for(const s of [-1,1]) scenery.haze(platform,.162*s,.003,.43,.105,0x271329,.96,-.6);
+  const skin=portraitMaterial();
+  let hero, lamp, angle=.34;
   function setLook(look) {
-    if (hero) {
-      scene.remove(hero.root);
-      hero.root.traverse(part => { if (part.isMesh) part.geometry.dispose(); });
+    if(hero){
+      hero.root.removeFromParent();
+      hero.root.traverse(m=>{if(m.isMesh)m.geometry.dispose()});
+      lamp.material.dispose();
     }
-    hero = buildModel(look);
-    hero.root.traverse(part => { if (part.isMesh) part.material = skin; });
-    hero.tools.pickaxe.visible = true;
-    scene.add(hero.root);
+    hero=portrait(look,skin);
+    platform.add(hero.root);
+    lamp=scenery.haze(hero.bulb,0,0,.49,.49,0xffb33b,.52,.025);
+    lamp.material.blending=T.AdditiveBlending;
+    dirty=true;
   }
-
-  const crystal = new THREE.MeshPhysicalMaterial({
-    color:0x309eff, emissive:0x074dac, emissiveIntensity:.48,
-    roughness:.16, metalness:.16, clearcoat:1, flatShading:true
-  });
-  // Unequal hexagonal prisms with a long body and a sharply tapered crown.
-  const tips = [];
-  for (const [x,z,h,r,tilt] of [[.86,.13,.83,.14,-.21],[.68,.17,.47,.105,.23],[1,.09,.38,.08,-.48],[-.88,-.22,.46,.105,.27],[-.73,-.19,.28,.082,-.22]]) {
-    const group = new THREE.Group();
-    group.position.set(x, .01, z);
-    group.rotation.z = tilt;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(r,r*.64,h*.69,6), crystal);
-    body.position.y = h*.345;
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(r,h*.31,6), crystal);
-    crown.position.y = h*.845;
-    group.add(body,crown);
-    scene.add(group);
-    tips.push(group.localToWorld(new THREE.Vector3(0,h,0)));
-  }
-  const count = 40;
-  const geometry = new THREE.BufferGeometry();
-  const positions = new Float32Array(count*3);
-  const opacity = new Float32Array(count);
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions,3));
-  geometry.setAttribute('opacity', new THREE.BufferAttribute(opacity,1));
-  const sparks = new THREE.Points(geometry, new THREE.ShaderMaterial({
-    uniforms:{scale:{value:4}}, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-    vertexShader:'attribute float opacity;varying float alpha;uniform float scale;void main(){alpha=opacity;gl_PointSize=scale*(0.6+opacity);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:'varying float alpha;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(.48,.91,1.,alpha*(1.-smoothstep(.12,1.,d)));}'
+  // Два плана тёплой пыльцы, один вызов.
+  const N=68, xyz=new Float32Array(N*3), pulse=new Float32Array(N), g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(xyz,3));
+  g.setAttribute('pulse',new T.BufferAttribute(pulse,1));
+  const motes=new T.Points(g,new T.ShaderMaterial({
+    uniforms:{size:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`attribute float pulse;uniform float size;varying float a;
+      void main(){a=pulse;gl_PointSize=size*(1.+a*1.6);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying float a;void main(){float d=2.*length(gl_PointCoord-.5);
+      gl_FragColor=vec4(1.,.79,.38,a*(1.-smoothstep(.03,.34,d)+.22*(1.-smoothstep(.04,1.,d))));}`
   }));
-  sparks.frustumCulled = false;
-  scene.add(sparks);
-  function resize() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
+  motes.frustumCulled=false;scene.add(motes);
+  let dirty=true, aspect=1, pointer=null, startX, startAngle, greet=-10, lastFrame=-100, t=0;
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  function resize(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w||!h)return;
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(1500000/(w*h))));
     renderer.setSize(w,h,false);
-    camera.right = Math.max(1.16,1.13*w/h);
-    camera.left = -camera.right;
-    camera.top = camera.right*h/w;
-    camera.bottom = -camera.top;
+    aspect=w/h;camera.left=-aspect/2;camera.right=aspect/2;
     camera.updateProjectionMatrix();
-    sparks.material.uniforms.scale.value = Math.max(2, h/96)*renderer.getPixelRatio();
+    // Те же размеры, что у CSS background-size:cover. Центр площадки на y=596.
+    const scale=Math.max(aspect/1680,1/764);
+    scenery.layer.scale.set(scale,scale,1);
+    scenery.layer.position.set(-840*scale,382*scale,-4);
+    platform.position.set(aspect<1?0:Math.min(.032*aspect,.055),-Math.min(.31,214*scale),0);
+    platform.scale.setScalar(aspect<1?Math.min(.277,.57*aspect):Math.min(.348,.262*aspect));
+    motes.material.uniforms.size.value=Math.max(4,h/108)*renderer.getPixelRatio();
+    dirty=true;
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
-  let pointer = null, lastX;
-  canvas.addEventListener('pointerdown', e => {
-    if (pointer !== null || e.button !== 0) return;
-    pointer = e.pointerId;
-    lastX = e.clientX;
+  canvas.addEventListener('pointerdown',e=>{
+    if(pointer!==null||e.button!==0)return;
+    pointer=e.pointerId;startX=e.clientX;startAngle=angle;
     canvas.setPointerCapture(pointer);
   });
-  canvas.addEventListener('pointermove', e => {
-    if (e.pointerId !== pointer) return;
-    angle += (e.clientX-lastX)*Math.PI*2/Math.max(120,canvas.clientWidth*.7);
-    lastX = e.clientX;
+  canvas.addEventListener('pointermove',e=>{
+    if(e.pointerId!==pointer)return;
+    angle=startAngle+(e.clientX-startX)*Math.PI*2/Math.max(145,canvas.clientWidth*.47);dirty=true;
   });
-  canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) pointer = null; });
-  canvas.addEventListener('keydown', e => {
-    if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
-    e.preventDefault();
-    angle += e.key === 'ArrowRight' ? .18 : -.18;
+  canvas.addEventListener('pointerup',e=>{if(e.pointerId===pointer&&Math.abs(e.clientX-startX)<6)greet=t;});
+  canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===pointer)pointer=null;});
+  canvas.addEventListener('keydown',e=>{
+    if(['ArrowLeft','ArrowRight'].includes(e.key)) angle+=e.key==='ArrowRight'?.2:-.2;
+    else if(e.key==='Enter'||e.key===' ') greet=t;
+    else return;
+    dirty=true;e.preventDefault();
   });
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let lastFrame = -100;
-  function draw(now) {
-    if (!hero || now-lastFrame < 32 || document.hidden) return;
-    lastFrame = now;
-    const time = motion.matches ? 0 : now/1000;
-    hero.root.rotation.y = angle;
-    hero.head.rotation.z = Math.sin(time*1.4)*.019;
-    glint.position.set(Math.cos(time*.8)*1.4,1+.3*Math.sin(time),1.2);
-    for (let i=0;i<count;i++) {
-      const tip = tips[i%tips.length];
-      const age = (time*(.42+.03*(i%7))+i*.618034)%1;
-      const drift = i*2.4+age*2;
-      positions[3*i] = tip.x + age*.17*Math.sin(drift);
-      positions[3*i+1] = tip.y + age*(.36+.06*(i%5));
-      positions[3*i+2] = tip.z + age*.13*Math.cos(drift);
-      opacity[i] = Math.sin(Math.PI*age);
+  motion.addEventListener('change',()=>{dirty=true;});
+  function draw(now){
+    if(!hero||document.hidden||(!dirty&&(motion.matches||now-lastFrame<32)))return;
+    if(!motion.matches)t+=Math.min(.06,(now-lastFrame)/1000);
+    dirty=false;lastFrame=now;
+    const time=motion.matches?0:t;
+    clock.value=time;scenery.move(time);
+    const age=Math.min(time-greet,(time+9)%12);
+    const wave=motion.matches?0:T.MathUtils.smoothstep(age,0,.45)*(1-T.MathUtils.smoothstep(age,1.54,2.1));
+    hero.root.rotation.y=angle;
+    hero.pose(time,wave);
+    lamp.material.opacity=.52+.145*Math.sin(time*3);
+    for(let i=0;i<N;i++){
+      const a=(time*(.055+.013*(i%5))+i*.618034)%1;
+      xyz[i*3]=aspect*((i*.41421)%1-.5)+Math.sin(7*a+i)*.074;
+      xyz[i*3+1]=a*.84-.55;
+      xyz[i*3+2]=i%6===0?.73:-.87;
+      pulse[i]=Math.sin(Math.PI*a)**2*(.64+.35*Math.cos(3.1*time+i));
     }
-    geometry.attributes.position.needsUpdate = geometry.attributes.opacity.needsUpdate = true;
+    g.attributes.position.needsUpdate=g.attributes.pulse.needsUpdate=true;
     renderer.render(scene,camera);
   }
   return {setLook,draw};

@@ -595,6 +595,13 @@ export function poolDist(p, x, z) {
   return basinDist(p.s, r - W.SRC_R, angDiff(Math.atan2(z, x), p.s.tw) * r) / SRC.POOL;
 }
 // высота самой сетки рельефа (как её рисуем; под глыбами она чуть ниже heightAt) — для стыка стены у входа в туннель
+// Для совпадения вырезов у входа воркеру нужны высоты уже построенной стены.
+export const caveTerrain = () => ({ heights: MG, ground: HG, tunnels: TUNNELS });
+export function useCaveTerrain({ heights, ground, tunnels }) {
+  HG.set(ground); // tunFloor читает физический пол, inTube — сетку отрисовки.
+  MG = heights;
+  tunnels.forEach((t,i) => Object.assign(TUNNELS[i], t));
+}
 export const meshHeightAt = (x, z) => sampleGrid(MG, x, z);
 function sampleGrid(G, x, z) {
   const r = Math.sqrt(x * x + z * z);

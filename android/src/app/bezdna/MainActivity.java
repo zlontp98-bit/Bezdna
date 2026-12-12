@@ -15,13 +15,10 @@ import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import org.json.JSONObject;
 
 /**
  * Оболочка игры: WebView показывает игру из памяти телефона.
@@ -42,6 +39,9 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         gameDir = new File(getFilesDir(), "game");
+
+        File prev = new File(getFilesDir(), "game_previous");
+        if (!gameDir.exists() && prev.exists()) prev.renameTo(gameDir);
 
         // после установки нового APK скачанная ранее версия может быть старее зашитой — убираем её
         SharedPreferences p = getPreferences(MODE_PRIVATE);
@@ -157,46 +157,41 @@ public class MainActivity extends Activity {
         return m.group(1);
     }
 
-    /** Скачивает архив версии и распаковывает из него только файлы игры. */
+    /** Берём готовую сборку вместо ZIP репозитория с документацией и предыдущим APK. */
     void download(String sha) throws Exception {
-        HttpURLConnection c = open("https://codeload.github.com/" + REPO + "/zip/" + sha);
-        if (c.getResponseCode() != 200) throw new Exception("сервер ответил " + c.getResponseCode());
-        File tmp = new File(getFilesDir(), "game_new");
-        deleteTree(tmp);
-        tmp.mkdirs();
-        String root = tmp.getCanonicalPath() + File.separator;
-        ZipInputStream zip = new ZipInputStream(c.getInputStream());
-        byte[] buf = new byte[32768];
-        long total = 0;
-        int files = 0;
-        ZipEntry e;
-        while ((e = zip.getNextEntry()) != null) {
-            String name = e.getName();
-            int cut = name.indexOf('/');
-            if (cut < 0 || e.isDirectory()) continue;
-            name = name.substring(cut + 1); // без папки «Bezdna-<версия>/»
-            if (!name.startsWith("game/")) continue; // берём только саму игру
-            name = name.substring(5);
-            File out = new File(tmp, name);
-            if (!out.getCanonicalPath().startsWith(root)) continue; // защита от «../» в архиве
-            out.getParentFile().mkdirs();
-            OutputStream os = new FileOutputStream(out);
+        HttpURLConnection metadata = open("https://api.github.com/repos/" + REPO + "/contents/dist/bezdna.apk");
+        JSONObject info;
+        try (InputStream input = metadata.getInputStream();
+             java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
             int n;
-            while ((n = zip.read(buf)) > 0) {
-                os.write(buf, 0, n);
-                total += n;
+            while ((n = input.read(buf)) != -1) body.write(buf, 0, n);
+            info = new JSONObject(body.toString("UTF-8"));
+        } finally { metadata.disconnect(); }
+        File file = new File(getCacheDir(), "bezdna-update.apk");
+        File tmp = new File(getFilesDir(), "game_new");
+        File prev = new File(getFilesDir(), "game_previous");
+        deleteTree(tmp);
+        try {
+            HttpURLConnection c = open("https://raw.githubusercontent.com/" + REPO + "/HEAD/dist/bezdna.apk?v=" + sha);
+            try (InputStream input = c.getInputStream()) {
+                GameArchive.receive(input, file, info.getLong("size"), info.getString("sha"),
+                    new GameArchive.Progress() {
+                        public void received(long n) { report("downloading", "Скачиваем… " + n / 1024 + " КБ"); }
+                    });
+            } finally { c.disconnect(); }
+            GameArchive.extract(file, tmp, sha);
+            deleteTree(prev);
+            if (gameDir.exists() && !gameDir.renameTo(prev)) throw new Exception("не удалось сохранить прежнюю версию");
+            if (!tmp.renameTo(gameDir)) {
+                if (prev.exists()) prev.renameTo(gameDir);
+                throw new Exception("не удалось сохранить файлы");
             }
-            os.close();
-            files++;
-            report("downloading", "Скачиваем… " + (total / 1024) + " КБ");
+            deleteTree(prev);
+        } finally {
+            file.delete();
+            deleteTree(tmp);
         }
-        zip.close();
-        if (!new File(tmp, "index.html").isFile() || files < 3) throw new Exception("архив неполный");
-        OutputStream v = new FileOutputStream(new File(tmp, "version.txt"));
-        v.write(sha.getBytes("UTF-8"));
-        v.close();
-        deleteTree(gameDir);
-        if (!tmp.renameTo(gameDir)) throw new Exception("не удалось сохранить файлы");
     }
 
     static void deleteTree(File f) {

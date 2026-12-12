@@ -39,11 +39,11 @@ export class Vitals {
     if (st) this.player.st = Math.min(ST.max, this.player.st + st);
   }
   // съесть одну штуку из инвентаря; false — это не еда или есть незачем
-  eat(inv, id, toast) {
+  eat(inv, id, toast, slot = inv.active) {
     const f = FOOD[id];
-    if (!f || !inv.count(id)) return false;
+    if (!f || inv.slots[slot]?.id !== id) return false;
     if ((f.hp ? this.hp >= HP.max : true) && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
-    inv.remove(id, 1);
+    inv.discard(slot, 1);
     this.heal(f.hp, f.st);
     sfx('eat');
     toast && toast(`Ням! ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}`);

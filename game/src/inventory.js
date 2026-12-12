@@ -44,6 +44,27 @@ export function withIcons(text) {
   return t;
 }
 
+// Один и тот же порядок заполнения для обычной добычи и проверки крафта.
+function put(slots, id, n) {
+  const max = ITEMS[id].max;
+  for (const s of slots) if (s && s.id === id && s.n < max && n > 0) {
+    const k = Math.min(n, max - s.n); s.n += k; n -= k;
+  }
+  for (let i = 0; i < slots.length && n > 0; i++) if (!slots[i]) {
+    const k = Math.min(n, max); slots[i] = { id, n: k }; n -= k;
+  }
+  return n;
+}
+function take(slots, id, n) {
+  for (let i = slots.length - 1; i >= 0 && n > 0; i--) {
+    const s = slots[i];
+    if (!s || s.id !== id) continue;
+    const k = Math.min(n, s.n); s.n -= k; n -= k;
+    if (!s.n) slots[i] = null;
+  }
+  return n;
+}
+
 export class Inventory {
   constructor(store) {
     this.store = store;
@@ -79,21 +100,40 @@ export class Inventory {
 
   // Положить n предметов; возвращает, сколько не поместилось
   add(id, n = 1) {
-    const max = ITEMS[id].max;
-    for (const s of this.slots) if (s && s.id === id && s.n < max && n > 0) { const k = Math.min(n, max - s.n); s.n += k; n -= k; }
-    for (let i = 0; i < this.slots.length && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, max); this.slots[i] = { id, n: k }; n -= k; }
-    this.changed();
-    return n;
+    const left = put(this.slots, id, n);
+    if (left < n) this.changed();
+    return left;
   }
   count(id) { return this.slots.reduce((a, s) => a + (s && s.id === id ? s.n : 0), 0); }
   remove(id, n = 1) {
-    for (let i = this.slots.length - 1; i >= 0 && n > 0; i--) {
-      const s = this.slots[i];
-      if (!s || s.id !== id) continue;
-      const k = Math.min(n, s.n); s.n -= k; n -= k;
-      if (s.n === 0) this.slots[i] = null;
-    }
+    if (take(this.slots, id, n) < n) this.changed();
+  }
+  // Расход может освободить место для результата даже в полном рюкзаке.
+  planCraft(id, cost) {
+    if (this.count(id)) return { have: true };
+    const slots = this.slots.map(s => s && { ...s });
+    for (const key in cost) if (take(slots, key, cost[key])) return {};
+    return put(slots, id, 1) ? { full: true } : { slots };
+  }
+  craft(id, cost) {
+    const { slots } = this.planCraft(id, cost);
+    if (!slots) return false;
+    this.slots = slots;
+    this.pick = -1;
     this.changed();
+    return true;
+  }
+  // Содержимое одного ящика сохраняем вместе, включая частично взятые стопки.
+  collect(loot) {
+    const got = {}, left = {};
+    for (const [id, n] of Object.entries(loot)) {
+      if (ITEMS[id].max === 1 && this.count(id)) continue;
+      const rest = put(this.slots, id, n);
+      if (rest) left[id] = rest;
+      if (rest < n) got[id] = n - rest;
+    }
+    if (Object.keys(got).length) this.changed();
+    return { got, left };
   }
   get held() { return this.slots[this.active]; }
 
@@ -173,7 +213,7 @@ export function bindInventoryUI(inv, ui) {
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
   const eatOne = actEl.querySelector('.eatOne');
-  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id); });
+  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
   for (const b of [eatOne, dropOne, dropAll]) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 
   // выбросить всю стопку — со вторым касанием, чтобы не потерять нужное случайно

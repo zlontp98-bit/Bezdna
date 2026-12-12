@@ -3,6 +3,7 @@ import { STONEAPI } from './descent.js';
 import { rockAt } from './solids.js';
 import { heightAt } from './terrain.js';
 import { U } from './shaders.js';
+import { UW_FALL_Y } from './underworld.js';
 
 // Режим «Творчество»: свободный полёт и сборка рельефа поля глыб (ниже −101 м) прямо в игре.
 // Глыбы ставятся в точку под прицелом, их можно выбрать, переставить, изменить (размер, форма, наклон…) и убрать.
@@ -253,7 +254,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     if (fl.down || input.keys.has('KeyC') || input.keys.has('ControlLeft')) vy -= 0.9;
     player.pos.x += vx * sp * dt; player.pos.y += vy * sp * dt; player.pos.z += vz * sp * dt;
     player.vel.set(0, 0, 0);
-    player.pos.y = Math.max(player.pos.y, -400);
+    player.pos.y = Math.max(player.pos.y, UW_FALL_Y);
     player.m.root.visible = false;
   };
   C.camera = (yaw, pitch) => {

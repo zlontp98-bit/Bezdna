@@ -19,8 +19,7 @@ export class Crafting {
         if (this.onChange) this.onChange();
       }
       if (ev.type === 'crafted') {
-        for (const id in ev.cost) inv.remove(id, ev.cost[id]);
-        inv.add(ev.what, 1);
+        if (!inv.craft(ev.what, ev.cost)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
         toast(`${RULES.recipes[ev.what].name} — готово! Коснись слота, чтобы взять в руку`);
         if (this.onChange) this.onChange();
       }
@@ -30,9 +29,7 @@ export class Crafting {
   heldBlueprint() { return null; } // чертежей нет
   learn() { const w = this.heldBlueprint(); if (w) this.world.send({ type: 'learn', what: w }); }
   canMake(what) {
-    const c = RULES.recipes[what].cost;
-    for (const id in c) if (this.inv.count(id) < c[id]) return false;
-    return !this.inv.count(what); // вещь одна: вторую не делаем
+    return !!this.inv.planCraft(what, RULES.recipes[what].cost).slots;
   }
   make(what) { if (this.known.includes(what) && this.canMake(what)) this.world.send({ type: 'craft', what }); }
   // строки для окна крафта
@@ -40,7 +37,8 @@ export class Crafting {
     return this.known.map((what) => {
       const r = RULES.recipes[what];
       const need = Object.keys(r.cost).map((id) => `${iconInline(id)} ${this.inv.count(id)}/${r.cost[id]}`).join('  ');
-      return { what, name: r.name, icon: iconHtml(what), need, can: this.canMake(what), have: this.inv.count(what) > 0 };
+      const { slots, have, full } = this.inv.planCraft(what, r.cost);
+      return { what, name: r.name, icon: iconHtml(what), need, can: !!slots, have, full };
     });
   }
 }

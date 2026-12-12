@@ -130,7 +130,10 @@ export function prepareWallWaterfall() {
     const r=x*cx+z*cz, w=Math.abs(x*px+z*pz-off), hw=halfAt(r);
     if(r>lipR+.8||r<endR-4||w>hw+7.4)return h;
     const i=segment(r), y=at(r,i);
-    const clearance=shelf(i)?.22:1.4;
+    // Подход к полке и сход с края без резкой ступеньки в русле.
+    const blend = (i===2 || i===6) ? smoothstep(profile[i][0],profile[i+1][0],r)
+      : (i===4 || i===8) ? smoothstep(profile[i+1][0],profile[i][0],r) : +shelf(i);
+    const clearance = 1.4 - 1.18*blend;
     const banks=1-smoothstep(hw+2.6,hw+7.4,w);
     const connect=smoothstep(lipR+.8,lipR-.9,r)*smoothstep(endR-4,endR-1.5,r);
     return h+(y-clearance-h)*banks*connect;
@@ -158,7 +161,7 @@ export function prepareWallWaterfall() {
       const kind = surface?'run':'fall';
       const y = surface ? Math.max(at(r,i),heightAt(x,z)+.12) : at(r,i);
       if(surface&&lastPhase==='fall') {
-        impacts.push([x,heightAt(x,z)+.09,z,halfAt(r)]);
+        impacts.push([x,y,z,halfAt(r),px,pz]);
         settling=3.8;
       }
       if (!surface && lastPhase === 'run') fallStart = stream.rows.at(-1).c[1];
@@ -796,10 +799,15 @@ export function buildWater(scene) {
       for (const p of [...POOLS, lakePool]) if (poolDist(p, f.land[0], f.land[2]) < 1) (p.splashes ||= []).push({ x: f.land[0], z: f.land[2], rad: hw * 0.6 + Math.min(1.5, H * 0.025) });
       if (f.lake) (lakePool.splashes ||= []).push({ x: f.lake[0], z: f.lake[1], rad: f.lake[2] * 0.7 });
       if(f.type==='wallWaterfall') wetDisc(f.land[0],f.land[2],hw+2,f.land[1]-2,f.land[1]+2);
-      for(const [x,y,z,w] of f.impacts||[]){
-        spl(x,y,z,w,12,.62);
+      for(const [x,y,z,w,dx,dz] of f.impacts||[]){
+        // Высота совпадает с сеткой потока, в том числе у краёв. Те же 12 брызг.
+        for (const u of [-.625,0,.625]) {
+          const X=x+dx*w*u, Z=z+dz*w*u;
+          spl(X,Math.max(y,heightAt(X,Z)+.12),Z,w*.45,4,.62);
+        }
         fog(x,y+.45,z,2.4,.12,0,0);
-        wetDisc(x,z,w+1.8,y-1.7,y+1.2);
+        const rock=heightAt(x,z);
+        wetDisc(x,z,w+1.8,rock-1.7,rock+1.2);
       }
       // ---- водяная пыль у подножия: чем выше водопад, тем её больше ----
       const big = Math.min(1, H / 45), N = Math.round(10 + 22 * big);

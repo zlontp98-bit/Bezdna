@@ -84,7 +84,8 @@ const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 
 
 // Пока сервера нет: решает сама игра и хранит состояние в памяти телефона
 class LocalAuthority {
-  constructor(store, me) {
+  constructor(store, me, inv) {
+    this.inv = inv;
     this.store = store; this.me = me;
     this.cut = {}; // id дерева → когда срублено (мс, общие часы)
     this.built = {}; // постройка → когда начали строить
@@ -158,9 +159,14 @@ class LocalAuthority {
     // время от времени игра спрашивает «что нового»: тут мир, например, ставит новый ящик
     if (ev.type === 'tick' && this.ensureChest(now)) emit({ type: 'chestSpawned', chest: { ...this.chest } });
     if (ev.type === 'openChest' && this.chest && this.chest.id === ev.id && !this.chest.opened) {
-      this.chest.opened = now; this.chest.respawn = RULES.chest.respawnMs();
+      const { got, left } = this.inv.collect(this.chest.left || RULES.chest.loot);
+      this.chest.left = left;
+      const empty = !Object.keys(left).length;
+      if (empty) {
+        this.chest.opened = now; this.chest.respawn = RULES.chest.respawnMs();
+      }
       this.save();
-      emit({ type: 'chestOpened', id: ev.id, at: now, by: this.me, loot: { ...RULES.chest.loot } });
+      emit({ type: 'chestOpened', id: ev.id, at: now, by: this.me, loot: got, left, empty });
     }
     if (ev.type === 'mine') {
       const at = this.mined[ev.id];
@@ -295,14 +301,14 @@ class LocalAuthority {
 }
 
 export class World {
-  constructor(store) {
+  constructor(store, inv) {
     // кто я: постоянный номер игрока на этом устройстве (сервер потом выдаст свой)
     let me = store.get('bezdna.me', '');
     if (!me) { me = 'p' + Math.random().toString(36).slice(2, 10); store.set('bezdna.me', me); }
     this.me = me;
     this.offset = 0; // поправка к часам телефона; сервер пришлёт свою
     this.listeners = [];
-    this.auth = new LocalAuthority(store, me);
+    this.auth = new LocalAuthority(store, me, inv);
   }
   // общие часы мира (мс)
   now() { return Date.now() + this.offset; }
