@@ -28,36 +28,42 @@ import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick, caveProgress } from './cave.js';
 import { startDepths } from './depths.js';
-import { uwSpace, uwTick, uwInside, uwCanBuild, UW_FALL_Y } from './underworld.js';
+import { Expedition } from './expedition.js';
+import { trial, storageKey } from './save-key.js';
+import { inRift } from './minegen/rift.js';
+import { uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
 import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
-import { Base, OPEN } from './base.js';
+import { Base } from './base.js';
 import { initSound, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map();
+let expedition;
+// Подвижные объекты путешествуют вместе с героем между слоями.
+const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
-  for (const [k, v] of pending) { try { localStorage.setItem(k, v); } catch (_) { /* без сохранения */ } }
+  for (const [k, v] of pending) { try { localStorage.setItem(storageKey(k), v); } catch (_) { /* без сохранения */ } }
   pending.clear();
 }
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
 const store = {
-  get(k, d) { if (pending.has(k)) return pending.get(k); try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } },
+  get(k, d) { if (pending.has(k)) return pending.get(k); try { return localStorage.getItem(storageKey(k)) ?? d; } catch (_) { return d; } },
   // Запись откладываем и объединяем: на Android запись в память — синхронная запись на диск,
   // и делать её на каждое бревно значило ловить рывки посреди игры. Пишем раз в ~1.5 с
   // и сразу — когда приложение сворачивают.
   set(k, v) { pending.set(k, v); if (!saveT) saveT = setTimeout(flushStore, 1500); },
   flush: () => flushStore(),
-  del(k) { pending.delete(k); try { localStorage.removeItem(k); } catch (_) { /* нечего стирать */ } },
+  del(k) { pending.delete(k); try { localStorage.removeItem(storageKey(k)); } catch (_) { /* нечего стирать */ } },
 };
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
@@ -170,7 +176,7 @@ async function build() {
   const underFrom = scene.children.length;
   console.log('> пещера', JSON.stringify(buildMines(scene, background)));   // пещера после озера: план сразу, поле и сетка — понемногу каждый кадр (caveTick)
   const underObjs = scene.children.slice(underFrom);
-  setUwSpace(uwSpace); OPEN.push({ test: uwCanBuild });
+  setUwSpace(uwSpace);
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
   planWater({ waterDebris, clearShaftDebris, clearWallStones });
@@ -204,7 +210,8 @@ async function build() {
   await loadStep(97, 'Будим героя…');
 
   input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), chopEl: $('chop') });
-  player = new Player(scene, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
+  scene.add(travelers);
+  player = new Player(travelers, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
   inv = new Inventory(store);
@@ -252,14 +259,35 @@ async function build() {
   jelly = new Jellies(scene, player, inv, world, toast);
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
   // стартовые находки: рюкзаки у останков искателей у озера и в первых ходах, семь вещей и их действия
-  starter = new Starter({ scene, player, inv, store, deep, hands, toast, quality: Q });
+  starter = new Starter({ scene:travelers, player, inv, store, deep, hands, toast, quality: Q });
   // стройка как в Rust: молоток в руке, детали, улучшение до камня, Сердце лагеря (base.js, build/engine.js)
-  base = new Base({ scene, world, player, inv, toast, store, camp: { x: flora.spawn.x + 5.5, z: flora.spawn.z - 5 }, hud: $('hud') });
+  base = new Base({ scene, world, player, inv, toast, store, hud: $('hud') });
+  base.mesh.layers.enable(VALLEY_LAYER);
+  base.ghost.layers.enable(VALLEY_LAYER);
+  expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,trial,travel});
+  if (trial) {
+    expedition.enter();
+    player.home.copy(player.pos);
+    $('trial').textContent = 'К основной игре';
+    $('newgame').hidden = true;
+  }
   renderCraft();
   setQuality(Q.mode);
   addEventListener('resize', onResize);
   onResize();
   console.log(`мир построен за ${Math.round(performance.now() - t0)} мс`);
+}
+
+function travel(point, direction, tilt) {
+  closeTalk(); toggleCraft(false);
+  if (inv.open) $('bagBtn').click();
+  player.safe.fromArray(point);
+  player.respawn();
+  yaw=direction; pitch=tilt; player.facing=direction-Math.PI;
+  camSmDt=-1; camCur=camHold=camDist;
+  camHoldT=camLift=camLiftGoal=camLiftT=0;
+  input.keys.clear();
+  expedition.update(0);
 }
 
 function onResize() {
@@ -283,14 +311,15 @@ const ZONES = [[14, 'Смотровая площадка'], [-3, 'Луг у кр
 let zoneName = '', zoneT = 0;
 function updateHud(dt) {
   const y = player.pos.y;
-  setCls('lift', 'show', player.pos.y < -40);
+  setCls('lift', 'show', y < -40 && !expedition.inside && !expedition.valley);
+  setText('lift',expedition.bound?'⌂ К лучу':'⬆ Наверх');
   setCls('grab', 'on', player.climbing);
   setCls('grab', 'ready', player.canGrab);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
-  act = base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
+  act = base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
   setCls('chop', 'show', !!act);
   setCls('chop', 'bad', act === 'build' && !!base.why);
-  if (act) setIcon('actIcon', act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
+  if (act) setIcon('actIcon', act === 'expedition' ? expedition.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const d = Math.round(-y);
   setText('depth', d > 0 ? `−${d} м` : d < -1 ? `+${-d} м` : '0 м');
@@ -353,7 +382,7 @@ function renderCraft() {
 function toggleCraft(on = !craftOpen) { craftOpen = on; setCls('craft', 'show', on); setCls('craftBtn', 'on', on); if (on) renderCraft(); }
 // «Наверх»: со дна шахты возвращаемся к лагерю (последнее безопасное место на земле)
 $('lift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-$('lift').addEventListener('click', () => { if (falling) return; player.safe.copy(player.home); falling = true; $('msg').textContent = 'Поднимаемся к лагерю…'; $('msg').classList.add('show'); });
+$('lift').addEventListener('click', () => { if (falling) return; player.safe.copy(player.home); falling = true; $('msg').textContent = expedition.bound?'Возвращаемся к лучу…':'Поднимаемся к лагерю…'; $('msg').classList.add('show'); });
 $('craftBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 $('craftBtn').addEventListener('click', () => toggleCraft());
 
@@ -398,6 +427,7 @@ function camHit(fx, fy, fz, len) {
 // от скалы наружу, а под низким сводом — опущена; сдвиг меняется плавно, без рывков камеры.
 const pivOff = new THREE.Vector3(), _pw = new THREE.Vector3();
 let heroShown = true;
+let climbFraming = 0, dropFraming = 0;
 
 function fpHands(dt) { hands.update(dt, camera, player); }
 
@@ -408,7 +438,14 @@ function updateCamera(dt, inp) {
   const p = player.viewPos;
   // лежим после шлепка — глаза у земли; едем на попе — чуть ниже
   const dk = player.downK || 0, sk = player.sitK || 0;
-  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk : 1.5 - 0.7 * dk - 0.3 * sk), p.z);
+  // Показываем кромку над руками, при срыве — место приземления. Не вращаем
+  // камеру вбок и не меняем направление движения от стика.
+  const easing = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 5);
+  climbFraming += ((player.climbing ? .46 : 0) - climbFraming) * easing;
+  const drop = !player.climbing && !player.grounded && !player.swimming && !player.mantle
+    ? Math.min(.38, Math.max(0, -player.vel.y - 6)*.032) : 0;
+  dropFraming += (drop - dropFraming) * easing;
+  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk : 1.5 + climbFraming - 0.7 * dk - 0.3 * sk), p.z);
   if (!firstPerson) {
     // наружу: от скалы, по которой лезем, иначе — назад, к камере
     let nx = -Math.sin(yaw), nz = -Math.cos(yaw), off = 0;
@@ -430,7 +467,7 @@ function updateCamera(dt, inp) {
     target.add(pivOff);
   }
   // от первого лица при шлепке взгляд запрокидывается к потолку
-  const pitchV = firstPerson && dk > 0.01 ? pitch * (1 - dk) - 1.2 * dk : pitch;
+  const pitchV = firstPerson && dk > 0.01 ? pitch * (1 - dk) - 1.2 * dk : firstPerson ? pitch : Math.min(1.3, pitch + dropFraming);
   const cp = Math.cos(pitchV), sp = Math.sin(pitchV);
   // направление взгляда
   const fx = -Math.sin(yaw) * cp, fy = -sp, fz = -Math.cos(yaw) * cp;
@@ -518,7 +555,7 @@ function updateCamera(dt, inp) {
     camLiftGoal = best;
   }
   camLift += (camLiftGoal - camLift) * (1 - Math.exp(-dt * (camLiftGoal > camLift ? 5 : 2)));
-  const pb = camLift > 0.001 ? Math.max(pitch, Math.min(1.15, pitch + camLift)) : pitch, cb = Math.cos(pb);
+  const pb = Math.max(pitchV, Math.min(1.15, pitchV + camLift)), cb = Math.cos(pb);
   const bx = -Math.sin(yaw) * cb, by = -Math.sin(pb), bz = -Math.cos(yaw) * cb;
   const hit = camHit(bx, by, bz, camDist);
   if (hit < camCur - 1) camLiftT = 0; // штангу вдруг перекрыло — сразу пересчитать подъём
@@ -659,6 +696,7 @@ function frame(now) {
   if (!running) { if (!starting) titleStage?.draw(now); updateSound(dt, player, camera, false); return; }
   adaptQuality(dtMs);
 
+  if (expedition.ledger.open) { input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
     const [along, side] = tunLocal(t,p.x,p.z);
@@ -690,6 +728,7 @@ function frame(now) {
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && !actHeld) {
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
+      else if (act === 'expedition') expedition.act();
       else if (act === 'build') base.place();
       else if (act === 'door') base.toggleDoor();
       else if (act === 'learn') craft.learn();
@@ -701,7 +740,7 @@ function frame(now) {
     vitals.update(dt);
   }
   // упал в колодец — следующий слой ещё не открыт, возвращаем на уступ
-  if (!creative.on && (player.pos.y < (uwInside(player.pos.x, player.pos.z, player.pos.y + 60) ? UW_FALL_Y : -400) || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
+  if (!creative.on && !inRift(p) && (player.pos.y < (uwInside(player.pos.x, player.pos.z, player.pos.y + 60) ? UW_FALL_Y : -400) || player.fell) && !falling) { falling = true; $('msg').textContent = player.fell ? 'Ты сорвался — возвращаемся на последний уступ' : 'Ты провалился слишком глубоко — возвращаемся'; $('msg').classList.add('show'); }
   // Красная пропасть: упал в туман — смерть, просыпаемся на последнем уступе
   // Красная пропасть: туман жжёт (01.12 — раньше убивал сразу), можно успеть выскочить
   if (!falling && !creative.on && inDeadlyFog(player.pos)) vitals.hurt(HP.fog * dt, 'fog');
@@ -709,10 +748,11 @@ function frame(now) {
   if (!falling && !creative.on && vitals.dead) { falling = true; dying = true; player.safe.copy(player.home); fade = Math.max(fade, 0.3); sfx('hurt'); $('msg').textContent = 'Ты погиб… Просыпаешься в лагере'; $('msg').classList.add('show'); }
   if (falling) {
     fade = Math.min(1, fade + dt * 1.6);
-    if (fade >= 1) { player.respawn(); if (dying) { vitals.revive(); dying = false; } falling = false; setTimeout(() => $('msg').classList.remove('show'), 2600); }
+    if (fade >= 1) { player.respawn(); camSmDt = -1; if (dying) { vitals.revive(); dying = false; } falling = false; setTimeout(() => $('msg').classList.remove('show'), 2600); }
   } else fade = Math.max(0, fade - dt * 1.2);
   setCss('fade', 'opacity', fade.toFixed(2));
 
+  expedition.update(dt);
   updateCamera(dt, inp);
   if (!creative.on) starter.update(dt, camera);
   base.update(dt, camera, yaw);
@@ -724,7 +764,7 @@ function frame(now) {
   player.m.root.visible = !creative.on && !firstPerson && (heroShown || !!debugCam);
   player.haloPts.visible = player.m.root.visible;
 
-  updateOuter(player.pos.x, player.pos.z);
+  if (!expedition.inside) updateOuter(player.pos.x, player.pos.z);
   updateFloraDist(camera.position.x, camera.position.z, vegDist);
   U.uCenter.value.copy(player.pos);
   U.uPlayer.value.copy(player.pos);
@@ -737,8 +777,18 @@ function frame(now) {
   {
     // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
     const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
-    const bg = inUW ? 2 : inCave ? 1 : 0;
-    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 2 ? 0x4f8a84 : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+    const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
+    if (expedition.inside || (expedition.valley && inUW)) {
+      U.uUW.value.w=1;
+      travelers.traverseVisible(o=>o.layers.enable(L_TRAVELERS));
+      camera.layers.set(L_TRAVELERS);
+      if (!expedition.inside) camera.layers.enable(VALLEY_LAYER);
+    }
+    if (bg!==caveBg) {
+      camera.far = bg === 3 ? 310 : 1400;
+      camera.updateProjectionMatrix();
+    }
+    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x4f8a84 : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
   renderer.info.reset(); // общая статистика мира и рук
   renderer.render(scene, camera);
   hands.render(renderer, camera);
@@ -768,7 +818,7 @@ async function start() {
   L.classList.remove('hide');
   $('menu').classList.add('hide');
   yaw = player.facing + Math.PI; // камера встаёт за спину героя
-  if (!warmed) try {
+  if (!warmed && !expedition.inside) try {
     updateCamera(1 / 60, { lookX: 0, lookY: 0 });
     hands.hide();
     // при входе собираем шейдеры и отправляем в видеокарту всё, включая шахты, — без лагов на спуске
@@ -798,8 +848,13 @@ async function start() {
   L.classList.add('hide');
 }
 $('play').addEventListener('click', start);
+$('trial').addEventListener('click', () => {
+  store.flush();
+  location.hash = trial ? '' : 'rift';
+  location.reload();
+});
 // есть ли что терять: сводка прогресса на главном экране
-function hasProgress() { return inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none'; }
+function hasProgress() { return inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
 function menuEnter() {
   setPanelOpen(false);
   const m = $('menu');
@@ -813,7 +868,7 @@ $('newgame').addEventListener('click', () => $('confirm').classList.add('show'))
 $('wipeNo').addEventListener('click', () => $('confirm').classList.remove('show'));
 $('wipe').addEventListener('click', () => {
   store.flush();
-  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter']) store.del(k);
+  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition']) store.del(k);
   location.reload();
 });
 $('tomenu').addEventListener('click', () => {
@@ -877,7 +932,8 @@ function setVeg(v) {
 document.querySelectorAll('[data-veg]').forEach((b) => b.addEventListener('click', () => setVeg(b.dataset.veg)));
 setVeg(store.get('bezdna.veg', 'mid'));
 addEventListener('keydown', (e) => {
-  if (!running) return;
+  if (!running || expedition.ledger.open) return;
+  if (e.code === 'KeyJ' && !expedition.badge.hidden && $('panel').hidden) expedition.open();
   if (e.code === 'KeyV') $('view').click();
   if (e.code === 'KeyC' && craft) toggleCraft();
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); $('bagBtn').click(); }
@@ -926,17 +982,16 @@ requestAnimationFrame(() => setTimeout(async () => {
     // камера на заставке: смотрим через луг на провал
     const s = player.pos;
     camera.position.set(s.x + 6, s.y + 3, s.z - 3);
-    player.facing = 1.9; // на заставке герой стоит лицом к лагерю и зрителю
+    if (!trial) player.facing = 1.9;
     $('play').disabled = false;
     $('playText').textContent = hasProgress() ? 'Продолжить' : 'Играть';
     menuEnter();
     $('loading').classList.add('hide');
-    if (location.hash === '#play') start();
-    window.__game = { vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
+    if (location.hash === '#play' || trial) start();
+    window.__game = { expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
   }
   requestAnimationFrame(frame);
 }, 30));
-

@@ -2,7 +2,8 @@ import * as THREE from '../vendor/three.min.js';
 import * as B from './build/engine.js';
 import { part, merge, propMaterial } from './flora.js';
 import { addBox, addMeshTop, removeSolid, blockedByStone } from './solids.js';
-import { heightAt, W, SOURCES } from './terrain.js';
+import { heightAt } from './terrain.js';
+import { UW, uwGround, uwCanBuild } from './underworld.js';
 import { iconHtml, withIcons, ITEMS } from './inventory.js';
 import { sfx } from './sound.js';
 
@@ -12,19 +13,15 @@ import { sfx } from './sound.js';
 // Правила — в build/engine.js (их же потом возьмёт сервер), решает мир (world.js), тут — картинка, касания, опора.
 
 // ---------- где строить нельзя ----------
-// Пока стройка — на верхнем лугу. Когда главная локация под пещерами будет в игре, её место добавляется в OPEN.
-export const OPEN = [];   // [{ test(x, y, z) → true, если тут можно строить }] — разрешённые места кроме луга
-export function makeZone(camp) {
-  return (x, z, y) => {
-    for (const o of OPEN) if (o.test(x, y, z)) return '';
-    if (y < -30) return 'Тут строить нельзя: дома — на лугу, а потом в главной локации';
-    if (Math.hypot(x, z) < W.R + 12) return 'У края бездны строить нельзя: тут спуск';
-    if (Math.hypot(x - camp.x, z - camp.z) < 34) return 'В лагере строить нельзя — отойди подальше';
-    if (Math.hypot(x - W.CRAG.x, z - W.CRAG.z) < 32) return 'На смотровой скале строить нельзя';
-    for (const s of SOURCES) if (Math.hypot(x - s.x, z - s.z) < 26) return 'У истока ручья строить нельзя';
-    if (Math.hypot(x, z) > W.OUTER - 20) return 'Слишком близко к краю мира';
-    return '';
-  };
+// Передаём слой каждой детали отдельно. Старые дома на поверхности
+// остаются на своём месте, их можно открыть или разобрать.
+function buildGround(x,z,y) {
+  return y < -300 ? uwGround(x,z) ?? y-.45 : heightAt(x,z);
+}
+export function residence(x,z,y) {
+  if (y > -350 || !UW.ready) return 'Дома строят на полянах Долины луча';
+  if (Math.hypot(x-UW.CX-100,z-UW.CZ)<6) return 'Место прибытия. Отойди на 8 м к лучу';
+  return uwCanBuild(x,y,z) ? '' : 'Выбери поляну в 80–145 м от луча, в стороне от дорог';
 }
 
 // ---------- как выглядят детали ----------
@@ -228,12 +225,13 @@ const CSS = `
 `;
 
 export class Base {
-  constructor({ scene, world, player, inv, toast, store, camp, hud }) {
+  constructor({ scene, world, player, inv, toast, store, hud }) {
     this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
     this.pieces = new Map(); this.solids = new Map(); this.geo = new Map();
     this.st = new Map(); this.dirty = true;
-    this.zone = makeZone(camp);
-    this.env = { ground: (x, z) => heightAt(x, z), zone: this.zone, blocked: (p) => this.blocked(p) };
+    this.zone = residence;
+    this.loadedValley = UW.ready;
+    this.env = { ground: buildGround, zone: this.zone, blocked: (p) => this.blocked(p) };
     world.auth.buildEnv = this.env; // пока мир решает в телефоне, он берёт землю и запреты отсюда
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), propMaterial());
     this.mesh.frustumCulled = false; this.mesh.visible = false;
@@ -245,7 +243,7 @@ export class Base {
     this.slot = Math.max(0, Math.min(SLOTS.length - 1, +store.get('bezdna.bslot', 1) || 0));
     this.rotK = 0; this.cand = null; this.why = ''; this.target = null; this.act = ''; this.on = false;
     for (const p of world.snapshot().base || []) this.pieces.set(p.id, p);
-    for (const p of this.pieces.values()) this.addSolids(p);
+    for (const p of this.pieces.values()) if (p.y > -300 || UW.ready) this.addSolids(p);
     world.on((ev) => this.onEvent(ev));
     this.ui(hud);
   }
@@ -302,7 +300,7 @@ export class Base {
     const [lx, lz] = B.rot(pl.x - b.x, pl.z - b.z, -b.r);
     if (Math.abs(lx) < b.hx + 0.25 && Math.abs(lz) < b.hz + 0.25 && pl.y + 1.7 > b.y - b.hy && pl.y < b.y + b.hy - 0.05) return 'Ты стоишь на этом месте';
     // деревья, валуны, палатка — круги из player.cells (то, обо что герой и сам ударяется)
-    if (b.y - b.hy < heightAt(b.x, b.z) + 9) {
+    if (p.y > -300 && b.y - b.hy < heightAt(b.x, b.z) + 9) {
       const kx = (b.x / 8) | 0, kz = (b.z / 8) | 0;
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
         for (const c of this.player.cells.get((kx + i) + ',' + (kz + j)) || []) {
@@ -321,6 +319,12 @@ export class Base {
 
   // ---------- каждый кадр ----------
   update(dt, camera, yaw) {
+    if (!this.loadedValley && UW.ready) {
+      this.loadedValley = true;
+      for (const p of this.pieces.values()) if (p.y < -300) {
+        this.addSolids(p); this.geo.delete(p.id); this.dirty = true;
+      }
+    }
     if (this.dirty) this.rebuild();
     const held = this.inv.held && this.inv.held.id === 'hammer';
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); this.slotSig = ''; }
@@ -349,7 +353,10 @@ export class Base {
     this.showMenu(null);
     const all = [...this.pieces.values()];
     let cand = null, why = '', cost;
-    if (S.addon) {
+    if (pl.y > -350 || pl.y < UW.Y0-3) {
+      why = 'Дома строят на полянах Долины луча';
+      cost = S.addon ? B.ADDONS[S.id].cost : B.cost(S.id,0);
+    } else if (S.addon) {
       const A = B.ADDONS[S.id];
       cost = A.cost;
       if (hit && (S.id === 'lock' ? hit.door && !hit.door.lock : hit.t === A.on && !(S.id === 'door' ? hit.door : hit.bars))) {
@@ -395,7 +402,7 @@ export class Base {
   }
   // куда встанет деталь: гнездо ближе всего к лучу прицела; фундамент — ещё и просто на землю
   pickSocket(t, all, o, d, yaw) {
-    const pl = this.player.pos, nearAll = all.filter((p) => Math.hypot(p.x - pl.x, p.z - pl.z) < B.REACH + 6);
+    const pl = this.player.pos, nearAll = all.filter((p) => Math.abs(p.y - pl.y)<B.REACH+6 && Math.hypot(p.x - pl.x, p.z - pl.z) < B.REACH + 6);
     let best = null, bs = 2.6;
     for (const s of B.sockets(t, nearAll, this.rotK)) {
       const b = B.bounds(s);
@@ -409,12 +416,13 @@ export class Base {
     if (t !== 'fnd') return null;
     // свободный фундамент: где луч встретил землю (в пределах досягаемости), иначе — в 3.5 м перед героем
     let gx = pl.x - Math.sin(yaw) * 3.5, gz = pl.z - Math.cos(yaw) * 3.5;
+    const ground = (x,z) => buildGround(x,z,pl.y);
     for (let tt = 0.5; tt < 30; tt += 0.25) {
       const x = o.x + d.x * tt, y = o.y + d.y * tt, z = o.z + d.z * tt;
-      if (y <= heightAt(x, z)) { if (Math.hypot(x - pl.x, z - pl.z) < B.REACH) { gx = x; gz = z; } break; }
+      if (y <= ground(x, z)) { if (Math.hypot(x - pl.x, z - pl.z) < B.REACH) { gx = x; gz = z; } break; }
     }
     if (Math.hypot(gx - pl.x, gz - pl.z) < 2.4) { const a = Math.atan2(gx - pl.x, gz - pl.z); gx = pl.x + Math.sin(a) * 2.4; gz = pl.z + Math.cos(a) * 2.4; }
-    return B.freeFoundation(gx, gz, yaw + this.rotK * Math.PI / 4, this.env.ground);
+    return B.freeFoundation(gx, gz, yaw + this.rotK * Math.PI / 4, ground);
   }
   showGhost(p, kind) {
     if (!p) { this.ghost.visible = false; return; }
@@ -481,7 +489,7 @@ export class Base {
     if (!p) { if (this.menuSig !== '') { this.menuSig = ''; this.menuEl.classList.remove('show'); } return; }
     const priv = B.privileged(me, p.x, p.z, [...this.pieces.values()]);
     const rows = [];
-    if (p.t !== 'heart') for (const g of [1, 2]) if (g > p.g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `В ${g === 1 ? 'дерево' : 'камень'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
+    if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart') for (const g of [1, 2]) if (g > p.g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `В ${g === 1 ? 'дерево' : 'камень'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
     const sig = p.id + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');

@@ -1,0 +1,411 @@
+import * as T from '../vendor/three.min.js';
+import { ITEMS } from './inventory.js';
+import { UW, uwGround, uwInside, meadow } from './underworld.js';
+import { setSideCave } from './terrain.js';
+import { RX, makeRift, inRift, riftFloor, riftWater } from './minegen/rift.js';
+import { buildRiftView, makeSail } from './rift-view.js';
+import { groundAt } from './solids.js';
+
+const key = 'bezdna.expedition';
+const tools = ['sail', 'spring', 'echo'];
+const hues = {
+  fiber: 0x9dfa77,
+  pollen: 0xff7ac4,
+  dust: 0x76ecff,
+  shroom: 0xff9268,
+  jelly: 0x99a5ff,
+  log: 0xffc15e,
+  stone: 0xc2dcff,
+};
+const rewards = [
+  { log: 14, stone: 8 },
+  { jelly: 3, dust: 4 },
+  { gear: 1, log: 20, stone: 14 },
+  { gold: 1, pollen: 3 },
+];
+const quests = [
+  ['Первый сбор', 'Собери два пучка лунного волокна. Зелёные побеги растут у начала троп.'],
+  ['Звёздный сад', 'За каменным разломом собери две порции розовой пыльцы в Перевёрнутом лесу.'],
+  ['Затонувшая арка', 'Дойди до последней арки святилища за лесом и вернись к лучу.'],
+  [
+    'Свой угол',
+    'Пройди 8–12 м от места прибытия к лучу. Возьми молоток в рюкзаке или сделай его из двух брёвен. Поставь фундамент на поляне.',
+  ],
+];
+
+export class Expedition {
+  constructor({ scene, player, inv, world, store, toast, base, trial, travel }) {
+    Object.assign(this, { scene, player, inv, world, store, toast, base, trial, travel });
+    let saved;
+    try {
+      saved = JSON.parse(store.get(key, '{}'));
+    } catch {
+      saved = {};
+    }
+    this.state = { step: 0, picked: {}, pending: {}, visited: false, arch: false, ...saved };
+    this.nodes = [];
+    this.scan = 0;
+    this.valley = false;
+    this.spawn = player.home.clone();
+    this.ledger = document.getElementById('journal');
+    this.badge = document.getElementById('trail');
+    this.badge.onclick = () => this.open();
+    document.getElementById('closeLog').onclick = () => this.close();
+    this.ledger.addEventListener('click', (e) => {
+      if (e.target === this.ledger) this.close();
+    });
+    this.ledger.addEventListener('close', () => document.body.classList.remove('reading'));
+    // Пробный рюкзак выдаётся один раз в отдельном сохранении.
+    if (trial && !this.state.kit) {
+      inv.collect({ spring: 3, sail: 3, echo: 3, hammer: 1, log: 16, stone: 12, shroom: 2, jelly: 2 });
+      this.state.kit = true;
+      this.save();
+    }
+  }
+  save() {
+    this.store.set(key, JSON.stringify(this.state));
+  }
+  atValley() {
+    const { x, y, z } = this.player.pos;
+    return uwInside(x, z, y) && y < UW.Y0 + 48 && Math.hypot(x - UW.CX, z - UW.CZ) < 162;
+  }
+  prepare() {
+    if (this.model) return;
+    setSideCave(riftFloor, riftWater);
+    this.model = makeRift();
+    this.view = buildRiftView(this.scene, this.model);
+    const paths = this.model.paths;
+    this.node([RX + 1.9, this.model.entry[1], -7.5], 'fiber', 2);
+    this.node([RX - 2.2, this.model.entry[1], -8.3], 'shroom', 2);
+    for (const [i, path] of paths.entries()) {
+      const loot = [
+        ['fiber', 'shroom', 'fiber', 'jelly'],
+        ['dust', 'fiber', 'dust', 'shroom'],
+        ['jelly', 'dust', 'fiber', 'jelly'],
+        ['pollen', 'pollen', 'pollen', 'dust'],
+      ][i];
+      for (let j = 0; j < loot.length; j++) {
+        const [x, y, z] = path[1 + 2 * j];
+        this.node([x + (j % 2 ? 1.9 : -1.9), y, z], loot[j], i === 3 ? 1 : 2);
+      }
+    }
+    this.view.visible = false;
+  }
+  // Небольшие возобновляемые залежи у дорог. Все узлы — один InstancedMesh.
+  prepareValley() {
+    if (this.stock || !UW.ready) return;
+    this.stock = true;
+    for (const dir of [0, 1.3, -1.3])
+      for (let i = 0; i < 6; i++) {
+        const a = dir + (0.095 * i - 0.22),
+          r = 73 - (i % 2) * 4;
+        const x = UW.CX + r * Math.cos(a),
+          z = UW.CZ + r * Math.sin(a);
+        this.node([x, uwGround(x, z), z], i % 2 ? 'stone' : 'log', i % 2 ? 7 : 5);
+      }
+  }
+  node(pos, id, count) {
+    // Учитываем поперечный уклон под самой находкой, а не только в центре пути.
+    if (pos[0] > RX - 80) pos[1] = groundAt(pos[0], pos[2], pos[1]);
+    this.nodes.push({
+      pos,
+      id,
+      count,
+      key: id + ':' + pos[0].toFixed(2) + ':' + pos[2].toFixed(2),
+      side: pos[0] > RX - 80,
+    });
+  }
+  setupPickups() {
+    const shape = new T.OctahedronGeometry(1);
+    const make = (scan) => {
+      const mat = scan
+        ? new T.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthTest: false, depthWrite: false })
+        : new T.ShaderMaterial({
+            vertexShader: `varying vec3 c; void main(){
+            vec3 n=normalize(mat3(instanceMatrix)*normal);
+            c=instanceColor*(.6+.3*dot(n,normalize(vec3(.6,.9,.42)))+.28*position.y)+vec3(.04,.06,.09);
+            gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+          }`,
+            fragmentShader: 'varying vec3 c;void main(){ gl_FragColor=vec4(c,1.); }',
+          });
+      const m = new T.InstancedMesh(shape, mat, 256);
+      m.frustumCulled = false;
+      m.renderOrder = scan ? 10 : 1;
+      this.scene.add(m);
+      return m;
+    };
+    this.finds = make(false);
+    this.echoes = make(true);
+    this.dummy = new T.Object3D();
+  }
+  gather(n) {
+    const prev = this.state.picked[n.key],
+      count = prev?.until > Date.now() ? prev.left : n.count;
+    const got = count - this.inv.add(n.id, count);
+    if (!got) {
+      this.toast('Освободи место в рюкзаке');
+      return;
+    }
+    this.state.picked[n.key] = { until: Date.now() + 150000, left: count - got };
+    this.save();
+    this.toast(`+${got} ${ITEMS[n.id].icon} ${ITEMS[n.id].name}`);
+  }
+  tool() {
+    const id = this.inv.held?.id;
+    return tools.includes(id) ? id : null;
+  }
+  act() {
+    const { player: p } = this;
+    if (this.near && p.pos.distanceToSquared(this.near.point) < 7.3) {
+      this.gather(this.near);
+      this.near = null;
+      return;
+    }
+    const id = this.tool();
+    if (!id) return;
+    if (id === 'echo' && !(this.valley || this.inside)) return this.toast('Ищи находки в разломе и у луча');
+    if ((id === 'sail' && p.sail) || (id === 'spring' && p.spring) || (id === 'echo' && this.scan))
+      return this.toast('Эффект ещё действует');
+    if (id === 'sail') {
+      p.sail = 7;
+      this.toast('Парус раскрыт на 7 с');
+    }
+    if (id === 'spring') {
+      p.spring = 15;
+      this.toast('Прыгай! Следующий прыжок усилен');
+    }
+    if (id === 'echo') {
+      this.scan = 20;
+      this.toast('Эхо показывает находки на 20 с');
+    }
+    this.inv.discard(this.inv.active, 1);
+  }
+  updateNodes(time) {
+    if (!this.finds) this.setupPickups();
+    const p = this.player.pos,
+      now = Date.now(),
+      obj = this.dummy;
+    let k = 0,
+      b = 0,
+      nearest = 2.65;
+    for (const n of this.nodes) {
+      if (n.side !== this.inside) continue;
+      const held = this.state.picked[n.key];
+      if (held?.until > now && !held.left) continue;
+      const [x, y, z] = n.pos;
+      const distance = Math.hypot(p.x - x, p.y - y, p.z - z);
+      if (distance > 58) continue;
+      if (distance < nearest && Math.abs(y - p.y) < 1.9) {
+        this.near = n;
+        nearest = distance;
+        n.point ??= new T.Vector3(x, y, z);
+      }
+      const col = (n.color ??= new T.Color(hues[n.id])),
+        leaf = n.id === 'fiber' || n.id === 'pollen';
+      const size = distance < 2.65 ? 1.12 : 1;
+      for (let j = -2; j <= 2; j++) {
+        const a = j * 2.39 + z;
+        const h = leaf ? 0.64 : 0.44;
+        obj.position.set(x + Math.cos(a) * 0.24, y + h + 0.09 * Math.sin(time * 2 + a), z + Math.sin(a) * 0.24);
+        const spread = n.id === 'pollen' ? 1.2 : 0.52;
+        obj.rotation.set(spread * Math.sin(a), 0, -spread * Math.cos(a));
+        if (n.id === 'log') {
+          obj.rotation.set(0, 0.35 * j, 1.52);
+          obj.scale.set(0.28, 0.92, 0.3);
+        } else obj.scale.set(0.21, h * size, 0.19);
+        obj.updateMatrix();
+        this.finds.setColorAt(k, col);
+        this.finds.setMatrixAt(k++, obj.matrix);
+      }
+      if (this.scan > 0) {
+        obj.position.set(x, y + 1.6, z);
+        obj.scale.setScalar(0.68 + 0.18 * Math.sin(time * 4));
+        obj.updateMatrix();
+        this.echoes.setColorAt(b, col);
+        this.echoes.setMatrixAt(b++, obj.matrix);
+      }
+    }
+    for (const [m, count] of [
+      [this.finds, k],
+      [this.echoes, b],
+    ]) {
+      m.count = count;
+      m.visible = !!count;
+      if (count) {
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+  enter() {
+    this.prepare();
+    this.travel(this.model.entry, 0, 0.5);
+  }
+  home() {
+    if (!UW.ready) return this.toast('Долина ещё загружается');
+    const x = UW.CX + 100,
+      z = UW.CZ;
+    this.travel([x, uwGround(x, z), z], Math.PI / 2, 0.16);
+  }
+  progress() {
+    switch (this.state.step) {
+      case 0:
+        return Math.min(2, this.inv.count('fiber')) / 2;
+      case 1:
+        return Math.min(2, this.inv.count('pollen')) / 2;
+      case 2:
+        return +(this.state.arch && this.atValley());
+      case 3:
+        return +[...this.base.pieces.values()].some((p) => p.t === 'fnd' && p.by === this.world.me && p.y < -350);
+      default:
+        return 1;
+    }
+  }
+  claim() {
+    const s = this.state;
+    if (s.step >= quests.length || this.progress() < 1) return;
+    if (s.step < 2) this.inv.remove(s.step ? 'pollen' : 'fiber', 2);
+    for (const [id, n] of Object.entries(rewards[s.step])) s.pending[id] = (s.pending[id] || 0) + n;
+    s.step++;
+    this.take();
+  }
+  take() {
+    this.state.pending = this.inv.collect(this.state.pending).left;
+    this.save();
+    this.toast(Object.keys(this.state.pending).length ? 'Часть награды ждёт в журнале' : 'Награда в рюкзаке');
+  }
+  update(dt) {
+    const p = this.player.pos;
+    this.inside = inRift(p);
+    this.valley = this.atValley();
+    if (this.view) this.view.visible = this.inside;
+    if (this.player.sail && !this.bubble) this.bubble = makeSail(this.scene);
+    if (this.bubble) {
+      this.bubble.visible = !!this.player.sail && !this.player.swimming;
+      this.bubble.position.copy(this.player.viewPos);
+      this.bubble.position.y += 1.03;
+      this.bubble.scale.setScalar(Math.min(1, this.player.sail * 3, (7.05 - this.player.sail) * 4));
+    }
+    this.scan = Math.max(0, this.scan - dt);
+    this.near = null;
+    if (this.valley) {
+      this.prepareValley();
+      if (!this.state.visited) {
+        this.state.visited = true;
+        this.save();
+      }
+      if (!this.bound) {
+        this.player.home.set(UW.CX + 100, uwGround(UW.CX + 100, UW.CZ), UW.CZ);
+        this.bound = true;
+      }
+    }
+    if (
+      this.inside &&
+      -p.z > 233 &&
+      Math.abs(p.x - RX) < 10 &&
+      p.y < -631 &&
+      this.player.grounded &&
+      !this.state.arch
+    ) {
+      this.state.arch = true;
+      this.save();
+      this.toast('Святилище найдено! Пора к лучу');
+    }
+    if (this.inside || this.valley) this.updateNodes(performance.now() / 1000);
+    else if (this.finds) this.finds.visible = this.echoes.visible = false;
+    const show = this.inside || this.valley || this.state.visited;
+    if (this.badge.hidden === show) this.badge.hidden = !show;
+    const id = this.near?.id || this.tool();
+    this.icon = id ? ITEMS[id].icon : '';
+    if (!show) return;
+    const title = this.inside
+      ? -p.z > 197
+        ? 'Затопленные руины'
+        : -p.z > 129
+          ? 'Перевёрнутый лес'
+          : 'Каменный разлом'
+      : this.valley
+        ? meadow(p.x, p.z)
+          ? 'Жилая поляна'
+          : 'Долина луча'
+        : 'Журнал';
+    const hint = this.near
+      ? 'Собрать · ' + ITEMS[id].name
+      : this.player.sail
+        ? 'Парус · ' + Math.ceil(this.player.sail) + ' с'
+        : this.player.spring
+          ? 'Прыжок · ' + Math.ceil(this.player.spring) + ' с'
+          : this.scan
+            ? 'Эхо · ' + Math.ceil(this.scan) + ' с'
+            : this.state.step < quests.length
+              ? this.progress() === 1
+                ? 'Забрать награду'
+                : quests[this.state.step][0]
+              : 'Открыть журнал';
+    if (this.label !== title + hint) {
+      this.label = title + hint;
+      this.badge.querySelector('b').textContent = title;
+      this.badge.querySelector('small').textContent = hint + '  ›';
+    }
+  }
+  close() {
+    this.ledger.close();
+  }
+  open() {
+    const log = this.ledger,
+      s = this.state,
+      step = s.step;
+    const rows = log.querySelector('article');
+    rows.replaceChildren();
+    const line = (tag, text) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      rows.append(el);
+      return el;
+    };
+    const action = (label, fn) => {
+      line('button', label).onclick = () => {
+        this.close();
+        fn();
+      };
+    };
+    const loot = (list) =>
+      Object.entries(list)
+        .map(([id, n]) => ITEMS[id].name + ' ×' + n)
+        .join(' · ');
+    line('small', this.trial ? 'ПРОБНЫЙ СПУСК  /  ОТДЕЛЬНЫЙ РЮКЗАК' : 'ДНЕВНИК ИССЛЕДОВАТЕЛЯ');
+    if (step < quests.length) {
+      line('h2', quests[step][0]);
+      const bar = line('progress', '');
+      bar.max = 1;
+      bar.value = this.progress();
+      line('p', quests[step][1]);
+      line('em', 'Награда · ' + loot(rewards[step]));
+      if (this.progress() === 1) action(step < 2 ? 'Сдать находки' : 'Получить награду', () => this.claim());
+    } else {
+      line('h2', 'Путь открыт');
+      line('p', 'Все четыре поручения выполнены. Можно искать новые пути и обустраивать дом.');
+    }
+    if (Object.keys(s.pending).length) action('Забрать остаток награды', () => this.take());
+    if (this.inside) {
+      line('p', 'Слева пологая тропа во мху, по центру хребет, справа узкий карниз. За ними лес и арки над водой.');
+      line(
+        'p',
+        'Для подъёма направь стик в стену и нажми ладонь. Для спуска остановись у края и нажми ладонь. На клавиатуре хват — E, действие — F.'
+      );
+      if (this.trial) action('Снова на развилку', () => this.enter());
+    } else if (this.valley) {
+      line(
+        'p',
+        'Дома можно ставить в 80–145 м от луча. Древесина и камень лежат ближе к центру. Вход в разлом — с поляны.'
+      );
+      action('Войти в разлом', () => this.enter());
+    }
+    if (!this.valley) action('Вернуться к лучу', () => this.home());
+    if (!this.inside) action('В верхний лагерь', () => this.travel(this.spawn.toArray(), Math.PI / 2, 0.2));
+    if (!log.open) {
+      document.body.classList.add('reading');
+      log.showModal();
+    }
+  }
+}

@@ -9,7 +9,12 @@ export const ITEMS = {
   gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Деталь старого механизма. Находится в ящиках на островках. Нужна для улучшения дома' },
   log:    { name: 'Бревно',  icon: '🪵', max: 20, tip: 'Древесина. С одного дерева — три бревна' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
-  hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Стройка как в Rust: возьми в руку — внизу появятся детали дома. Вдали от лагеря и края бездны' },
+  hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
+  fiber: { name:'Лунное волокно', icon:'🌿', max:30, art:'svg', tip:'Собирай зелёные пучки на тропах. Из волокна плетут верёвки и паруса' },
+  pollen: { name:'Звёздная пыльца', icon:'🌸', max:20, art:'svg', tip:'Розовые цветы в Перевёрнутом лесу и у святилища' },
+  spring: { name:'Прыгучий гриб', icon:'🪷', max:5, art:'svg', tip:'Используй, затем прыгни в течение 15 с. Можно взять уступ в 5 м' },
+  sail: { name:'Пузырь-парус', icon:'🫧', max:5, art:'svg', tip:'Раскрой перед падением или в воздухе. Замедляет спуск на 7 с' },
+  echo: { name:'Эхо-семя', icon:'🐚', max:5, art:'svg', tip:'На 20 с подсвечивает находки поблизости даже сквозь камень' },
   spear:  { name: 'Копьё',   icon: '🗡️', max: 1, tool: true, tip: 'Сделано своими руками. Пригодится, когда в бездне появятся жители' },
   stone:  { name: 'Камень',  icon: '🪨', max: 20, tip: 'Материал для построек' },
   shroom: { name: 'Гриб',    icon: '🍄', max: 20, tip: 'Светится в темноте. Растёт на глыбах глубже −75 м, большие — у озера. Съесть: +15 здоровья и +30 выносливости' },
@@ -29,7 +34,7 @@ export const ITEMS = {
 };
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
-const imgSrc = (id) => `./assets/items/${id}.png`;
+const imgSrc = (id) => `./assets/items/${id}.${ITEMS[id].art || 'png'}`;
 // значок предмета для ячейки
 export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable="false">`; }
 // маленький значок внутри строки текста (стоимость рецепта и т.п.)
@@ -110,7 +115,7 @@ export class Inventory {
   }
   // Расход может освободить место для результата даже в полном рюкзаке.
   planCraft(id, cost) {
-    if (this.count(id)) return { have: true };
+    if (ITEMS[id].max === 1 && this.count(id)) return { have: true };
     const slots = this.slots.map(s => s && { ...s });
     for (const key in cost) if (take(slots, key, cost[key])) return {};
     return put(slots, id, 1) ? { full: true } : { slots };
