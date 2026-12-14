@@ -45,6 +45,12 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
+    spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },
+    sail: { name: 'Пузырь-парус', cost: { fiber: 2, jelly: 1 } },
+    echo: { name: 'Эхо-семя', cost: { pollen: 1, dust: 1 } },
+    rope_coil: { name: 'Моток верёвки', cost: { fiber: 3 } },
+    shelf_spore: { name: 'Спора полочного гриба', cost: { shroom: 2, dust: 1 } },
+    grip_resin: { name: 'Липкая смола', cost: { jelly: 1, shroom: 1 } },
     pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
     spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
     hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
@@ -271,6 +277,10 @@ class LocalAuthority {
       return done({ type: 'bChanged', piece: B.pack(p) });
     }
     if (!B.privileged(me, p.x, p.z, all)) return deny('Это чужой лагерь: ты не записан в его Сердце');
+    if (ev.type === 'bUpgrade' || ev.type === 'bAddon') {
+      const why = env.zone?.(p.x,p.z,p.y);
+      if (why) return deny(why);
+    }
     if (ev.type === 'bUpgrade') {
       const g = ev.g | 0;
       if (p.t === 'heart' || g <= p.g || g > 2) return;

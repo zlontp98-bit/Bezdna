@@ -25,6 +25,7 @@ const f2 = (x, z, o = 3) => fbm2(x, z, o) * 0.5 + 0.5;   // 0..1
 export const JX = -64, J_FLOOR = -353;
 const R = 470, CEIL = 205, EXT = R + 58;
 export const UW = { R, Y0: -526, CX: 0, CZ: -205, ready: false };
+export const VALLEY_LAYER = 5;
 UW.CX = JX + R + 46;                                   // щель кончается на 46 м за краем — там стык с ходом пещеры
 const ENTRY_TH = Math.PI, BAL_Y = 178, SLOT_HW = 6.5, SLOT_H = 9;
 const MTN = [
@@ -334,8 +335,41 @@ export function generateUnderworld() {
     const attrs = Object.fromEntries(Object.entries(g.attributes).map(([k,a]) => [k,a.array]));
     parts.push({ kind, attrs, index: g.index?.array, center: sphere.center.toArray(), radius: sphere.radius });
   }
-  pack('floor', gridGeo(FL, false, true));
-  pack('floor', gridGeo(CE, true, false));
+  // Пол и свод раньше рисовались целиком даже с видом прямо в землю.
+  // Считаем нормали один раз до разрезания, чтобы стыки не были видны.
+  function packGrid(grid) {
+    const cells = Math.ceil((GN-1)/4);
+    const tiles = Array.from({length:16},()=>[]);
+    const ix=grid.index.array;
+    for (let i=0;i<ix.length;i+=6) {
+      const a=ix[i], x=a%GN, z=Math.floor(a/GN);
+      const list=tiles[Math.floor(z/cells)*4+Math.floor(x/cells)];
+      const offset=Math.floor(z/cells)*cells*GN+Math.floor(x/cells)*cells;
+      const stride=Math.min(cells+1, GN-(offset%GN));
+      for (let j=i;j<i+6;j++) {
+        const k=ix[j]-offset;
+        list.push(Math.floor(k/GN)*stride+k%GN);
+      }
+    }
+    tiles.forEach((list,k)=>{
+      if(!list.length) return;
+      const tile=new THREE.BufferGeometry();
+      const x=(k%4)*cells, z=Math.floor(k/4)*cells;
+      const width=Math.min(cells+1,GN-x)*3, height=Math.min(cells+1,GN-z);
+      for(const [name,attr] of Object.entries(grid.attributes)) {
+        const data=new Float32Array(width*height);
+        for(let row=0;row<height;row++) {
+          const a=((z+row)*GN+x)*3;
+          data.set(attr.array.subarray(a,a+width),row*width);
+        }
+        tile.setAttribute(name,new THREE.BufferAttribute(data,3));
+      }
+      tile.setIndex(list);
+      pack('floor',tile);
+    });
+  }
+  packGrid(gridGeo(FL, false, true));
+  packGrid(gridGeo(CE, true, false));
   // плиты гор: одна сетка (в мир), их верх — в карту столкновений
   let n = 0; for (const g of P.geos) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
@@ -411,6 +445,7 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
   UWU.uBeamP.value.set(UW.CX + BEAM.x, UW.Y0 + gridH(FL, 0, 0), UW.CZ + BEAM.z, 1);
   for (const m of group.children) { m.layers.set(1); m.frustumCulled = true; }
   beamGroup.traverse((m) => m.layers.set(1));
+  group.traverse(m=>m.layers.enable(VALLEY_LAYER));
   group.visible = false;
   scene.add(group);
   UW.ready = true;
@@ -471,13 +506,21 @@ export function uwTick(cam) {
   if (U.uUW) U.uUW.value.set(UW.CX, UW.CZ, R + 60, inside ? 1 : 0);
   return inside;
 }
-// где можно строить: луг и горы, но не у луча, не на балконе и карнизе, не в щелях
+// Для свай нужна истинная высота, без ограничения на высоту шага в uwSpace.
+export function uwGround(x, z) {
+  const u = x-UW.CX, v = z-UW.CZ;
+  if (!UW.ready || x < JX || Math.hypot(u,v)>R) return null;
+  return UW.Y0 + Math.max(gridH(FL,u,v), rockTop(u,v));
+}
+export function meadow(x,z) {
+  const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz);
+  if (x<JX+6 || r<80 || r>145) return false;
+  // Продолжение трёх дорожек к пандусам. Площадка прибытия у восточной поляны.
+  const angle=Math.atan2(lz,lx)-(r-150)*.004;
+  return ![.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < 6) && Math.hypot(lx-100,lz)>6;
+}
 export function uwCanBuild(x, y, z) {
-  if (!uwInside(x, z, y)) return false;
-  const lx = x - UW.CX, lz = z - UW.CZ, r = Math.hypot(lx, lz), th = Math.atan2(lz, lx);
-  if (r < 80 || r > wallR(th) - 24) return false;
-  const cy = cornY(th); if (cy !== null && r > cornR(th, cy) - 20) return false;
-  return !slotAt(lx, lz);
+  return meadow(x,z) && uwInside(x,z,y) && y >= uwGround(x,z)-1 && !slotAt(x-UW.CX,z-UW.CZ);
 }
 // для проверок: точки середины карниза (мир), от балкона вниз
 export function uwCornicePath(step = 0.01) {

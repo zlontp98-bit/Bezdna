@@ -122,6 +122,10 @@ function mouthFloor(T, t, w, f) {
 const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в стену чуть раньше, чем видна скала (стены неровные, выступы до 1.2 м)
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
+  if (sideFloor && y < -415) {
+    const height = sideFloor(x, z, y);
+    if (height !== undefined) return height;
+  }
   const h = heightAt(x, z);
   let noCave = false;
   for (const T of TUNNELS) {
@@ -146,6 +150,8 @@ export function terrainAt(x, z, y) {
   return h;
 }
 let mineSpace = null, uwSpace = null;
+let sideFloor, sideWater;
+export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }
 export function setMineSpace(fn) { mineSpace = fn; }
 export function setUwSpace(fn) { uwSpace = fn; }
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
@@ -565,6 +571,10 @@ function applyChannel(h, x, z) {
 }
 // Уровень воды под точкой: ручей или чаша; -1e9 — суши
 export function waterAt(x, z, y) {
+  if (sideWater && y < -415) {
+    const level = sideWater(x,z);
+    if (level !== undefined) return level;
+  }
   let w = -1e9;
   const r = Math.hypot(x, z);
   if (y !== undefined && y < -186 && r > W.PIT + 2) return w;   // в шахтах под землёй воды с поверхности нет
