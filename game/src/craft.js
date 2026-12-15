@@ -1,19 +1,23 @@
 import { iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
-// Крафт. Кнопка на экране с самого начала; пока ни один чертёж не изучен — «Крафты пока не изучены».
-// Чертёж покупается у строителя свёртком, свёрток изучается кнопкой действия, когда он в руке.
-// Изученные рецепты — у игрока в мире (сохраняются; с сервером — за аккаунтом).
+// Базовые рецепты остаются у всех игроков, исследования дополняют их.
 export class Crafting {
   constructor(inv, world, toast) {
     this.inv = inv; this.world = world; this.toast = toast;
-    // Чертежей больше нет: все рецепты доступны сразу
-    this.known = Object.keys(RULES.recipes);
+    const update = (known) => {
+      this.known = Object.keys(RULES.recipes).filter(id => !RULES.recipes[id].study || known.includes(id));
+    };
+    update(world.snapshot().known);
     world.on((ev) => {
       if (ev.by !== world.me) return;
       if (ev.type === 'boughtBlueprint') { inv.add(ev.item, 1); toast(`−${ev.price} ✨  📜 ${RULES.recipes[ev.what].name}: чертёж получен`); }
+      if (ev.type === 'researched') {
+        update(ev.known);
+        if (this.onChange) this.onChange();
+      }
       if (ev.type === 'learned') {
-        this.known = ev.known;
+        update(ev.known);
         inv.remove(RULES.blueprints[ev.what].item, 1);
         toast(`📖 Изучено: ${RULES.recipes[ev.what].name}. Открой крафт`);
         if (this.onChange) this.onChange();
@@ -29,7 +33,7 @@ export class Crafting {
   heldBlueprint() { return null; } // чертежей нет
   learn() { const w = this.heldBlueprint(); if (w) this.world.send({ type: 'learn', what: w }); }
   canMake(what) {
-    return !!this.inv.planCraft(what, RULES.recipes[what].cost).slots;
+    return this.known.includes(what) && !!this.inv.planCraft(what, RULES.recipes[what].cost).slots;
   }
   make(what) { if (this.known.includes(what) && this.canMake(what)) this.world.send({ type: 'craft', what }); }
   // строки для окна крафта

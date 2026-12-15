@@ -38,11 +38,12 @@ export function part(geo, color, { glow = 0, sway = 0, m = null, round = null, s
   return g;
 }
 
-export function merge(parts) {
+export function merge(parts, keepUV = false) {
   let n = 0;
   for (const p of parts) n += p.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
   const col = new Float32Array(n * 3), fx = new Float32Array(n * 3);
+  const uv = keepUV ? new Float32Array(n * 2) : null;
   let o = 0;
   for (const p of parts) {
     const c = p.attributes.position.count;
@@ -50,6 +51,7 @@ export function merge(parts) {
     nor.set(p.attributes.normal.array, o * 3);
     col.set(p.attributes.color.array, o * 3);
     fx.set(p.attributes.aFx.array, o * 3);
+    if (uv && p.attributes.uv) uv.set(p.attributes.uv.array, o * 2);
     o += c;
   }
   const g = new THREE.BufferGeometry();
@@ -57,6 +59,7 @@ export function merge(parts) {
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aFx', new THREE.BufferAttribute(fx, 3));
+  if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
 }
 
@@ -96,46 +99,54 @@ export function propMaterial() {
         vN = normalize(mat3(mm) * normal);
         vC = color * tint;
         vGlow = aFx.x; vStone = aFx.z; vL = position; vLN = normal;
-        vSh = shadowAt3(vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5));
+        if (aFx.z == 3.0) vL = vec3(uv, position.y); // развёртка вдоль каждой ветки
+        vec3 probe = vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5);
+        vSh = shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
       varying vec3 vLN;
-      uniform sampler2D uStoneA, uStoneB;
+      uniform sampler2D uStoneA, uStoneB, uGrass;
       void main(){
         // Гриб, крона или куст вплотную к камере тают «в сеточку»: камера проходит сквозь них,
         // а не застревает внутри шляпки и не закрывает героя
         float cd = distance(vW, cameraPosition);
-        // Камни (vStone = 1) не тают вовсе: они твёрдые, камера их и так не пускает внутрь, а вплотную
-        // (от первого лица, у стены) рассыпались в «матрицу» из точек: вплотную (от первого лица, у стены) они рассыпались в «матрицу» из точек
-        // Стволы деревьев (vStone 2.5…3.5) тоже не тают: они твёрдые, камера в них не заходит; тают только кроны, грибы и кусты
-        if (vProp > 0.5 && cd < 2.4 && !(vStone > 0.5 && vStone < 1.5) && !(vStone > 2.5 && vStone < 3.5)) {
-          const float fadeR = 2.4;
+        // Твёрдые камни, стволы и предметы с флагом -1 всегда непрозрачны.
+        bool leaves = (vStone > 1.5 && vStone < 2.5) || (vStone > 3.5 && vStone < 4.5);
+        float fadeR = leaves || vGlow > 0.0 ? 1.12 : 2.4;
+        if (vProp > 0.5 && cd < fadeR && (leaves || (vStone > -0.5 && vStone < 0.5))) {
           float dth = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           if (dth > smoothstep(fadeR * 0.375, fadeR, cd)) discard;
         }
         vec3 n = normalize(vN);
         vec3 v = normalize(cameraPosition - vW);
         vec3 alb = vC;
-        if (vStone > 1.5 && vStone < 2.5 || vStone > 3.5) {
-          // крона: нарисованная листва. Одна выборка по самой «плоской» для этой точки оси;
-          // оттенок дерева (зелёный, осенний) сохраняется — берём из картинки только рисунок
-          vec3 an = abs(n);
-          vec2 luv = an.y > max(an.x, an.z) ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);
-          float ll = dot(texture2D(uLeaf, luv*0.55).rgb, vec3(0.30,0.59,0.11));
-          alb *= mix(1.0, ll/0.5, vStone > 3.5 ? 0.55 : 0.95);
-        } else if (vStone > 2.5) {
-          // ствол: кора с вертикальными жилами, шов развёртки на задней стороне
-          // Цвет берём прямо из картинки: общий оттенок экземпляра (зелёный у крон) на ствол
-          // не накладываем, иначе кора выходит тёмной и рисунок не виден. Две выборки: крупные
-          // жилы вдоль ствола и мелкий рисунок поверх; у земли чуть темнее (тень от травы).
-          vec2 bu = vec2(atan(vL.z, vL.x)*0.62, vL.y*0.55);
-          vec3 bk = texture2D(uBark, bu).rgb * 0.75 + texture2D(uBark, bu*vec2(2.3, 1.7) + 0.3).rgb * 0.25;
-          bk = pow(bk, vec3(1.18)) * 1.32; // жилы и сколы читаются и в тени кроны
-          alb = bk * (0.85 + 0.25*smoothstep(0.0, 1.2, vL.y));
+        if (leaves) {
+          // Мягкое смешение проекций в системе самой кроны. Листья не ползут
+          // при порывах ветра и падении дерева. Вдалеке остаётся цвет вершин.
+          float detail = 1.0 - smoothstep(25.0, 45.0, cd);
+          if (detail > 0.0) {
+            vec3 q = vL * 0.68;
+            vec3 weight = vLN * vLN;
+            weight *= weight;
+            weight /= max(dot(weight, vec3(1.0)), 0.001);
+            vec3 tex = texture2D(uLeaf, q.zy).rgb * weight.x
+                     + texture2D(uLeaf, q.xz).rgb * weight.y
+                     + texture2D(uLeaf, q.xy).rgb * weight.z;
+            float l = dot(tex, vec3(0.30, 0.59, 0.11));
+            alb *= 1.0 + (l - 0.48) * detail * (vStone > 3.5 ? 1.35 : 2.65);
+          }
+          alb *= mix(vec3(0.73,0.83,0.96), vec3(1.23,1.10,0.89), n.y * 0.5 + 0.5);
+        } else if (vStone > 2.5 && vStone < 3.5) {
+          vec3 bk = texture2D(uBark, vL.xy).rgb;
+          alb = bk * (0.74 + 0.46*smoothstep(0.0, 1.25, vL.z));
         }
-        if (vStone > 1.1 && vStone < 1.5) {
+        if (vStone > 4.5 && vStone < 5.5) {
+          // Подушка мха, к краю темнее, чем сверху.
+          vec3 moss = texture2D(uGrass, vL.xz * 0.48 + vL.y * 0.12).rgb;
+          alb *= (0.62 + 0.80 * moss.g) * (0.78 + 0.28 * max(n.y, 0.0));
+        } else if (vStone > 1.1 && vStone < 1.5) {
           // Добываемый камень (как на иконке «Камень»): нарисованная серая поверхность, местами светлый свежий скол.
           // Одна выборка по самой «плоской» для грани оси; координаты в осях самого камня, поэтому рисунок
           // не ползёт, когда камень дрожит от удара. Сдвиг по оттенку экземпляра: соседние камни не одинаковые.
@@ -146,14 +157,15 @@ export function propMaterial() {
           if (fr > 0.0) tx = mix(tx, texture2D(uStoneB, suv * 1.3 + 0.37).rgb, fr);
           alb = vC * tx * 2.15;
         } else if (vStone > 0.5 && vStone < 1.5) {
-          // старый камень: пятна, сколы, тёмные прожилки и мох на верхних гранях
-          vec3 q = vL * 1.7;
-          float t = vnoise(q.xz + q.y*0.7) * 0.6 + vnoise(q.zy*2.3 + q.x) * 0.4;
-          float vein = smoothstep(0.03, 0.0, abs(vnoise(q.xy*2.2 + q.z*1.3) - 0.5));
-          alb *= 0.78 + 0.38*t;
-          alb *= 1.0 - vein*0.2;
-          float moss = smoothstep(0.5, 0.9, n.y) * smoothstep(0.58, 0.78, vnoise(q.xz*0.45 + q.y*0.3));
-          alb = mix(alb, vec3(0.24,0.34,0.17) * (0.8 + 0.4*t), moss*0.8);
+          // Старый камень руин и фундаментов. На плоских гранях нормаль
+          // постоянна, поэтому достаточно одной выборки нарисованной скалы.
+          vec3 an = abs(vLN);
+          vec2 plane = an.y > max(an.x, an.z) ? vL.xz : (an.x > an.z ? vL.zy : vL.xy);
+          vec3 rock = texture2D(uStoneA, plane * 0.34).rgb;
+          float wear = vnoise(vL.xz * 1.3 + vL.y * 0.85);
+          alb *= rock * (1.58 + 0.66 * wear);
+          float moss = smoothstep(0.5, 0.9, n.y) * smoothstep(0.53, 0.76, wear);
+          alb = mix(alb, vec3(0.24,0.34,0.17) * (0.8 + 0.4*wear), moss*0.8);
         }
         vec3 c = shade(alb, n, vSh);
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
@@ -170,29 +182,60 @@ export function propMaterial() {
 }
 
 // ---------- модели ----------
+// Каждая ветка получает собственную цилиндрическую развёртку. Целое число
+// повторов по окружности исключает шов даже на наклонной развилке.
+function branch(from, to, base, tip, sides = 5) {
+  const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
+  const axis = b.clone().sub(a), h = axis.length();
+  const g = new THREE.CylinderGeometry(tip, base, h, sides, 1, true);
+  const uv = g.attributes.uv, repeats = Math.max(1, Math.round((base + tip) * Math.PI));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * repeats, uv.getY(i) * h * 0.72);
+  const rot = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(rot).setPosition(a.lerp(b, 0.5));
+  return part(g, 0x7a5236, { stone: 3, m });
+}
+
+// У каждой части кроны свой центр нормалей, в том числе у боковин куста.
+function foliage(x, y, z, w, h, d, turn, tint, sway = 1) {
+  const g = new THREE.IcosahedronGeometry(1, 0);
+  g.rotateZ(Math.sin(turn * 5) * 0.65);
+  g.rotateX(Math.cos(turn * 3) * 0.5);
+  return part(g, tint, { stone: 2, sway, round: new THREE.Vector3(x, y, z), m: T(x, y, z, w, h, d, turn) });
+}
+
 function leafTree() {
-  const trunk = new THREE.CylinderGeometry(0.2, 0.36, 2.8, 6, 1, true);
-  const blob = new THREE.IcosahedronGeometry(1, 1), blob0 = new THREE.IcosahedronGeometry(1, 0);
-  const ctr = new THREE.Vector3(0, 3.7, 0);
-  const o = { sway: 1, round: ctr, stone: 2 };
   return merge([
-    part(trunk, 0x7a5236, { stone: 3, m: T(0, 1.4, 0) }),
-    part(new THREE.CylinderGeometry(0.09, 0.14, 1.3, 5, 1, true), 0x7a5236, { stone: 3, m: T(0.45, 2.5, 0.1, 1, 1, 1, 0, -0.8) }),
-    part(blob, 0xffffff, { ...o, m: T(0, 3.9, 0, 1.75, 1.45, 1.75) }),
-    part(blob0, 0xe9f5d8, { ...o, m: T(1.2, 3.3, 0.3, 1.3, 1.1, 1.3, 0.4) }),
-    part(blob0, 0xdcefd0, { ...o, m: T(-1.05, 3.2, -0.5, 1.35, 1.1, 1.35, 1.1) }),
-    part(blob0, 0xf4fbe6, { ...o, m: T(0.1, 3.3, 1.1, 1.2, 1.0, 1.2, 2.0) }),
-  ]);
+    branch([0,-0.26,0], [0.08,3.8,0.12], 0.39, 0.15, 7),
+    branch([0,1.72,0], [1.32,3.1,0.37], 0.2, 0.08),
+    branch([0,1.95,0], [-1.22,3.45,-0.53], 0.18, 0.07),
+    branch([0,2.1,0], [-0.29,3.33,1.04], 0.14, 0.07),
+    foliage(0,3.71,0, 1.85,1.34,1.76, 2.3,0xeaf3df),
+    foliage(1.35,3.2,0.39, 1.24,0.88,1.12, 0.4,0xd3e9c9),
+    foliage(-1.2,3.45,-0.57, 1.21,1.10,1.33, 1.1,0xddeccb),
+    foliage(-0.45,3.23,1.14, 1.28,0.93,1.02, 2.0,0xd1e4c9),
+    foliage(0.63,3.66,-1.15, 1.35,0.97,1.02, 0.2,0xecf8db),
+    foliage(0.68,4.14,0.56, 1.28,0.9,1.32, 1.7,0xfffbe5),
+    foliage(-0.54,4.43,-0.14, 1.33,1.03,1.14, 2.5,0xfff9d6),
+  ], true);
 }
 function pineTree() {
-  const cone = (r, h) => new THREE.ConeGeometry(r, h, 8, 1);
-  const ctr = (y) => new THREE.Vector3(0, y, 0);
+  // Чередуем длину и высоту лап вдоль нижней кромки, сохраняя число граней.
+  const tier = (r, h, y, turn, tint, sway) => {
+    const g = new THREE.ConeGeometry(r, h, 8, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      if (x*x + z*z < 0.01) continue;
+      const k = Math.cos(4 * Math.atan2(z, x));
+      p.setXYZ(i, x * (1 + k*0.1), p.getY(i) + k*0.19 + z*0.09, z * (1 + k*0.1));
+    }
+    return part(g, tint, { stone: 4, sway, round: new THREE.Vector3(0, y - h*0.46, 0), m: T(0,y,0, 1,1,1,turn) });
+  };
   return merge([
-    part(new THREE.CylinderGeometry(0.16, 0.3, 2.2, 6, 1, true), 0x6b4a34, { stone: 3, m: T(0, 1.1, 0) }),
-    part(cone(1.7, 2.6), 0xd9ecd2, { stone: 4, sway: 0.6, round: ctr(1.6), m: T(0, 2.7, 0) }),
-    part(cone(1.35, 2.3), 0xe9f5dc, { stone: 4, sway: 0.8, round: ctr(3.0), m: T(0, 4.2, 0) }),
-    part(cone(0.95, 2.1), 0xffffff, { stone: 4, sway: 1, round: ctr(4.6), m: T(0, 5.6, 0) }),
-  ]);
+    branch([0,-0.28,0], [0,2.2,0], 0.33, 0.16, 6),
+    tier(1.72,3.16,2.94, 0,0xd9ecd2,0.6),
+    tier(1.44,2.84,4.19, 0.61,0xe9f5dc,0.8),
+    tier(1.02,2.45,5.49, 1.02,0xffffff,1),
+  ], true);
 }
 function giantShroom() {
   const cap = new THREE.SphereGeometry(1, 10, 4, 0, TAU, 0, Math.PI * 0.5);
@@ -210,28 +253,46 @@ function giantShroom() {
   ]);
 }
 function bushGeo() {
-  const b = new THREE.IcosahedronGeometry(1, 0);
-  const o = (c) => ({ sway: 0.6, stone: 2, round: new THREE.Vector3(c[0], -0.2, c[1]) });
-  return merge([
-    part(b, 0xffffff, { ...o([0, 0]), m: T(0, 0.5, 0, 0.85, 0.7, 0.85, 0.3) }),
-    part(b, 0xe6f4d6, { ...o([0.6, 0.1]), m: T(0.62, 0.38, 0.12, 0.6, 0.5, 0.6, 1.2) }),
-    part(b, 0xdcefd0, { ...o([-0.5, -0.2]), m: T(-0.55, 0.36, -0.2, 0.62, 0.5, 0.62, 2.1) }),
-    // ягоды/цветы
-    part(new THREE.OctahedronGeometry(0.07, 0), 0xfff3c4, { glow: 0.5, m: T(0.3, 0.95, 0.45) }),
-    part(new THREE.OctahedronGeometry(0.07, 0), 0xfff3c4, { glow: 0.5, m: T(-0.5, 0.7, 0.4) }),
-    part(new THREE.OctahedronGeometry(0.07, 0), 0xfff3c4, { glow: 0.5, m: T(0.75, 0.6, -0.3) }),
-  ]);
+  const parts = [
+    foliage(-0.06,0.54,0, 0.89,0.75,0.84, 0.3,0xfffbdc,0.6),
+    foliage(0.65,0.39,0.14, 0.64,0.59,0.63, 1.2,0xe6f4d6,0.6),
+    foliage(-0.62,0.33,-0.23, 0.67,0.54,0.69, 2.1,0xdcefd0,0.6),
+    foliage(-0.31,0.27,0.52, 0.63,0.55,0.43, 0.6,0xbeddc0,0.6),
+  ];
+  // Веер молодых листьев по контуру. Две грани на лист, без альфа-карт.
+  const leaf = new THREE.BufferGeometry();
+  leaf.setAttribute('position', new THREE.Float32BufferAttribute([
+    0,0,0, -0.09,0.16,0.12, 0,0.25,0.37, 0.09,0.16,0.12,
+  ], 3));
+  leaf.setIndex([0,1,2, 0,2,3]);
+  for (const [x,y,z,turn] of [[-0.15,0.98,0.08,0], [0.74,0.74,0.18,1.3], [-0.73,0.59,-0.36,4], [-0.38,0.57,0.61,5.6], [0.2,0.76,-0.44,2.7]]) {
+    for (const i of [-1,0,1]) {
+      const m = T(x,y,z, 1,i ? 0.8 : 1.4,1, turn + i * 0.86);
+      parts.push(part(leaf, i ? 0xeaf0b4 : 0xfffccd, { stone: 2, sway: 0.6, m }));
+    }
+  }
+  return merge(parts);
 }
-// грозди черники на ягодном кусте: лежат на поверхности кроны и качаются вместе с ней
-function berryGeo() {
+// Один раз при создании модели ставим гроздья на поверхность куста.
+function berryGeo(bush) {
   const parts = [], g = new THREE.IcosahedronGeometry(0.1, 0);
-  const cols = [0x2f3fbf, 0x4a37b0, 0x26339a];
-  for (let i = 0; i < 8; i++) {
-    const a = i * 0.785 + 0.4, dy = 0.2 + (i % 3) * 0.2, h = Math.sqrt(1 - dy * dy);
-    const x = Math.cos(a) * h * 0.9, y = 0.5 + dy * 0.74, z = Math.sin(a) * h * 0.9;
+  const cols = [0x5355ec, 0x8752da, 0x353cba], p = bush.attributes.position;
+  const ray = new THREE.Ray(new THREE.Vector3(0,0.5,0)), hit = new THREE.Vector3();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < 6; i++) {
+    const angle = i * TAU / 6 + 0.4, x = Math.cos(angle), z = Math.sin(angle);
+    ray.direction.set(x, 0.23 + (i % 3) * 0.28, z).normalize();
+    let d = 0;
+    for (let j = 0; j < p.count; j += 3) {
+      if (ray.intersectTriangle(a.fromBufferAttribute(p,j), b.fromBufferAttribute(p,j+1), c.fromBufferAttribute(p,j+2), false, hit)) {
+        d = Math.max(d, hit.distanceTo(ray.origin));
+      }
+    }
+    ray.at(d + 0.025, hit);
     for (let k = 0; k < 3; k++) {
-      const ox = [0, 0.12, -0.07][k], oy = [0, -0.05, -0.09][k], oz = [0, 0.04, 0.11][k];
-      parts.push(part(g, cols[(i + k) % 3], { sway: 0.6, glow: 0.18, m: T(x + ox, y + oy, z + oz) }));
+      const offset = (k - 1) * 0.087;
+      const pos = new THREE.Vector3(hit.x - z * offset, hit.y + (k === 1 ? -0.084 : 0.05), hit.z + x * offset);
+      parts.push(part(g, cols[(i + k) % 3], { sway: 0.6, glow: 0.24, round: pos, m: T(pos.x,pos.y,pos.z) }));
     }
   }
   return merge(parts);
@@ -597,7 +658,7 @@ export function buildFlora(scene) {
     if (split) FLORA_CELLS.push({ im, x: im.boundingSphere.center.x, z: im.boundingSphere.center.z, r: im.boundingSphere.radius });
    }
   }
-  return { colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, berryBushes, berryGeo: berryGeo() };
+  return { colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, berryBushes, berryGeo: berryGeo(geos.bush) };
 }
 
 // Валун становится твёрдым: верх его настоящей модели запекается в карту высот
@@ -657,8 +718,10 @@ const GRASS_VS = /* glsl */ `
       vec3 p = vec3(base.x, hm.r, base.y) + vec3(position.x*dir.x - position.z*dir.y, 0.0, position.x*dir.y + position.z*dir.x) * k;
       p.y += y * hgt;
     #else
-      float hgt = (0.45 + 0.55*aOff.w) * k * (0.75 + 0.5*vnoise(base*0.12));
-      vec3 p = vec3(base.x + position.x*dir.x, hm.r, base.y + position.x*dir.y);
+      float hgt = (0.37 + 0.46*aOff.w) * k * (0.72 + 0.5*vnoise(base*0.12));
+      // Разные наклоны и ширина. Кончик уходит вдоль направления листа даже в штиль.
+      float leaf = position.x * min(1.0, 3.2*k) + y*y*hgt*(0.14+0.38*aOff.w);
+      vec3 p = vec3(base.x + leaf*dir.x, hm.r - 0.025, base.y + leaf*dir.y);
       p.y += y * hgt;
     #endif
     // ветер: медленные волны по полю + мелкая дрожь
@@ -673,9 +736,9 @@ const GRASS_VS = /* glsl */ `
     vW = p;
     vec3 g = grassCol(vec3(base.x, hm.r, base.y));
     #ifdef FLOWER
-      vC = mix(g*0.8, color, step(0.62, y));
+      vC = mix(g*0.8, color * (0.66 + 0.46*y), step(0.62, y));
     #else
-      vC = g * mix(0.80, 1.28, y) + vec3(0.07,0.06,-0.02)*y*y;
+      vC = g * mix(0.78, 1.25, y) * mix(vec3(0.85,1.0,1.13),vec3(1.12,1.02,0.9),aOff.w) + vec3(0.07,0.06,-0.02)*y*y;
     #endif
     vSh = shadowAt(base);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -716,12 +779,17 @@ export function buildGrass(scene, count, lite = false) {
 
   // травинка: 5 вершин, 3 треугольника; на телефоне — один треугольник (3 вершины)
   {
-    const w = 0.075;
+    const w = 0.043;
     const shape = lite ? [-w * 1.1, 0, 0, w * 1.1, 0, 0, 0, 1, 0] : [-w, 0, 0, w, 0, 0, -w * 0.62, 0.5, 0, w * 0.62, 0.5, 0, 0, 1, 0];
     const index = lite ? [0, 1, 2] : [0, 1, 2, 1, 3, 2, 2, 3, 4];
     const off = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) {
-      off[i * 4] = rnd() * S; off[i * 4 + 1] = rnd() * S; off[i * 4 + 2] = rnd(); off[i * 4 + 3] = rnd();
+      // По три разнонаправленных листа в пучке, прежний общий лимит вершин.
+      const root = (i - i % 3) * 4, side = i % 3 !== 0;
+      off[i * 4] = side ? off[root] + (rnd()-.5)*.24 : rnd()*S;
+      off[i * 4 + 1] = side ? off[root+1] + (rnd()-.5)*.24 : rnd()*S;
+      off[i * 4 + 2] = side ? off[root+2] + (i % 3 + rnd()*.52)/3 : rnd();
+      off[i * 4 + 3] = rnd();
     }
     const g = bake(shape, index, count, [['aOff', off, 4]]);
     const m = new THREE.Mesh(g, mat({ uniforms: { uS: { value: S } }, vertexShader: GRASS_VS, fragmentShader: GRASS_FS, side: THREE.DoubleSide }));
@@ -729,16 +797,18 @@ export function buildGrass(scene, count, lite = false) {
     scene.add(m);
     out.grass = g;
   }
-  // цветы: стебель + головка-ромбик
+  // Венчик чашей из пяти лепестков. Вдвое меньше цветов, столько же треугольников.
   {
-    const fc = Math.floor(count / 15);
-    const s = 0.012, r = 0.085;
-    const shape = [
-      -s, 0, 0, s, 0, 0, 0, 0.8, 0,
-      -r, 0.86, 0, r, 0.86, 0, 0, 1.0, 0, 0, 0.72, 0,
-      0, 0.86, -r, 0, 0.86, r,
-    ];
-    const index = [0, 1, 2, 3, 4, 5, 3, 6, 4, 7, 8, 5, 7, 6, 8];
+    const fc = Math.floor(count / 33);
+    const shape = [-0.014,0,0, 0.014,0,0, 0,0.8,0];
+    const index = [0,1,2];
+    for (let k=0; k<5; k++) {
+      const t = k*TAU/5, start = shape.length/3;
+      for (const [a,r,h] of [[t-.59,.074,.87],[t,.117,1],[t+.59,.074,.87]]) {
+        shape.push(Math.cos(a)*r,h,Math.sin(a)*r);
+      }
+      index.push(2,start,start+1, 2,start+1,start+2);
+    }
     const off = new Float32Array(fc * 4), colr = new Float32Array(fc * 3);
     const pal = [0xff5a4d, 0xffd84a, 0xffffff, 0xff8fc0, 0x8fb4ff, 0xff7a2e];
     const c = new THREE.Color();

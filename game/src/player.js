@@ -970,7 +970,7 @@ export class Player {
       if (!wasClimb && this.tired) { this.letGo(); return; } // без сил — не держимся
       const my = this.climbMy || 0, amt = this.climbAmt || 0;
       const slick = this.slickAt && this.slickAt(this.pos.x, this.pos.y, this.pos.z) ? SLICK_ST : 1;
-      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1) * slick);   // climbMul — липкая смола (starter.js)
+      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1) * (this.strongGrip ? 0.85 : 1) * slick);   // climbMul — липкая смола (starter.js)
       if (this.st <= 0) { this.letGo(); return; }
     } else if (wasClimb && inp.jump && !this.mantle) this.spend(ST.push);   // оттолкнулись от стены
     if (this.mantle && !wasMantle) this.spend(ST.mantle);

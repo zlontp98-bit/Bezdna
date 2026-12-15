@@ -109,7 +109,7 @@ function caveMaterial() {
       attribute vec3 aB; varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tF, tC, tV, tR;
+      uniform sampler2D tF, tC, tV, tR, uGrass;
       uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
       uniform vec4 uHint[8];   // верхние выходы: x, y, z, радиус — светящийся мох у кромки
       uniform float uHintMode;
@@ -124,25 +124,40 @@ function caveMaterial() {
         #ifndef LITE
         rk = rk*0.6 + tri(tR, vW, w, 0.526) / 0.344 * 0.4;
         #endif
-        float up = smoothstep(0.55, 0.8, n.y), isB = step(0.25, vB.y), cr = 1.0, t = rk;
+        // На границе глыбы с полом vB.y интерполируется от 0 до 0.5–1.
+        // Плавно сводим и материал, и тон: резкий порог давал тёмный шов.
+        float up = smoothstep(0.55, 0.8, n.y), isB = smoothstep(0.08, 0.5, vB.y), cr = 1.0, t = rk;
         if (up > 0.01) {
           float fl = texture2D(tF, vW.xz / 3.0).r / 0.343;
           cr = texture2D(tC, vW.xz / 3.5).r / 0.51;
           t = mix(rk, mix(fl, cr, isB), up);
         }
-        float ao = 1.0 - vB.x, h = vB.y > 0.25 ? (vB.y - 0.5) * 2.0 : 0.5;
+        float ao = 1.0 - vB.x, h = mix(0.5, max(0.0, vB.y * 2.0 - 1.0), isB);
         float k = (0.35 + 0.65*pow(ao, 1.3)) * (0.72 + 0.56*h);
         vec3 alb = vec3(0.16*(1.0 + 0.08*(h - 0.5)), 0.162, 0.18*(1.0 - 0.08*(h - 0.5))) * k * max(0.0, 1.0 + 1.5*(t - 1.0));
         alb = mix(alb, vec3(0.3, 0.28, 0.25) * cr * (0.5 + alb.g*2.0), up * isB * 0.6);
-        alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
-        // гладкий скат (05.12): светлый, ровный, без крошки — видно издалека, что по нему не взбежать
+        // На скользком скате сохраняем фактуру породы без крошки. Холодный
+        // блик меняется с углом взгляда и отличает полированный камень от сухого.
         float sl = smoothstep(0.3, 0.9, vS);
-        alb = mix(alb, vec3(0.36, 0.37, 0.4) * (0.55 + 0.45*pow(ao, 0.7)) * (0.94 + 0.12*rk), sl);
+        if (sl > 0.0) {
+          float rim = 1.0 - abs(dot(n, normalize(cameraPosition - vW)));
+          float grain = clamp(1.0 + 1.85*(rk - 1.0), 0.35, 1.7);
+          vec3 wet = vec3(0.24, 0.315, 0.34) * grain;
+          wet += vec3(0.13, 0.21, 0.22) * rim*rim * smoothstep(0.74, 1.1, rk);
+          alb = mix(alb, wet * (0.4 + 0.6*ao), sl);
+        }
+        alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
         float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
         vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 1.1*mouth);
         // грот у озера: на полу у входа мох и трава с берега, к 8–10 м от порога сходят на нет
-        float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + (1.0 - smoothstep(58.0, 68.0, length(vW.xz))) * 0.7);
-        c = mix(c, vec3(0.11, 0.27, 0.21) * (0.8 + 0.4*t), moss);
+        if (up * mouth > 0.0) {
+          float shore = 1.0 - smoothstep(58.0, 68.0, length(vW.xz));
+          float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + shore * 0.7);
+          // Масштаб и координаты дерна на пороге совпадают с берегом в terrain.js.
+          float grass = texture2D(uGrass, vW.xz*0.12).r;
+          vec3 turf = mix(vec3(0.11, 0.27, 0.21), vec3(0.22, 0.47, 0.38), shore);
+          c = mix(c, turf * (0.15 + grass*1.2 + 0.25*t), moss);
+        }
         // прожилки: только пятнами и почти не на полу
         float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth);
         if (zone > 0.0) {

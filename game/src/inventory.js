@@ -4,9 +4,12 @@
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 export const ITEMS = {
+  glub: { name: 'Глуб', icon: '🌀', max: 100, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки у троп, исследуй находки в доме у костра' },
+  coil: { name: 'Катушка', icon: '🧵', max: 20, art: 'svg', tip: 'Из бочек. Пригодится для исследований и шестерёнок. Лишние можно разобрать на Глуб' },
+  ration: { name: 'Походный паёк', icon: '🍱', max: 10, art: 'svg', tip: 'Восстанавливает 35 здоровья и 60 выносливости' },
   axe:    { name: 'Топор',   icon: '🪓', max: 1, tool: true, tip: 'Рубит деревья: возьми в руку и подойди к стволу' },
   berry:  { name: 'Ягоды',   icon: '🫐', max: 20, tip: 'Растут на некоторых кустах. Строитель покупает их. Съесть: +10 здоровья' },
-  gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Деталь старого механизма. Находится в ящиках на островках. Нужна для улучшения дома' },
+  gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Нужна для зала гильдии. Ищи на островках или изучи рецепт в доме у костра' },
   log:    { name: 'Бревно',  icon: '🪵', max: 20, tip: 'Древесина. С одного дерева — три бревна' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
   hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
@@ -116,12 +119,21 @@ export class Inventory {
   // Расход может освободить место для результата даже в полном рюкзаке.
   planCraft(id, cost) {
     if (ITEMS[id].max === 1 && this.count(id)) return { have: true };
+    return this.planExchange(cost, { [id]: 1 });
+  }
+  planExchange(cost, reward) {
     const slots = this.slots.map(s => s && { ...s });
     for (const key in cost) if (take(slots, key, cost[key])) return {};
-    return put(slots, id, 1) ? { full: true } : { slots };
+    for (const key in reward) if (put(slots, key, reward[key])) return { full: true };
+    return { slots };
+  }
+  exchange(cost, reward) {
+    return this.applyPlan(this.planExchange(cost, reward));
   }
   craft(id, cost) {
-    const { slots } = this.planCraft(id, cost);
+    return this.applyPlan(this.planCraft(id, cost));
+  }
+  applyPlan({ slots }) {
     if (!slots) return false;
     this.slots = slots;
     this.pick = -1;

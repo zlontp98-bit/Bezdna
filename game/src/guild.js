@@ -1,10 +1,10 @@
 import * as THREE from '../vendor/three.min.js';
 import { part, T } from './flora.js';
+import { lantern, star, workbench } from './lodge.js';
+export { buildLodge } from './lodge.js';
 
 // Уровень 2 дома: большой зал гильдии. Дом-сруб уступает место залу на том же месте, входом к костру.
-// Снаружи: каменный цоколь, фахверк (светлая штукатурка в тёмных балках), большая красная двускатная
-// крыша фронтоном вперёд, крытое крыльцо со ступенями, навесы по бокам, сторожевая башня сзади справа,
-// красные знамёна со скрещёнными мечами, фонари.
+// Снаружи: цоколь, фахверк, медная крыша, крыльцо, навесы по бокам, башня-маяк, знамёна, фонари.
 // Внутри — зал в два этажа: стойка, за ней стоит Борода, шкафы с книгами и склянками, доска заданий
 // на левой стене, ковёр, люстра со свечами, столы с лавками, лестница справа на галерею второго этажа
 // (галерея идёт вдоль задней и левой стены, с перилами).
@@ -23,8 +23,8 @@ export const G = {
 };
 // площадка, которую занимает зал вместе с башней, навесами и знамёнами (для деревьев и травы)
 export const LOT = { x0: -12.5, x1: 12.5, z0: -13.2, z1: 4.4 };
-// где стоит Борода и где доска заданий
-export const SPOT = { npc: [0, -9.3], board: [-7.3, -4.6] };
+// Локальные координаты используются и в геометрии, и в проверке доступности станций.
+export const SPOT = { npc: [0, -9.3], board: [-7.3, -4.6], recycle: [-4, -2.4], research: [3.9, -2.6] };
 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
@@ -33,7 +33,7 @@ export function buildGuild() {
   const base = [], top = [], scaf = [], solids = [];
   // цвета
   const plaster = 0xf0d9ae, plasterIn = 0xd8b07c, beam = 0x5a3822, beamD = 0x47291a, wood = 0x7a4f30, plank = 0x9a6a42,
-    floorC = 0x8a5a36, stone = 0x8f8c88, stoneD = 0x77746f, roofC = 0x9e3a30, roofD = 0x7f2c25, ceil = 0x5c3a24,
+    floorC = 0x8a5a36, stone = 0x8f8c88, stoneD = 0x77746f, roofC = 0x246970, roofD = 0x133b47, ceil = 0x5c3a24,
     red = 0xa3252b, redD = 0x7d1d22, cream = 0xeadfc4, gold = 0xd9a441, glowC = 0xffd27a, iron = 0x3a3433, paper = 0xf1e6c8;
   const B = (arr, w, h, d, c, x, y, z, o = {}) => arr.push(part(box(w, h, d), c, { ...o, m: T(x, y, z, 1, 1, 1, o.ry || 0, o.rz || 0) }));
   const S = (x0, x1, z0, z1, topY, bottom) => solids.push([(x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) / 2, Math.abs(z1 - z0) / 2, topY, bottom]);
@@ -48,9 +48,9 @@ export function buildGuild() {
   S(-HX - 0.25, HX + 0.25, Z0 - 0.25, PZ, 0);
   // ступени к костру: три широкие
   for (let i = 0; i < 3; i++) {
-    const y = -0.28 * (i + 1), z = PZ + 0.35 + i * 0.4;
-    B(base, 4.4 + i * 0.4, 0.28, 0.4, i % 2 ? stoneD : stone, 0, y + 0.14 - 0.14, z, { stone: 1 });
-    B(base, 4.4 + i * 0.4, 1.6, 0.4, stone, 0, y - 0.8 - 0.14, z, { stone: 1 });
+    const y = -0.28 * (i + 1), z = PZ + 0.2 + i * 0.4;
+    B(base, 4.4 + i * 0.4, 0.18, 0.4, i % 2 ? stoneD : stone, 0, y - 0.09, z, { stone: 1 });
+    B(base, 4.3 + i * 0.4, 1.6, 0.4, stoneD, 0, y - 0.98, z, { stone: 1 });
     S(-2.2 - i * 0.2, 2.2 + i * 0.2, z - 0.2, z + 0.2, y);
   }
 
@@ -189,7 +189,7 @@ export function buildGuild() {
     for (let r = 0; r < 4; r++) {
       const y = 0.25 + r * 0.6;
       B(base, w - 0.16, 0.05, 0.42, wood, x, y, Z0 + WT + 0.3);
-      let bx = x - w / 2 + 0.16, k = r * 3 + Math.round(x * 7);
+      let bx = x - w / 2 + 0.16, k = r * 3 + Math.abs(Math.round(x * 7));
       while (bx < x + w / 2 - 0.25) {
         const bw = 0.1 + ((k * 37) % 5) * 0.025, bh = 0.32 + ((k * 13) % 4) * 0.04;
         if ((k * 7) % 6 === 0) top.push(part(new THREE.CylinderGeometry(0.07, 0.09, 0.26, 6), 0x5f8f7a, { m: T(bx + 0.08, y + 0.16, Z0 + WT + 0.33) }));
@@ -222,7 +222,23 @@ export function buildGuild() {
     S(x - 1.3, x + 1.3, z - 0.48, z + 0.48, 0.85);
     S(x - 1.2, x + 1.2, z + 0.59, z + 0.91, 0.49); S(x - 1.2, x + 1.2, z - 0.91, z - 0.59, 0.49);
   };
-  table(3.9, -2.6); table(3.9, -5.6);
+  table(3.9, -5.6);
+  // Слева от входа приёмный бункер, справа открытый чертёжный стол без скамьи на проходе.
+  for (const type of ['recycle', 'research']) {
+    const [x, z] = SPOT[type], recycling = type === 'recycle';
+    const w = recycling ? 2.17 : 2.6, d = recycling ? 1.15 : 0.95;
+    const h = recycling ? 0.54 : 0.85;
+    B(base, w - 0.22, h - 0.12, d - 0.18, beamD, x, (h - 0.12) / 2, z);
+    B(base, w, 0.12, d, plank, x, h - 0.06, z);
+    for (const side of [-1, 1]) {
+      B(base, 0.17, h - 0.12, d, wood, x + side * (w / 2 - 0.16), (h - 0.12) / 2, z);
+      B(base, 0.13, 0.13, 0.05, gold, x + side * 0.58, h * 0.45, z + d / 2 - 0.08, { rz: Math.PI / 4 });
+    }
+    workbench(base, type, x, h, z);
+    S(x - w / 2, x + w / 2, z - d / 2, z + d / 2, recycling ? h + 1.13 : h);
+    if (recycling) S(x - 0.19, x + 0.9, z - 0.54, z + 0.54, h + 1.57, h + 1.13);
+    else S(x - 0.04, x + 1.04, z - 0.33, z + 0.33, h + 1.22, h);
+  }
   // бочки и ящики
   const barrel = (arr, x, z, y = 0) => { arr.push(part(new THREE.CylinderGeometry(0.42, 0.38, 1.0, 10), 0x7b5a3c, { m: T(x, y + 0.5, z) }), part(new THREE.CylinderGeometry(0.44, 0.44, 0.07, 10), iron, { m: T(x, y + 0.75, z) }), part(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 10), iron, { m: T(x, y + 0.25, z) })); };
   const crate = (arr, x, z, s, y = 0, ry = 0) => { B(arr, s, s, s, 0xa06c44, x, y + s / 2, z, { ry }); B(arr, s + 0.04, 0.08, s + 0.04, beamD, x, y + s - 0.02, z, { ry }); };
@@ -292,6 +308,8 @@ export function buildGuild() {
     let [x, y] = at(0, 0.15); top.push(part(box(L, 0.3, rl), roofC, { m: T(x, y, rzc, 1, 1, 1, 0, rz) }));
     [x, y] = at(0, -0.05); top.push(part(box(L - 0.4, 0.1, rl - 0.2), ceil, { m: T(x, y, rzc, 1, 1, 1, 0, rz) }));
     for (let k = 0; k < 12; k++) { [x, y] = at(-L / 2 + (k + 0.6) * L / 12, 0.33); top.push(part(box(0.16, 0.1, rl + 0.04), roofD, { m: T(x, y, rzc, 1, 1, 1, 0, rz) })); }
+    B(top, L + 0.08, 0.48, 0.24, beamD, mx, my + 0.11, rz1, { rz });
+    B(top, L, 0.12, 0.27, gold, mx, my + 0.17, rz1, { rz });
   }
   top.push(part(box(0.55, 0.45, rl + 0.1), roofD, { m: T(0, WH + RISE + 0.3, rzc) }));   // конёк
   // фронтоны: передний над крыльцом (с балками и знаменем) и задний; внутренний — над передней стеной
@@ -316,10 +334,14 @@ export function buildGuild() {
     for (let i = 1; i < n; i++) B(top, 0.07, 0.85, 0.07, beamD, x0 + ((x1 - x0) * i) / n, 0.57, PZ - 0.1);
     S(x0, x1, PZ - 0.2, PZ, 1.05);
   }
-  // знамя на фронтоне и фонари у входа
-  banner(top, 0, WH + 1.3, PZ + 0.36, 1.4, 2.3);
-  for (const x of [-OW - 0.2, OW + 0.2]) sconce(top, x, 3.0, PZ + 0.11, 0, 1);
-  sconce(top, -HX, 3.0, PZ + 0.11, 0, 1); sconce(top, HX, 3.0, PZ + 0.11, 0, 1);
+  // На фронтоне знак путеводной звезды из первого дома. Два световых пролёта отмечают вход.
+  star(top, 0, WH + 1.46, PZ + 0.33, 1.48);
+  for (const x of [-HX, -OW - 0.2, OW + 0.2, HX]) {
+    B(top, 0.55, 0.64, 0.55, stoneD, x, 0.32, PZ - 0.1, { stone: 1 });
+    for (const y of [0.68, OH + 0.14, WH - 0.55]) B(top, 0.49, 0.11, 0.49, gold, x, y, PZ - 0.1);
+    B(top, 0.1, 0.12, 0.72, beamD, x, 3.48, PZ + 0.38);
+    lantern(top, x, 3.01, PZ + 0.63, 1.52);
+  }
   // дымоход
   B(top, 1.0, 3.0, 1.0, stone, -4.2, WH + RISE * 0.5 + 1.7, -8.0, { stone: 1 }); B(top, 1.2, 0.2, 1.2, stoneD, -4.2, WH + RISE * 0.5 + 3.25, -8.0, { stone: 1 });
 
@@ -356,7 +378,12 @@ export function buildGuild() {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(top, 0.2, 2.4, 0.2, beam, TX + sx * (TW / 2 + 0.45), TH + 1.2, TZ + sz * (TW / 2 + 0.45));
   for (const sd of [-1, 1]) { B(top, TW + 1.1, 0.12, 0.12, beam, TX, TH + 1.0, TZ + sd * (TW / 2 + 0.45)); B(top, 0.12, 0.12, TW + 1.1, beam, TX + sd * (TW / 2 + 0.45), TH + 1.0, TZ); }
   top.push(part(new THREE.ConeGeometry(TW * 0.98, 3.0, 4).rotateY(Math.PI / 4), roofC, { m: T(TX, TH + 3.9, TZ) }));
+  // Маяк виден издалека, свет исходит от граней кристалла без отдельного источника.
+  B(top, TW + 1, 0.18, TW + 1, roofD, TX, TH + 2.37, TZ);
+  top.push(part(new THREE.OctahedronGeometry(1), 0x37edd8, { glow: 0.8, m: T(TX, TH + 1.22, TZ, 0.76, 1.08, 0.76) }));
+  top.push(part(new THREE.TorusGeometry(1.05, 0.075, 5, 16), gold, { m: T(TX, TH + 1.22, TZ) }));
   B(top, 0.12, 1.4, 0.12, iron, TX, TH + 5.9, TZ);
+  top.push(part(new THREE.OctahedronGeometry(1), gold, { m: T(TX, TH + 6.61, TZ, 0.2, 0.44, 0.2) }));
   banner(top, TX, 7.2, TZ + TW / 2 + 0.2, 1.3, 2.4);
 
   // ================= двор: знамёна на столбах с фонарями =================

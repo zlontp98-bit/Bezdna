@@ -18,6 +18,8 @@ import { Woodcutter } from './chop.js';
 import { World, RULES } from './world.js';
 import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
+import { Workshop } from './workshop-ui.js';
+import { Salvage } from './salvage.js';
 import { Crafting } from './craft.js';
 import { Miner } from './mine.js';
 import { Chests } from './chest.js';
@@ -45,7 +47,7 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map();
-let expedition;
+let expedition, salvage, workshop;
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
@@ -219,6 +221,8 @@ async function build() {
   bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot) });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
+  // Выбираем места до загрузки срубленных деревьев и построек, чтобы мешок оставался на месте.
+  salvage = new Salvage(scene, player, world, toast, STACKS, flora.colliders.concat(camp.colliders));
   wood = new Woodcutter(scene, flora.trees, player, inv, toast, world);
   // облик героя: цвет и пробная броня, выбор запоминается
   const look = { color: +store.get('bezdna.color', SKIN_COLORS[0]) };
@@ -248,9 +252,10 @@ async function build() {
   inv.onCraft = renderCraft;
   town = new Settlement(scene, camp, player, inv, world, toast);
   town.craft = craft;
+  workshop = new Workshop($('workshop'), inv, world, player);
   picks = new Pickups(scene, 'pebble', flora.pebbles, flora.rockGeo, player, inv, world, toast);
   berries = new Pickups(scene, 'bush', flora.berryBushes, flora.berryGeo, player, inv, world, toast);
-  chest = new Chests(scene, STACKS, flora.trees, player, world, toast);
+  chest = new Chests(scene, STACKS, flora.trees.concat(salvage.sites), player, world, toast);
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
   player.slickAt = caveSlick;   // гладкие скаты в пещере (05.12)
@@ -316,10 +321,15 @@ function updateHud(dt) {
   setCls('grab', 'on', player.climbing);
   setCls('grab', 'ready', player.canGrab);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
-  act = base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
+  act = base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
   setCls('chop', 'show', !!act);
   setCls('chop', 'bad', act === 'build' && !!base.why);
-  if (act) setIcon('actIcon', act === 'expedition' ? expedition.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
+  const loot = salvage.target?.stage === 'loot';
+  const hint = creative.on ? '' : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
+    : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
+  if (el('contextHint').hidden !== !hint) el('contextHint').hidden = !hint;
+  setText('contextHint', hint);
+  if (act) setIcon('actIcon', act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', chop: '🪓', mine: '⛏️' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const d = Math.round(-y);
   setText('depth', d > 0 ? `−${d} м` : d < -1 ? `+${-d} м` : '0 м');
@@ -351,7 +361,7 @@ function showTalk(src) {
     box.textContent = '';
     for (const a of d.acts) {
       const b = document.createElement('button');
-      b.textContent = a.label; b.disabled = !a.can;
+      b.innerHTML = withIcons(a.label); b.disabled = !a.can;
       b.addEventListener('pointerdown', (e) => e.stopPropagation());
       b.addEventListener('click', () => { a.run(); talkSig = ''; showTalk(talkOpen); });
       box.appendChild(b);
@@ -696,7 +706,7 @@ function frame(now) {
   if (!running) { if (!starting) titleStage?.draw(now); updateSound(dt, player, camera, false); return; }
   adaptQuality(dtMs);
 
-  if (expedition.ledger.open) { input.poll(); return; }
+  if (expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
     const [along, side] = tunLocal(t,p.x,p.z);
@@ -714,7 +724,7 @@ function frame(now) {
   }
   const inp = input.poll();
   player.held = inv.held ? inv.held.id : null;
-  if (creative.on) creative.fly(dt, inp, yaw, pitch);
+  if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
     player.update(dt, inp, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
@@ -725,9 +735,15 @@ function frame(now) {
     berries.update(act === 'berry' && inp.chop && !actHeld);
     chest.update(dt, act === 'chest' && inp.chop && !actHeld);
     town.update(dt);
+    salvage.update(dt, act === 'salvage' && inp.chop, !actHeld);
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && !actHeld) {
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
+      else if (act === 'workshop' && town.station) {
+        toggleCraft(false);
+        if (inv.open) $('bagBtn').click();
+        workshop.open(town.station);
+      }
       else if (act === 'expedition') expedition.act();
       else if (act === 'build') base.place();
       else if (act === 'door') base.toggleDoor();
@@ -854,7 +870,7 @@ $('trial').addEventListener('click', () => {
   location.reload();
 });
 // есть ли что терять: сводка прогресса на главном экране
-function hasProgress() { return inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
+function hasProgress() { return Object.keys(town.salvage.sites).length > 0 || inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
 function menuEnter() {
   setPanelOpen(false);
   const m = $('menu');
@@ -932,7 +948,7 @@ function setVeg(v) {
 document.querySelectorAll('[data-veg]').forEach((b) => b.addEventListener('click', () => setVeg(b.dataset.veg)));
 setVeg(store.get('bezdna.veg', 'mid'));
 addEventListener('keydown', (e) => {
-  if (!running || expedition.ledger.open) return;
+  if (!running || expedition.ledger.open || workshop.dialog.open) return;
   if (e.code === 'KeyJ' && !expedition.badge.hidden && $('panel').hidden) expedition.open();
   if (e.code === 'KeyV') $('view').click();
   if (e.code === 'KeyC' && craft) toggleCraft();
@@ -988,7 +1004,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     $('loading').classList.add('hide');
     if (location.hash === '#play' || trial) start();
-    window.__game = { expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
+    window.__game = { salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;

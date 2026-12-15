@@ -11,6 +11,7 @@ export const HP = {
 };
 // еда: сколько здоровья и выносливости даёт одна штука
 export const FOOD = {
+  ration: { hp: 35, st: 60 },
   berry: { hp: 10, st: 0 },
   shroom: { hp: 15, st: 30 },
   jelly: { hp: 30, st: 0 },
@@ -54,7 +55,7 @@ export class Vitals {
 
   update(dt) {
     const pl = this.player;
-    if (pl.landHurt > 0) { this.hurt(pl.landHurt, 'fall'); pl.landHurt = 0; }
+    if (pl.landHurt > 0) { this.hurt(pl.landHurt * (pl.softLanding ? 0.7 : 1), 'fall'); pl.landHurt = 0; }
     this.ouchT -= dt;
     this.calm += dt;
     if (this.hp > 0 && this.calm > HP.regenDelay) this.hp = Math.min(HP.max, this.hp + HP.regen * dt);

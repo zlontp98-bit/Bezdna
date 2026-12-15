@@ -242,6 +242,7 @@
 </style>
 <link rel="stylesheet" href="./src/title.css">
 <link rel="stylesheet" href="./src/expedition.css">
+<link rel="stylesheet" href="./src/workshop.css">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -284,6 +285,7 @@
     <div class="hotrow"><div id="hot" class="glass"></div><button id="bagBtn" class="glass" aria-label="Инвентарь">⋯</button></div>
   </div>
   <div id="toast" class="glass"></div>
+  <div id="contextHint" class="glass" hidden></div>
   <div id="talk" class="glass">
     <div id="talkName"></div>
     <div id="talkText"></div>
@@ -304,6 +306,13 @@
   <button id="jump" class="pad glass" aria-label="Прыжок"><svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7"/></svg></button>
 </div>
 <div id="fade"></div>
+<dialog id="workshop" aria-label="Мастерская">
+  <header><div><small></small><h2>Мастерская</h2></div>
+    <strong></strong><button class="dismiss" aria-label="Закрыть">×</button></header>
+  <nav><button data-tab="recycle">Переработка</button><button data-tab="research">Исследования</button></nav>
+  <section></section>
+  <footer role="status"></footer>
+</dialog>
 <dialog id="journal" aria-label="Журнал экспедиции"><div>
   <button id="closeLog" aria-label="Закрыть журнал">×</button><article></article>
 </div></dialog>

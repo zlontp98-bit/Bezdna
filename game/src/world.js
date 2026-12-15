@@ -7,6 +7,7 @@
 // Решает «мир» (authority). Сейчас это LocalAuthority прямо в игре; потом его место займёт
 // сервер, а код игры не изменится: он и сейчас ничего не меняет сам, только просит и слушает.
 
+import { CONTRACT, RESPAWN_MS, SITES, STUDIES, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
 
@@ -45,6 +46,8 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
+    ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
+      .map(([id, s]) => [id, { name: s.name, cost: s.recipe, study: true } ])),
     spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },
     sail: { name: 'Пузырь-парус', cost: { fiber: 2, jelly: 1 } },
     echo: { name: 'Эхо-семя', cost: { pollen: 1, dust: 1 } },
@@ -105,9 +108,11 @@ class LocalAuthority {
     this.treasury = { logs: 0 }; // (устарело) казна лагеря
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
+    this.salvage = { sites: {}, paid: false };
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
       const d = JSON.parse(store.get('bezdna.world', 'null'));
+      if (d?.salvage?.sites) this.salvage = d.salvage;
       if (d && d.cut) this.cut = d.cut;
       if (d && d.built) this.built = d.built;
       if (d && d.wallets) this.wallets = d.wallets;
@@ -122,7 +127,7 @@ class LocalAuthority {
       if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
     } catch (_) { /* пустой мир */ }
   }
-  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
+  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
   snapshot(now) {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
@@ -132,7 +137,7 @@ class LocalAuthority {
     for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
     this.save();
-    return { cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, base: this.base.pieces.map(B.pack) };
+    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, base: this.base.pieces.map(B.pack) };
   }
   // Ящика нет или открытый простоял своё — ставим новый на другой остров.
   // Мир выбирает только остров и «зерно»; точное место на острове игра выводит из них сама,
@@ -147,6 +152,51 @@ class LocalAuthority {
     return true;
   }
   handle(ev, now, emit) {
+    if (ev.type === 'salvage') {
+      const i = ev.site;
+      if (!Number.isInteger(i) || !SITES[i]) return;
+      const sites = this.salvage.sites, old = sites[i];
+      let got = {};
+      if (ev.action === 'break') {
+        if (old && (old.left || now < old.ready)) return;
+        const cycle = (old?.cycle || 0) + 1;
+        sites[i] = { cycle, left: salvageLoot(i, idRand('barrel:' + i + ':' + cycle)) };
+      } else if (ev.action === 'take' && old?.left) {
+        const res = this.inv.collect(old.left);
+        got = res.got;
+        if (Object.keys(res.left).length) old.left = res.left;
+        else { delete old.left; old.ready = now + RESPAWN_MS; }
+      } else return;
+      this.save();
+      emit({ type: 'salvaged', site: i, action: ev.action, state: { ...sites[i] }, got });
+      return;
+    }
+    if (ev.type === 'contract') {
+      const s = this.salvage;
+      if (s.paid || Object.keys(s.sites).length < 3 || !this.inv.exchange({}, CONTRACT)) return;
+      s.paid = true;
+      this.save();
+      emit({ type: 'contractPaid', by: this.me });
+      return;
+    }
+    if (ev.type === 'workshop') {
+      const level = workshopLevel(this.built, now, RULES.build);
+      if (!level) return;
+      const what = ev.what;
+      if (ev.action === 'recycle') {
+        const reward = yieldFor(what, level);
+        if (!reward || !this.inv.exchange({ [what]: 1 }, reward)) return;
+        emit({ type: 'recycled', what, reward, by: this.me });
+      } else if (ev.action === 'research') {
+        const study = STUDIES[what], known = this.known[this.me] || [];
+        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what)) return;
+        if (!this.inv.exchange(study.cost, {})) return;
+        this.known[this.me] = [...known, what];
+        this.save();
+        emit({ type: 'researched', what, by: this.me, known: this.known[this.me].slice() });
+      }
+      return;
+    }
     if (ev.type === 'chop') {
       const at = this.cut[ev.id];
       if (at !== undefined && now - at < RULES.tree.regrowMs(ev.id)) return; // уже срублено
@@ -211,14 +261,15 @@ class LocalAuthority {
       this.wallets[this.me] = w - bp.price; this.save();
       emit({ type: 'boughtBlueprint', what: ev.what, item: bp.item, by: this.me, price: bp.price, wallet: this.wallets[this.me] });
     }
-    if (ev.type === 'learn' && RULES.recipes[ev.what]) {
+    if (ev.type === 'learn' && RULES.blueprints[ev.what] && RULES.recipes[ev.what]) {
       const k = this.known[this.me] || (this.known[this.me] = []);
       if (k.includes(ev.what)) return;
       k.push(ev.what); this.save();
       emit({ type: 'learned', what: ev.what, by: this.me, known: k.slice() });
     }
-    // чертежей больше нет: любой рецепт доступен сразу (раньше проверялся список изученных — и крафт молча не срабатывал)
+    // Только новые рецепты мастерской закрыты до исследования.
     if (ev.type === 'craft' && RULES.recipes[ev.what]) {
+      if (RULES.recipes[ev.what].study && !this.known[this.me]?.includes(ev.what)) return;
       emit({ type: 'crafted', what: ev.what, by: this.me, cost: { ...RULES.recipes[ev.what].cost } });
     }
     // Задание на доске: принести ресурсы на улучшение дома. Взносы общие; когда набрано всё —

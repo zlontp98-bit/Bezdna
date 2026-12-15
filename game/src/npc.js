@@ -2,8 +2,9 @@ import * as THREE from '../vendor/three.min.js';
 import { part, merge, T, propMaterial } from './flora.js';
 import { heightAt, clearGrass } from './terrain.js';
 import { addBox, removeSolid } from './solids.js';
-import { buildGuild, SPOT, LOT } from './guild.js';
+import { buildLodge, buildGuild, SPOT, LOT } from './guild.js';
 import { buildModel, SKIN_COLORS } from './player.js';
+import { CONTRACT } from './workshop.js';
 import { RULES } from './world.js';
 
 // Лагерь оживает: у палатки стоит бородатый строитель. За брёвна он ставит на месте палатки
@@ -48,12 +49,15 @@ export class Settlement {
 
     // ---- состояние из мира ----
     const snap = world.snapshot();
+    this.salvage = snap.salvage;
     if (snap.built && snap.built.house !== undefined) this.begin(snap.built.house);
     if (snap.built && snap.built.hall !== undefined) this.beginHall(snap.built.hall);
     this.wallet = snap.wallet || 0;
     this.treasury = snap.treasury || { logs: 0 };
     this.project = snap.project || {};
     world.on((ev) => {
+      if (ev.type === 'salvaged') this.salvage.sites[ev.site] = ev.state;
+      if (ev.type === 'contractPaid') { this.salvage.paid = true; this.toast(`+${CONTRACT.log} 🪵   +${CONTRACT.stone} 🪨`); }
       if (ev.type === 'built' && ev.what === 'house') this.begin(ev.at);
       if (ev.type === 'built' && ev.what === 'hall') this.beginHall(ev.at);
       // ответы на продажу и взнос: брёвна снимаем ровно столько, сколько принято
@@ -74,7 +78,7 @@ export class Settlement {
 
   buildHouse(scene) {
     const M = propMaterial(), box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-    const logC = 0x9a6a44, dark = 0x6b432b, plank = 0xc09462, stone = 0x8f8c88, roofC = 0x8a4338, paper = 0xf4ecd8;
+    const logC = 0x9a6a44, dark = 0x6b432b, plank = 0xc09462, paper = 0xf4ecd8;
     const mk = (parts, visible) => {
       const mesh = new THREE.Mesh(merge(parts), M);
       mesh.position.set(this.hx, this.floorY, this.hz);
@@ -83,38 +87,14 @@ export class Settlement {
       scene.add(mesh);
       return mesh;
     };
-    const fw = HW - DOOR; // ширина куска передней стены сбоку от двери
-    // основание: фундамент, пол, крыльцо
-    this.base = mk([
-      part(box(HW * 2 + 0.3, 1.5, HD * 2 + 0.3), stone, { m: T(0, -0.81, 0), stone: 1 }),
-      part(box(HW * 2, 0.1, HD * 2), plank, { m: T(0, -0.05, 0) }),
-      part(box(2.1, 1.2, 0.9), stone, { m: T(0, -0.75, HD + 0.45), stone: 1 }),
-    ], false);
-    // стены растут во время стройки (масштаб по высоте)
-    const wall = [
-      part(box(HW * 2, WALL, TH), logC, { m: T(0, WALL / 2, -HD + TH / 2) }),
-      part(box(TH, WALL, HD * 2), logC, { m: T(-HW + TH / 2, WALL / 2, 0) }),
-      part(box(TH, WALL, HD * 2), logC, { m: T(HW - TH / 2, WALL / 2, 0) }),
-      part(box(fw, WALL, TH), logC, { m: T(-DOOR - fw / 2, WALL / 2, HD - TH / 2) }),
-      part(box(fw, WALL, TH), logC, { m: T(DOOR + fw / 2, WALL / 2, HD - TH / 2) }),
-      part(box(DOOR * 2, 0.55, TH), logC, { m: T(0, WALL - 0.275, HD - TH / 2) }),
-      // светящиеся окна в боковых стенах
-      part(box(TH + 0.04, 0.7, 0.9), 0xffe9a0, { glow: 0.75, m: T(-HW + TH / 2, 1.55, 0.2) }),
-      part(box(TH + 0.04, 0.7, 0.9), 0xffe9a0, { glow: 0.75, m: T(HW - TH / 2, 1.55, 0.2) }),
-    ];
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) wall.push(part(box(0.38, WALL + 0.02, 0.38), dark, { m: T(sx * (HW - 0.12), WALL / 2, sz * (HD - 0.12)) }));
-    for (const sx of [-1, 1]) wall.push(part(box(0.16, WALL - 0.5, TH + 0.08), dark, { m: T(sx * (DOOR + 0.05), (WALL - 0.5) / 2, HD - TH / 2) }));
-    this.walls = mk(wall, false);
-    // крыша: двускатная, с трубой; прячется, когда герой внутри — видно комнату
-    const tri = new THREE.Shape();
-    tri.moveTo(-HW - 0.45, 0); tri.lineTo(HW + 0.45, 0); tri.lineTo(0, 1.75); tri.closePath();
-    this.roof = mk([
-      part(new THREE.ExtrudeGeometry(tri, { depth: HD * 2 + 0.9, bevelEnabled: false }).translate(0, WALL, -HD - 0.45), roofC),
-      part(box(0.55, 1.3, 0.55), stone, { m: T(1.5, WALL + 1.25, -0.9), stone: 1 }),
-    ], false);
+    const detail = buildLodge({ HW, HD, WALL, TH, DOOR });
+    this.base = mk(detail.base, false);
+    this.walls = mk(detail.walls, false);
+    this.roof = mk(detail.roof, false);
     // обстановка: доска заданий у дальней стены, кровать, стол с фонарём
     const bz = -HD + 0.75;
     this.inside = mk([
+      ...detail.inside,
       part(box(0.1, 2.0, 0.1), dark, { m: T(-0.8, 1.0, bz) }), part(box(0.1, 2.0, 0.1), dark, { m: T(0.8, 1.0, bz) }),
       part(box(1.8, 1.15, 0.08), plank, { m: T(0, 1.45, bz) }),
       part(box(1.3, 0.14, 0.04), 0xffc247, { glow: 0.45, m: T(0, 1.93, bz + 0.05) }),
@@ -246,12 +226,19 @@ export class Settlement {
     const name = 'Борода, строитель', acts = [];
     let text;
     if (this.state === 'none') {
-      text = `Привет! Палатка — это не дом. Принеси ${cost} брёвен, и я за полминуты поставлю настоящий — с дверью и доской заданий.`;
+      text = `За ${cost} брёвен я построю дом с мастерской. Бочки с ромбом ищи у троп. Внутри найдёшь Глуб и катушки для исследований.`;
       acts.push({ label: `Построить дом: ${cost} 🪵 (есть ${have})`, can: have >= cost, run: () => this.accept() });
     } else if (this.state === 'building') text = `Строю, не отвлекай! Осталось ${this.left()} с.`;
     else if (this.hall === 'building') text = `Зал гильдии строим! Осталось ${this.hallLeft()} с. Леса не трогай.`;
-    else if (this.hall === 'built') text = 'Добро пожаловать в зал гильдии! Доска заданий — у левой стены, наверх — по лестнице справа.';
-    else text = 'Дом готов. Хочешь настоящий зал гильдии — в два этажа, с башней и стойкой? На доске заданий в доме написано, что нужно принести.';
+    else if (this.hall === 'built') text = 'В зале слева от входа переработчик, справа стол исследований. Теперь за разбор деталей получишь больше Глуба.';
+    else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучать рецепты. На дальней стене задание на постройку зала гильдии.';
+    if (!this.salvage.paid) {
+      const n = Math.min(3, Object.keys(this.salvage.sites).length);
+      const full = n === 3 && !this.inv.planExchange({}, CONTRACT).slots;
+      const label = n < 3 ? `Разбей бочки в трёх местах · ${n}/3` : full ? 'Освободи место под награду' : 'Забрать награду';
+      acts.push({ label: `${label}  ·  ${CONTRACT.log} 🪵  ${CONTRACT.stone} 🪨`, can: n === 3 && !full,
+        run: () => this.world.send({ type: 'contract' }) });
+    }
     if (!this.inv.count('axe')) acts.push({
       label: 'Получить запасной топор', can: true,
       run: () => {
@@ -264,14 +251,14 @@ export class Settlement {
   // доска заданий в доме: улучшение до мастерской — принести брёвна, камень и шестерёнку
   boardDialog() {
     const H = RULES.build.hall.cost, P = this.project, name = 'Доска заданий';
-    if (this.hall !== 'none') return { name, text: this.hall === 'building' ? `Зал гильдии строится: осталось ${this.hallLeft()} с.` : 'Задание выполнено — зал гильдии построен. Новые задания появятся позже.', prog: 1, acts: [] };
+    if (this.hall !== 'none') return { name, text: this.hall === 'building' ? `Зал гильдии строится: осталось ${this.hallLeft()} с.` : 'Зал гильдии готов! Разбирай детали слева от входа. На столе справа доступно новое исследование «Мягкая посадка».', prog: 1, acts: [] };
     const icon = { log: '🪵', stone: '🪨', gear: '⚙️' };
     const lines = Object.keys(H).map((id) => `${icon[id]} ${P[id] || 0}/${H[id]}`).join('   ');
     const give = Object.keys(H).map((id) => [id, Math.min(this.inv.count(id), H[id] - (P[id] || 0))]).filter(([, n]) => n > 0);
     const total = Object.keys(H).reduce((a, id) => a + Math.min(1, (P[id] || 0) / H[id]), 0) / Object.keys(H).length;
     return {
       name,
-      text: `Задание: перестроить дом в зал гильдии. Принести: ${lines}. Шестерёнку можно найти в старых ящиках на островках над бездной.`,
+      text: `Задание: перестроить дом в зал гильдии. Принести: ${lines}. Шестерёнку можно найти на островах или изучить её рецепт за столом справа от входа.`,
       prog: total,
       acts: [{ label: give.length ? 'Внести: ' + give.map(([id, n]) => `${n} ${icon[id]}`).join(' · ') : 'Внести — у тебя нет нужного', can: give.length > 0,
         run: () => { for (const [id, n] of give) this.world.send({ type: 'contribute', item: id, n }); } }],
@@ -295,10 +282,18 @@ export class Settlement {
     const ex = p.x - this.hx, ez = p.z - this.hz, ca = Math.cos(this.a), sa = Math.sin(this.a);
     const lx = ex * ca - ez * sa, lz = ex * sa + ez * ca;
     const indoors = this.state !== 'none' && Math.abs(lx) < HW && Math.abs(lz) < HD && Math.abs(p.y - this.floorY) < 2.4;
+    this.station = '';
     if (this.hall === 'none') {
+      if (this.state === 'built' && indoors && Math.abs(p.y - this.floorY) < 1.2 &&
+          Math.hypot(lx - (HW - 0.95), lz - 0.9) < 1.95) this.station = 'workshop';
       this.nearBoard = this.state === 'built' && indoors && Math.abs(lx) < 1.6 && lz < -HD + 2.3;
       if (this.state === 'built') this.roof.visible = !indoors;
-    } else this.nearBoard = this.hall === 'built' && Math.hypot(lx - SPOT.board[0], lz - SPOT.board[1]) < 2.2 && Math.abs(p.y - this.gf) < 1.2;
+    } else {
+      const at = ([x, z]) => Math.hypot(lx - x, lz - z) < 2.2;
+      const ready = this.hall === 'built' && Math.abs(p.y - this.gf) < 1.2;
+      this.nearBoard = ready && at(SPOT.board);
+      if (ready) this.station = at(SPOT.recycle) ? 'recycle' : at(SPOT.research) ? 'research' : '';
+    }
     if (d > 45) return; // далеко — житель стоит как стоял
     n.t += dt;
     const work = this.state === 'building' || this.hall === 'building';
