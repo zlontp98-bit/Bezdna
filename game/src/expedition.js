@@ -330,10 +330,8 @@ export class Expedition {
         this.state.visited = true;
         this.save();
       }
-      if (!this.bound) {
-        this.player.home.set(UW.CX + 100, uwGround(UW.CX + 100, UW.CZ), UW.CZ);
-        this.bound = true;
-      }
+      // 17.12: дом НЕ переносим к лучу — после смерти просыпаемся в верхнем лагере.
+      // Позже: кровать, поставленная у луча, сможет стать точкой возрождения.
     }
     if (
       this.inside &&

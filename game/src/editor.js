@@ -267,11 +267,12 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     cross.classList.toggle('hit', !!hit);
   };
   function toggle(v) {
+    const was = C.on;
     C.on = v ?? !C.on;
     document.body.classList.toggle('crea', C.on);
     panel.style.display = C.on ? 'block' : 'none';
     setLight(C.on);
-    if (!C.on) { selLine.visible = false; player.vel.set(0, 0, 0); }
+    if (!C.on) { selLine.visible = false; player.vel.set(0, 0, 0); if (was && player.leaveFly) player.leaveFly(); }
     else { refreshUI(); toast('Творчество: лети, ставь и убирай глыбы'); }
     if (onToggle) onToggle(C.on);
   }
