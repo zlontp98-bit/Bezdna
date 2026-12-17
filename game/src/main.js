@@ -12,7 +12,7 @@ import { buildWater, planWater, prepareWallWaterfall } from './waterfall.js';
 import { Player, SKIN_COLORS } from './player.js';
 import { buildHands } from './fphands.js';
 import { Input } from './input.js';
-import { Inventory, bindInventoryUI, HOT, withIcons, ITEMS } from './inventory.js';
+import { Inventory, bindInventoryUI, HOT, withIcons, ITEMS, onTap } from './inventory.js';
 import { groundAt, solidAt } from './solids.js';
 import { Woodcutter } from './chop.js';
 import { World, RULES } from './world.js';
@@ -386,8 +386,7 @@ function toggleCraft(on = !craftOpen) { craftOpen = on; setCls('craft', 'show', 
 // «Наверх»: со дна шахты возвращаемся к лагерю (последнее безопасное место на земле)
 $('lift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 $('lift').addEventListener('click', () => { if (falling) return; player.safe.copy(player.home); falling = true; $('msg').textContent = 'Поднимаемся к лагерю…'; $('msg').classList.add('show'); });
-$('craftBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-$('craftBtn').addEventListener('click', () => toggleCraft());
+onTap($('craftBtn'), () => toggleCraft()); // срабатывает и вторым пальцем, пока первый бежит
 
 // короткая подпись над слотами: «+3 бревна» и т.п.
 let toastT = 0;

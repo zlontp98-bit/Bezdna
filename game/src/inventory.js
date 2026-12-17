@@ -205,6 +205,26 @@ export class Inventory {
 }
 
 // ---------- отрисовка ----------
+// Касание кнопки, которое работает и вторым пальцем. Браузер присылает «click» только
+// для первого пальца на экране: пока один палец держит джойстик (бег), касание ячейки
+// вторым пальцем терялось и предмет не переключался. Ловим само касание: палец поднят
+// над той же кнопкой — значит нажата. «click» оставляем для клавиатуры и мыши.
+export function onTap(el, fn) {
+  let id = null, done = 0;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; });
+  el.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    const r = el.getBoundingClientRect(), pad = 12;
+    if (e.clientX < r.left - pad || e.clientX > r.right + pad || e.clientY < r.top - pad || e.clientY > r.bottom + pad) return;
+    done = performance.now();
+    fn();
+  });
+  el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) id = null; });
+  // мышь и первый палец пришлют ещё и click — его пропускаем, чтобы не нажать дважды
+  el.addEventListener('click', () => { if (performance.now() - done > 600) fn(); });
+}
+
 export function bindInventoryUI(inv, ui) {
   const { hotEl, bagEl, bagBtn, bagPanel, nameEl } = ui;
   const cells = [];
@@ -213,8 +233,7 @@ export function bindInventoryUI(inv, ui) {
     b.className = 'cell';
     b.innerHTML = '<span class="ic"></span><span class="n"></span>';
     b._ic = b.querySelector('.ic'); b._nn = b.querySelector('.n');
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-    b.addEventListener('click', () => inv.tap(i));
+    onTap(b, () => inv.tap(i));
     parent.appendChild(b);
     cells[i] = b;
   };
@@ -234,14 +253,13 @@ export function bindInventoryUI(inv, ui) {
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
   const eatOne = actEl.querySelector('.eatOne');
-  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
-  for (const b of [eatOne, dropOne, dropAll]) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+  onTap(eatOne, () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
 
   // выбросить всю стопку — со вторым касанием, чтобы не потерять нужное случайно
   let armed = false, armTimer = 0;
   const disarm = () => { armed = false; clearTimeout(armTimer); dropAll.classList.remove('armed'); };
-  dropOne.addEventListener('click', () => { disarm(); if (inv.pick >= 0) inv.discard(inv.pick, 1); });
-  dropAll.addEventListener('click', () => {
+  onTap(dropOne, () => { disarm(); if (inv.pick >= 0) inv.discard(inv.pick, 1); });
+  onTap(dropAll, () => {
     if (inv.pick < 0) return;
     if (!armed) { armed = true; dropAll.classList.add('armed'); armTimer = setTimeout(() => { disarm(); render(); }, 2500); render(); return; }
     disarm();
@@ -278,8 +296,7 @@ export function bindInventoryUI(inv, ui) {
     }
   };
   inv.onChange = render;
-  bagBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-  bagBtn.addEventListener('click', () => { inv.open = !inv.open; inv.pick = -1; render(); });
+  onTap(bagBtn, () => { inv.open = !inv.open; inv.pick = -1; render(); });
   render();
   return render;
 }
