@@ -49,7 +49,9 @@ function rawOuter(x, z) {
 // ноги стоят ровно на нарисованных треугольниках. Значения кэшируются.
 const G = 2, cache = new Map();
 function node(i, j) {
-  const k = i * 73856093 ^ j * 19349663;
+  // XOR давал один ключ противоположным узлам (i,j) и (-i,-j).
+  // Тогда высота скалы зависела от того, какой чанк загрузился первым.
+  const k = i + ',' + j;
   let v = cache.get(k);
   if (v === undefined) {
     if (cache.size > 300000) cache.clear();
@@ -69,6 +71,9 @@ setOuterHeight(outerHeight);
 // ---- чанки ----
 const chunks = new Map();
 let scene = null;
+// У полярного кольца прямые хорды. Оставляем узкий нахлёст по краю,
+// но не рисуем под горами вторую, более грубую копию их рельефа.
+const INNER2 = (W.OUTER - 0.1) ** 2;
 
 function build(cx, cz, step) {
   const n = CH / step, x0 = cx * CH, z0 = cz * CH, s = step / G, i0 = x0 / G, j0 = z0 / G;
@@ -87,9 +92,17 @@ function build(cx, cz, step) {
     nor[p] = -ex / nl; nor[p + 1] = 1 / nl; nor[p + 2] = -ez / nl;
     p += 3;
   }
+  const outside = (v) => {
+    const x = pos[v * 3], z = pos[v * 3 + 2];
+    return x * x + z * z >= INNER2;
+  };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const a = j * V + i, b = a + 1, c = a + V, d = c + 1;
-    idx.push(a, d, b, a, c, d);           // диагональ a–d, как в outerHeight
+    // Диагональ a–d, как в outerHeight. Треугольник целиком внутри
+    // кольца, если все три его вершины внутри.
+    const diagonal = outside(a) || outside(d);
+    if (diagonal || outside(b)) idx.push(a, d, b);
+    if (diagonal || outside(c)) idx.push(a, c, d);
   }
   // юбка: по краю — полоса вниз
   const edge = [];
@@ -104,7 +117,10 @@ function build(cx, cz, step) {
     nor[q * 3] = nor[e * 3]; nor[q * 3 + 1] = nor[e * 3 + 1]; nor[q * 3 + 2] = nor[e * 3 + 2];
     sk.push(q++);
   }
-  for (let k = 0; k + 1 < edge.length; k++) idx.push(edge[k], edge[k + 1], sk[k + 1], edge[k], sk[k + 1], sk[k]);
+  for (let k = 0; k + 1 < edge.length; k++) {
+    const a = edge[k], b = edge[k + 1];
+    if (a !== b && (outside(a) || outside(b))) idx.push(a, b, sk[k + 1], a, sk[k + 1], sk[k]);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, q * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor.subarray(0, q * 3), 3));
@@ -117,7 +133,7 @@ const lodFor = (d) => { for (const [lim, st] of LODS) if (d < lim) return st; re
 const insideRing = (cx, cz) => {
   // чанк целиком внутри кольца (самая дальняя от центра точка ближе края) — там своя земля
   const fx = Math.max(Math.abs(cx * CH), Math.abs(cx * CH + CH)), fz = Math.max(Math.abs(cz * CH), Math.abs(cz * CH + CH));
-  return fx * fx + fz * fz < (W.OUTER - 4) ** 2;
+  return fx * fx + fz * fz < INNER2;
 };
 
 export function initOuter(sc) { scene = sc; }

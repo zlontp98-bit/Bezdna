@@ -13,14 +13,16 @@ import { TUNNELS, tunLocal, tunC, tunHW, tunH, tunFloor, setMineSpace, meshHeigh
 import { chunkMesh } from './chunks.js';
 import { smoothstep, fbm } from './noise.js';
 import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
-import { sparseJob } from './minegen/sparse.js';
+import { bindGrid, sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
+const UW_JX = -64;   // стык с главной локацией (underworld.js JX)
 
 // Пещера одна на всех: seed выбран заранее, проверен ботом (все узлы проходятся пешком)
 export const CAVE_SEED = 3, CELL = 1.2, CHUNK = 30;
 export const MINE_LIGHTS = [];
 export const PIT = { x: 0, z: 0, rx: 1, rz: 1, ca: 1, sa: 0, cloud: -1e9 };
-let W = null, J = null, G = null, group = null;
+let W = null, G = null, group = null;
+let job, parts, field, material, workerPending = false, workerProgress = 0;
 const meshes = [];
 
 // ---- ход туннеля у устья: форма хода игры (terrain.js: раструб-грот у озера, дальше обычный ход) ----
@@ -109,7 +111,7 @@ function caveMaterial() {
       attribute vec3 aB; varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tF, tC, tV, tR;
+      uniform sampler2D tF, tC, tV, tR, uGrass;
       uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
       uniform vec4 uHint[8];   // верхние выходы: x, y, z, радиус — светящийся мох у кромки
       uniform float uHintMode;
@@ -124,25 +126,40 @@ function caveMaterial() {
         #ifndef LITE
         rk = rk*0.6 + tri(tR, vW, w, 0.526) / 0.344 * 0.4;
         #endif
-        float up = smoothstep(0.55, 0.8, n.y), isB = step(0.25, vB.y), cr = 1.0, t = rk;
+        // На границе глыбы с полом vB.y интерполируется от 0 до 0.5–1.
+        // Плавно сводим и материал, и тон: резкий порог давал тёмный шов.
+        float up = smoothstep(0.55, 0.8, n.y), isB = smoothstep(0.08, 0.5, vB.y), cr = 1.0, t = rk;
         if (up > 0.01) {
           float fl = texture2D(tF, vW.xz / 3.0).r / 0.343;
           cr = texture2D(tC, vW.xz / 3.5).r / 0.51;
           t = mix(rk, mix(fl, cr, isB), up);
         }
-        float ao = 1.0 - vB.x, h = vB.y > 0.25 ? (vB.y - 0.5) * 2.0 : 0.5;
+        float ao = 1.0 - vB.x, h = mix(0.5, max(0.0, vB.y * 2.0 - 1.0), isB);
         float k = (0.35 + 0.65*pow(ao, 1.3)) * (0.72 + 0.56*h);
         vec3 alb = vec3(0.16*(1.0 + 0.08*(h - 0.5)), 0.162, 0.18*(1.0 - 0.08*(h - 0.5))) * k * max(0.0, 1.0 + 1.5*(t - 1.0));
         alb = mix(alb, vec3(0.3, 0.28, 0.25) * cr * (0.5 + alb.g*2.0), up * isB * 0.6);
-        alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
-        // гладкий скат (05.12): светлый, ровный, без крошки — видно издалека, что по нему не взбежать
+        // На скользком скате сохраняем фактуру породы без крошки. Холодный
+        // блик меняется с углом взгляда и отличает полированный камень от сухого.
         float sl = smoothstep(0.3, 0.9, vS);
-        alb = mix(alb, vec3(0.36, 0.37, 0.4) * (0.55 + 0.45*pow(ao, 0.7)) * (0.94 + 0.12*rk), sl);
+        if (sl > 0.0) {
+          float rim = 1.0 - abs(dot(n, normalize(cameraPosition - vW)));
+          float grain = clamp(1.0 + 1.85*(rk - 1.0), 0.35, 1.7);
+          vec3 wet = vec3(0.24, 0.315, 0.34) * grain;
+          wet += vec3(0.13, 0.21, 0.22) * rim*rim * smoothstep(0.74, 1.1, rk);
+          alb = mix(alb, wet * (0.4 + 0.6*ao), sl);
+        }
+        alb *= 0.9 + 0.2*smoothstep(-1.0, 1.0, sin(vW.y*1.3 + sin(vW.x*0.2)*2.0));
         float mouth = 1.0 - smoothstep(64.0, 84.0, length(vW.xz));
         vec3 c = alb * mix(vec3(0.10, 0.07, 0.063), vec3(0.48, 0.525, 0.66), n.y*0.5 + 0.5) * (1.9 + 1.1*mouth);
         // грот у озера: на полу у входа мох и трава с берега, к 8–10 м от порога сходят на нет
-        float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + (1.0 - smoothstep(58.0, 68.0, length(vW.xz))) * 0.7);
-        c = mix(c, vec3(0.11, 0.27, 0.21) * (0.8 + 0.4*t), moss);
+        if (up * mouth > 0.0) {
+          float shore = 1.0 - smoothstep(58.0, 68.0, length(vW.xz));
+          float moss = up * mouth * smoothstep(0.35, 0.6, vnoise(vW.xz/2.3) * 0.6 + shore * 0.7);
+          // Масштаб и координаты дерна на пороге совпадают с берегом в terrain.js.
+          float grass = texture2D(uGrass, vW.xz*0.12).r;
+          vec3 turf = mix(vec3(0.11, 0.27, 0.21), vec3(0.22, 0.47, 0.38), shore);
+          c = mix(c, turf * (0.15 + grass*1.2 + 0.25*t), moss);
+        }
         // прожилки: только пятнами и почти не на полу
         float zone = smoothstep(0.66, 0.8, vnoise(vW.xz/13.0 + vec2(vW.y*0.071, -vW.y*0.049))) * (1.0 - 0.85*up) * (1.0 - mouth);
         if (zone > 0.0) {
@@ -269,9 +286,10 @@ function pitFloor() {
 }
 
 // ---- сборка: сразу только план; поле и сетка — понемногу (caveTick) ----
-export function buildMines(scene) {
+export const minePlan = () => buildCave2(CAVE_SEED, { tube: tubeField });
+export function buildMines(scene, background = false) {
   const t0 = performance.now();
-  W = buildCave2(CAVE_SEED, { tube: tubeField });
+  W = minePlan();
   const P = W.plan.pit;
   Object.assign(PIT, { x: P.c[0], z: P.c[2], rx: P.r[0], rz: P.r[2], ca: 1, sa: 0, cloud: P.cloud });
   if (U.uPit) { U.uPit.value.set(PIT.x, PIT.z, 1, 0); U.uPitR.value.set(PIT.rx, PIT.rz, PIT.cloud, 0); }
@@ -282,41 +300,73 @@ export function buildMines(scene) {
   (W.plan.hints || []).slice(0, 8).forEach((h, i) => HINT_U[i].set(h.p[0], h.p[1], h.p[2], h.r));
   DOMES = (W.plan.domes || []).map((d) => ({ ...d, R: Math.max(d.rx, d.rz) }));
   scene.add(group);
-  J = sparseJob(W, CELL);
-  buildMines.world = W; buildMines.job = J;
+  workerPending = background;
+  buildMines.world = W;
   buildMines.stats = { seed: CAVE_SEED, boulders: W.boulders.length, ms: Math.round(performance.now() - t0) };
   return buildMines.stats;
 }
-buildMines.finish = () => caveTick(Infinity);
+// Если воркер недоступен, тот же генератор можно продвигать короткими шагами.
+export function fallbackMines() { workerPending = false; }
+export function mineProgress(value) { workerProgress = value; }
+export function receiveMines(packet) {
+  if (!workerPending) return;
+  workerPending = false;
+  field = bindGrid(packet.field);
+  parts = packet.parts.values();
+  Object.assign(buildMines.stats, packet.stats, { worker: true });
+}
 
-// шаг стройки: ms — сколько можно потратить в этом кадре. true — пещера готова
+export function mineStats(j) {
+  return { evals: j.evals, bricks: j.bricks, tris: j.idx.length / 3 };
+}
+
+// Не показываем разрозненные куски, пока не готовы и пол, и все стены.
 export function caveTick(ms) {
   if (G) return true;
-  if (!J) return false;
-  if (!J.step(ms)) return false;
-  const t0 = performance.now();
-  G = J.G;
-  makeMeshes();
-  setMineSpace(caveSpace);
-  Object.assign(buildMines.stats, { evals: J.evals, bricks: J.bricks, chunks: meshes.length, tris: J.idx.length / 3, meshMs: Math.round(performance.now() - t0) });
-  console.log('> пещера готова', JSON.stringify(buildMines.stats));
-  return true;
+  if (!W || workerPending) return false;
+  const start = performance.now();
+  if (!parts) {
+    job ||= sparseJob(W, CELL);
+    if (!job.step(ms)) return false;
+    field = job.G;
+    Object.assign(buildMines.stats, mineStats(job), { worker: false });
+    parts = mineParts(W, job);
+    job = null;
+  }
+  material ||= caveMaterial();
+  while (performance.now() - start < ms) {
+    const {value, done} = parts.next();
+    if (done) {
+      parts = null;
+      G = field;
+      setMineSpace(caveSpace);
+      buildMines.meshes = meshes;
+      buildMines.stats.chunks = meshes.length;
+      console.log('> пещера готова', JSON.stringify(buildMines.stats));
+      return true;
+    }
+    if (value) installPart(value);
+  }
+  return false;
 }
-export const caveProgress = () => (G ? 1 : J ? J.progress() : 0);
+export const caveProgress = () => G ? 1 : parts ? .98 : job ? job.progress() * .97 : workerProgress;
+buildMines.finish = () => { fallbackMines(); return caveTick(Infinity); };
 
 // треугольники — по кускам 30 м (по центру треугольника), у каждого куска свои вершины (индексная сетка)
-function makeMeshes() {
-  const pos = J.pos, nor = J.nor, ao = J.ao, who = J.who, idx = J.idx, b = G.b, buckets = new Map();
+export function* mineParts(W, J) {
+  const pos = J.pos, nor = J.nor, ao = J.ao, who = J.who, idx = J.idx, b = J.G.b, buckets = new Map();
   for (let t = 0; t < idx.length; t += 3) {
+    if (t % 6144 === 0) yield null;
     const a = idx[t] * 3, b1 = idx[t + 1] * 3, c1 = idx[t + 2] * 3;
     const cx = (pos[a] + pos[b1] + pos[c1]) / 3, cy = (pos[a + 1] + pos[b1 + 1] + pos[c1 + 1]) / 3, cz = (pos[a + 2] + pos[b1 + 2] + pos[c1 + 2]) / 3;
     if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz, Math.max(pos[a + 1], pos[b1 + 1], pos[c1 + 1]))) continue;
+    if (cx > UW_JX + 6 && cy < -335 && Math.abs(cz + 205) < 30) continue;   // конец нижнего хода: дальше щель главной локации (underworld.js)
     const key = Math.floor((cx - b.x[0]) / CHUNK) + ',' + Math.floor((cy - b.y[0]) / CHUNK) + ',' + Math.floor((cz - b.z[0]) / CHUNK);
     let l = buckets.get(key); if (!l) buckets.set(key, l = []);
     l.push(idx[t], idx[t + 1], idx[t + 2]);
   }
   const slick = new Set((W.plan.domes || []).map((d) => d.id));
-  const material = caveMaterial(), remap = new Int32Array(pos.length / 3).fill(-1);
+  const remap = new Int32Array(pos.length / 3).fill(-1);
   for (const list of buckets.values()) {
     const vs = [];
     for (const v of list) if (remap[v] < 0) { remap[v] = vs.length; vs.push(v); }
@@ -332,18 +382,21 @@ function makeMeshes() {
     const ix = n > 65535 ? new Uint32Array(list.length) : new Uint16Array(list.length);
     for (let i = 0; i < list.length; i++) ix[i] = remap[list[i]];
     for (const v of vs) remap[v] = -1;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(q, 3));
-    g.setAttribute('aB', new THREE.BufferAttribute(ab, 3));
-    g.setIndex(new THREE.BufferAttribute(ix, 1));
-    const m = chunkMesh(g, material);
-    m.userData.mine = true; m.userData.r = g.boundingSphere.radius;
-    m.userData.corr = nearCorridor(m.position, m.userData.r);
-    m.layers.set(1);                                    // слой «под землёй» (main.js setupZones: L_UNDER)
-    group.add(m); meshes.push(m);
+    yield {p, q, ab, ix};
   }
-  buildMines.meshes = meshes;
+}
+function installPart({p, q, ab, ix}) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(q, 3));
+  g.setAttribute('aB', new THREE.BufferAttribute(ab, 3));
+  g.setIndex(new THREE.BufferAttribute(ix, 1));
+  const m = chunkMesh(g, material);
+  m.userData.mine = true; m.userData.r = g.boundingSphere.radius;
+  m.userData.corr = nearCorridor(m.position, m.userData.r);
+  m.layers.set(1);                                    // слой «под землёй» (main.js setupZones: L_UNDER)
+  group.add(m); meshes.push(m);
+  m.visible = false;
 }
 // дальние куски не рисуем: в пещере темно и дымно, дальше ~100 м всё равно ничего не видно.
 // Кроме прямых ходов от озера: вдоль них взгляд от входа уходит на 130 м и дальше, и на месте

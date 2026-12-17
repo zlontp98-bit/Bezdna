@@ -51,8 +51,8 @@ function chestParts() {
 }
 
 export class Chests {
-  constructor(scene, stacks, trees, player, inv, world, toast) {
-    this.stacks = stacks; this.trees = trees; this.player = player; this.inv = inv; this.world = world; this.toast = toast;
+  constructor(scene, stacks, trees, player, world, toast) {
+    this.stacks = stacks; this.trees = trees; this.player = player; this.world = world; this.toast = toast;
     const { body, lid, H, Dp } = chestParts(), M = propMaterial();
     this.root = new THREE.Group();
     this.root.add(new THREE.Mesh(body, M));
@@ -70,16 +70,15 @@ export class Chests {
     world.on((ev) => {
       if (ev.type === 'chestSpawned') { this.set(ev.chest, false); toast('📦 На одном из островков над бездной появился старый ящик'); }
       if (ev.type === 'chestOpened' && this.c && ev.id === this.c.id) {
-        this.c.opened = ev.at; this.anim = 'open'; this.t = 0; sfx('chest');
+        if (ev.empty) {
+          this.c.opened = ev.at; this.anim = 'open'; this.t = 0;
+        }
+        sfx('chest');
         if (ev.by === world.me) {
-          const got = [];
-          for (const id in ev.loot) {
-            // инструмент, который уже есть, второй раз не кладём (кирка одна)
-            if (ITEMS[id].max === 1 && inv.count(id) > 0) continue;
-            if (inv.add(id, ev.loot[id]) < ev.loot[id]) { got.push(`${ITEMS[id].name} (не влезло)`); continue; }
-            got.push(`${ITEMS[id].name}`);
-          }
-          toast(got.length ? `🗝️ В старом ящике: ${got.join(', ')}` : 'Инвентарь полон — ящик пуст для тебя');
+          const names = items => Object.entries(items).map(([id,n]) => ITEMS[id].name + (n > 1 ? ' ×' + n : '')).join(', ');
+          const got = names(ev.loot), left = names(ev.left);
+          const msg = got ? '+' + got : left ? 'Инвентарь полон' : 'Эти вещи уже есть';
+          toast(left ? msg + ' · В ящике осталось: ' + left : msg);
         }
       }
     });

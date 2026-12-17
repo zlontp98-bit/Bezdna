@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="wire">
+      <stop stop-color="#ae402c"/><stop offset=".22" stop-color="#ff9b4c"/>
+      <stop offset=".36" stop-color="#ffdc89"/><stop offset=".5" stop-color="#ff9346"/>
+      <stop offset=".82" stop-color="#cf4e27"/><stop offset="1" stop-color="#742631"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#af622f"/><stop offset=".3" stop-color="#ffd776"/>
+      <stop offset=".58" stop-color="#bd773e"/><stop offset="1" stop-color="#693426"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#19182b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="none" stroke-width="10" d="M55 50C101 53 60 86 89 78"/>
+    <path fill="none" stroke="#ff9c4a" stroke-width="5" d="M55 50C101 53 60 86 89 78"/>
+    <g transform="rotate(32 48 48)">
+      <path fill="url(#edge)" d="M18 68Q22 51 78 68V76C78 91 18 91 18 76Z"/>
+      <ellipse cx="48" cy="68" rx="30" ry="10" fill="#b77038"/>
+      <path fill="url(#wire)" d="M24 24H72V65C72 79 24 79 24 65Z"/>
+      <g fill="none" stroke="#742d26" stroke-width="3">
+        <path d="M25 33Q48 48 71 33M25 41Q48 56 71 41M25 49Q48 64 71 49M25 57Q48 72 71 57"/>
+      </g>
+      <path d="M26 56Q52 53 70 33" fill="none" stroke="#842d25" stroke-width="8"/>
+      <path d="M26 56Q52 53 70 33" fill="none" stroke="#ffab51" stroke-width="4"/>
+      <path d="M18 18H78V26C78 42 18 42 18 26Z" fill="url(#edge)"/>
+      <ellipse cx="48" cy="18" rx="30" ry="11" fill="#ffca70"/>
+      <path d="M23 18Q28 10 54 11" fill="none" stroke="#fff4bf" stroke-width="3"/>
+      <ellipse cx="48" cy="18" rx="12" ry="5" fill="#492634" stroke-width="3"/>
+      <path d="M25 26L27 32M27 77L32 83M66 28L65 33" stroke="#643326" stroke-width="2"/>
+    </g>
+  </g>
+</svg>

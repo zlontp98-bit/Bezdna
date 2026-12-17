@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.min.js';
 import { heightAt } from './terrain.js';
+import { lantern } from './lodge.js';
 import { part, merge, T, propMaterial } from './flora.js';
 
 // Лагерь исследователя у места старта: палатка, костёр, указатель, ящики.
@@ -38,13 +39,24 @@ export function buildCamp(scene, spawn) {
   // бревно-скамья
   put(cyl(0.24, 0.27, 2.3, 8), wood, -1.5, 1.3, 0.2, {}, 1, 1, 1, 0.7, Math.PI / 2);
   colliders.push({ x: cx - 1.5, z: cz + 1.3, r: 0.75 });
-  // ящики и бочка
-  put(box(0.8, 0.8, 0.8), wood, 1.9, -2.3, 0.38, {}, 1, 1, 1, 0.3);
-  put(box(0.6, 0.6, 0.6), 0xa06c44, 2.1, -2.2, 1.06, {}, 1, 1, 1, 0.9);
-  put(box(0.84, 0.08, 0.84), woodD, 1.9, -2.3, 0.6, {}, 1, 1, 1, 0.3);
-  put(cyl(0.34, 0.3, 0.9, 9), 0x7b5a3c, 3.0, -2.6, 0.43);
-  put(cyl(0.355, 0.355, 0.07, 9), 0x4a4a55, 3.0, -2.6, 0.65);
-  colliders.push({ x: cx + 2.0, z: cz - 2.3, r: 0.7 }, { x: cx + 3.0, z: cz - 2.6, r: 0.4 });
+  // Склад лагеря. Короба с накладками хорошо отличаются от бочек с добычей.
+  const crate = (x,z,h,k,a) => {
+    const y = heightAt(cx+x,cz+z) + h;
+    const board = (dx,dy,dz,w,b,d,c) => parts.push(part(box(w*k,b*k,d*k), c, {
+      m:T(x+(dx*Math.cos(a)+dz*Math.sin(a))*k, y+dy*k, z+(dz*Math.cos(a)-dx*Math.sin(a))*k,1,1,1,a)
+    }));
+    board(0,0,0,1,1,1,wood);
+    for(const side of [-1,1]) {
+      board(0,side*.405,0,1.06,.105,1.06,woodD);
+      board(0,side*.34,0,1.025,.035,1.025,0xd3984b);
+      board(side*.36,0,0,.052,1.02,1.02,0x354854);
+      board(0,0,side*.36,1.02,1.02,.052,0x354854);
+    }
+  };
+  crate(1.9,-2.3,.38,.8,.3);
+  crate(2.02,-2.26,1.09,.6,.87);
+  crate(2.89,-2.56,.36,.78,-.12);
+  colliders.push({ x: cx + 2.0, z: cz - 2.3, r: 0.7 }, { x: cx + 2.89, z: cz - 2.56, r: 0.4 });
   blobs.push({ x: cx + 2.3, z: cz - 2.4, r: 1.6, h: 0.5 });
   // указатель в сторону провала
   put(cyl(0.06, 0.08, 2.1, 6), woodD, -4.2, -1.2, 1.0);
@@ -54,8 +66,7 @@ export function buildCamp(scene, spawn) {
   // фонарь на столбике
   put(cyl(0.05, 0.07, 1.7, 6), woodD, -2.6, 3.4, 0.85);
   put(box(0.5, 0.06, 0.06), woodD, -2.4, 3.4, 1.66);
-  put(box(0.2, 0.28, 0.2), 0xffe9a0, -2.18, 3.4, 1.44, { glow: 1 });
-  put(box(0.24, 0.05, 0.24), 0x4a4a55, -2.18, 3.4, 1.6);
+  lantern(parts,-2.18,heightAt(cx-2.6,cz+3.4)+1.4,3.4,0.82);
   colliders.push({ x: cx - 2.6, z: cz + 3.4, r: 0.15 });
 
   const mesh = new THREE.Mesh(merge(parts), propMaterial());

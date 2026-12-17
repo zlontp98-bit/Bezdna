@@ -1,26 +1,29 @@
 import { iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
-// Крафт. Кнопка на экране с самого начала; пока ни один чертёж не изучен — «Крафты пока не изучены».
-// Чертёж покупается у строителя свёртком, свёрток изучается кнопкой действия, когда он в руке.
-// Изученные рецепты — у игрока в мире (сохраняются; с сервером — за аккаунтом).
+// Базовые рецепты остаются у всех игроков, исследования дополняют их.
 export class Crafting {
   constructor(inv, world, toast) {
     this.inv = inv; this.world = world; this.toast = toast;
-    // Чертежей больше нет: все рецепты доступны сразу
-    this.known = Object.keys(RULES.recipes);
+    const update = (known) => {
+      this.known = Object.keys(RULES.recipes).filter(id => !RULES.recipes[id].study || known.includes(id));
+    };
+    update(world.snapshot().known);
     world.on((ev) => {
       if (ev.by !== world.me) return;
       if (ev.type === 'boughtBlueprint') { inv.add(ev.item, 1); toast(`−${ev.price} ✨  📜 ${RULES.recipes[ev.what].name}: чертёж получен`); }
+      if (ev.type === 'researched') {
+        update(ev.known);
+        if (this.onChange) this.onChange();
+      }
       if (ev.type === 'learned') {
-        this.known = ev.known;
+        update(ev.known);
         inv.remove(RULES.blueprints[ev.what].item, 1);
         toast(`📖 Изучено: ${RULES.recipes[ev.what].name}. Открой крафт`);
         if (this.onChange) this.onChange();
       }
       if (ev.type === 'crafted') {
-        for (const id in ev.cost) inv.remove(id, ev.cost[id]);
-        inv.add(ev.what, 1);
+        if (!inv.craft(ev.what, ev.cost)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
         toast(`${RULES.recipes[ev.what].name} — готово! Коснись слота, чтобы взять в руку`);
         if (this.onChange) this.onChange();
       }
@@ -30,9 +33,7 @@ export class Crafting {
   heldBlueprint() { return null; } // чертежей нет
   learn() { const w = this.heldBlueprint(); if (w) this.world.send({ type: 'learn', what: w }); }
   canMake(what) {
-    const c = RULES.recipes[what].cost;
-    for (const id in c) if (this.inv.count(id) < c[id]) return false;
-    return !this.inv.count(what); // вещь одна: вторую не делаем
+    return this.known.includes(what) && !!this.inv.planCraft(what, RULES.recipes[what].cost).slots;
   }
   make(what) { if (this.known.includes(what) && this.canMake(what)) this.world.send({ type: 'craft', what }); }
   // строки для окна крафта
@@ -40,7 +41,8 @@ export class Crafting {
     return this.known.map((what) => {
       const r = RULES.recipes[what];
       const need = Object.keys(r.cost).map((id) => `${iconInline(id)} ${this.inv.count(id)}/${r.cost[id]}`).join('  ');
-      return { what, name: r.name, icon: iconHtml(what), need, can: this.canMake(what), have: this.inv.count(what) > 0 };
+      const { slots, have, full } = this.inv.planCraft(what, r.cost);
+      return { what, name: r.name, icon: iconHtml(what), need, can: !!slots, have, full };
     });
   }
 }

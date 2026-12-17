@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Бездна — главная локация под пещерами (макет)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .lb { position: fixed; transform: translate(-50%, -100%); color: #fff; font-size: 15px; font-weight: 600; background: rgba(0,0,0,.62); padding: 3px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+  .lb::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 14px; background: rgba(255,255,255,.8); }
+  #cap { position: fixed; left: 12px; bottom: 12px; color: #fff; font-size: 17px; background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap"></div>
+<script type="module">
+// Адрес: glubina.html#v=A|B&view=entry|top|beam|mtn|side
+import * as THREE from './vendor/three.min.js';
+import { buildUnderworld, hero } from './src/mock/underworld.js';
+
+const q = new URLSearchParams(location.hash.slice(1));
+const v = q.get('v') || 'A', view = q.get('view') || 'entry';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1c3a3c);
+scene.fog = new THREE.FogExp2(0x4f8a84, view === 'top' ? 0 : +(q.get('fog') || (view === 'close' || view === 'mtn' ? 0.004 : 0.0019)));
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 5000);
+const L = new THREE.TextureLoader(), T = (f) => Object.assign(L.load('./assets/' + f), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
+const tex = { grass: T('grass.jpg'), rock: T('rock_mtn.jpg') };
+scene.add(new THREE.HemisphereLight(0x9fe0d0, 0x24301c, 0.7));
+renderer.toneMappingExposure = 1.1;
+
+const W = buildUnderworld(scene, v, tex), P = W.T.P;
+const labels = [];
+const label = (text, p) => labels.push({ text, p: new THREE.Vector3(...p) });
+const isA = !!P.R;
+const at = (x, z, dy = 0) => [x, W.T.H(x, z) + dy, z];
+
+// герои для масштаба
+const heroes = [];
+const H = (x, z) => { const h = hero(...at(x, z)); scene.add(h); heroes.push(h); return h; };
+
+let cap = '';
+if (view === 'top') {
+  W.ceil.visible = false; scene.fog = null;
+  camera.fov = 45; camera.position.set(0, 1500, 1); camera.lookAt(0, 0, 0);
+  for (const m of W.marks) label(m.name, m.p);
+  label('луч и руины', [P.beam[0], 60, P.beam[1]]);
+  if (isA) {
+    label('луг и рощи', at(-130, 110, 10)); label('кольца-террасы', at(230, -150, 10));
+    P.mtn.forEach((M, i) => label('горы ' + (i + 1), at(Math.cos(M.th) * 350, Math.sin(M.th) * 350, 20)));
+    label('карниз вниз по стене', W.path[Math.floor(W.path.length * 0.5)]);
+  } else {
+    label('озеро и остров', [0, 40, 95]); label('хребет', at(0, -220, 20)); label('хребет', at(0, 220, 20)); label('террасы', at(420, 0, 10)); label('террасы', at(-420, 0, 10));
+  }
+  cap = P.name + ' — вид сверху, свод снят';
+} else if (view === 'side') {
+  W.ceil.material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
+  renderer.localClippingEnabled = true;
+  scene.traverse((o) => { if (o.isMesh && o !== W.ceil && o.material && !o.material.clippingPlanes) o.material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)]; });
+  scene.fog = null; scene.background.set(0x1a1c22);
+  camera.fov = 30; const ex = isA ? P.R : P.LX; camera.position.set(0, 110, ex * 2.5); camera.lookAt(0, 100, 0);
+  label('свод ≈ −360 м', [isA ? -150 : -300, W.T.C(isA ? -150 : -300, 0) + 8, 0]);
+  label('луг ≈ −560 м', [isA ? -100 : -200, W.T.H(isA ? -100 : -200, 0) + 6, 0]);
+  label('луч', [P.beam[0], 120, 0]);
+  const e = W.marks.find((m) => m.entry); label('вход из пещеры', e.p);
+  cap = P.name + ' — разрез сбоку: высота ~200 м';
+} else if (view === 'entry') {
+  const p = W.path[0], e = W.marks.find((m) => m.entry);
+  const h = new THREE.Vector3(...p);
+  scene.add(hero(p[0] + (isA ? 0 : 6), p[1], p[2] + (isA ? -6 : 0)));
+  const back = isA ? new THREE.Vector3(p[0], 0, p[2]).normalize() : new THREE.Vector3(-1, 0, 0);
+  camera.position.copy(h).addScaledVector(back, 3).add(new THREE.Vector3(0, 5, 0));
+  camera.lookAt(P.beam[0], 40, P.beam[1]);
+  for (const m of W.marks) if (!m.entry) label(m.name, m.p);
+  label('луч', [P.beam[0], 110, P.beam[1]]);
+  cap = P.name + ' — первый взгляд: выход из завала на балкон (≈ −370 м)';
+} else if (view === 'beam') {
+  const [bx, bz] = P.beam, x = bx + (isA ? -150 : -170), z = bz + (isA ? 90 : 60);
+  H(x + 4, z - 2); H(x + 7, z + 1);
+  camera.position.set(...at(x - 6, z + 5, 3)); camera.lookAt(bx, 60, bz);
+  label('руины под лучом', [bx, W.T.H(bx, bz) + 22, bz]);
+  cap = P.name + ' — на лугу: свет как днём';
+} else if (view === 'mtn') {
+  let x, z, tx, tz, ty;
+  if (isA) { const M = P.mtn[0], a = M.th + 0.12; x = Math.cos(a) * 150; z = Math.sin(a) * 150; const pk = M.peaks[0]; tx = Math.cos(M.th + pk[0]) * pk[1]; tz = Math.sin(M.th + pk[0]) * pk[1]; ty = pk[2] * 0.6; }
+  else { x = 60; z = -110; tx = 60; tz = -260; ty = 90; }
+  const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz);
+  const hx = x + dx / d * 60, hz = z + dz / d * 60; H(hx, hz); H(hx + 2, hz + 1.5);
+  camera.position.set(x - dz / d * 4, W.T.H(x, z) + 14, z + dx / d * 4); camera.lookAt(tx, ty * 0.75, tz);
+  label('герой', at(hx, hz, 2.6));
+  for (const m of W.marks) if (!m.entry) { const dd = Math.hypot(m.p[0] - x, m.p[2] - z); if (dd < 400) label(m.name, m.p); }
+  cap = P.name + ' — горы как в PEAK: груды плит 20–90 м, наверху подъём выше';
+}
+if (view === 'close') {
+  // среди камней горы 1, на средней высоте: как кадр PEAK «глыбы в тумане»
+  const M = P.mtn[0], cand = W.rocks.filter((r) => r.r > 14 && r.y > 45 && r.y < 90 && Math.abs(Math.atan2(r.z, r.x) - M.th) < 0.4).sort((a, b) => a.y - b.y);
+  const r = cand[+(q.get('k') || 0) % cand.length], out = new THREE.Vector3(r.x, 0, r.z).normalize();
+  const top = (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 400, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(scene.getObjectByName('peaks'))[0]; return h ? h.point.y : W.T.H(x, z); };
+  const hx = r.x - out.x * 4, hz = r.z - out.z * 4, hy = top(hx, hz); scene.add(hero(hx, hy, hz));
+  camera.position.set(hx + out.x * 9 + out.z * 3, hy + 3.5, hz + out.z * 9 - out.x * 3); camera.lookAt(hx - out.x * 60, hy - 12, hz - out.z * 60);
+  cap = P.name + ' — среди камней горы, на высоте ~' + Math.round(hy) + ' м';
+}
+document.getElementById('cap').textContent = cap;
+
+function frame() {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.render(scene, camera);
+  document.querySelectorAll('.lb').forEach((e) => e.remove());
+  for (const l of labels) {
+    const s = l.p.clone().project(camera); if (s.z > 1 || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
+    const d = document.createElement('div'); d.className = 'lb'; d.textContent = l.text;
+    d.style.left = ((s.x + 1) / 2 * innerWidth) + 'px'; d.style.top = ((1 - s.y) / 2 * innerHeight - 14) + 'px'; document.body.appendChild(d);
+  }
+  window.__ready = true;
+}
+THREE.DefaultLoadingManager.onLoad = () => frame();
+setTimeout(frame, 50);
+</script>
+</body>
+</html>

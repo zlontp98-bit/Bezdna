@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Inventory } from '../game/src/inventory.js';
+import { Crafting } from '../game/src/craft.js';
+import { World, RULES } from '../game/src/world.js';
+import { RESPAWN_MS, STUDIES } from '../game/src/workshop.js';
+
+function game(data = new Map()) {
+  const store = { get: (k,d) => data.get(k) ?? d, set: (k,v) => data.set(k,v) };
+  const inv = new Inventory(store);
+  const world = new World(store, inv);
+  const craft = new Crafting(inv, world, () => {});
+  world.now = () => world.offset + 500000;
+  const station = (what, action = 'research') => world.send({type:'workshop',what,action});
+  const salvage = (site,action='break') => world.send({type:'salvage',site,action});
+  function build(what) {
+    world.send({type:'build',what});
+    world.offset += RULES.build[what].ms;
+  }
+  return {inv, world, craft, data, salvage, build, station};
+}
+
+test('Взятая часть добычи не дублируется, остаток переживает перезапуск, отсчёт начинается с пустого мешка', () => {
+  const g = game();
+  g.inv.add('glub',99);
+  g.inv.add('stone',14*20);
+  g.salvage(0);
+  g.salvage(0,'take');
+  assert.equal(g.inv.count('glub'),100);
+  const h = game(g.data);
+  h.world.offset = RESPAWN_MS * 2;
+  h.salvage(0);
+  assert.equal(h.world.snapshot().salvage.sites[0].left.glub,1);
+  h.inv.remove('stone',80);
+  h.salvage(0,'take');
+  h.salvage(0,'take');
+  assert.equal(h.inv.count('glub'),101);
+  assert.equal(h.inv.count('coil'),1);
+  h.salvage(0);
+  assert.equal(h.world.snapshot().salvage.sites[0].cycle,1);
+  h.world.offset += RESPAWN_MS;
+  h.salvage(0);
+  assert.equal(h.world.snapshot().salvage.sites[0].cycle,2);
+});
+
+test('Борода платит за три разных места один раз. После задания можно исследовать и собрать деталь', () => {
+  const g = game();
+  for (const i of [0,1,1]) {
+    g.salvage(i);
+    g.salvage(i,'take');
+  }
+  const claim = () => g.world.send({type:'contract'});
+  claim();
+  assert.equal(g.inv.count('stone'),0);
+  g.salvage(2);
+  g.salvage(2,'take');
+  claim();
+  claim();
+  assert.equal(g.inv.count('stone'),8);
+  assert.equal(g.inv.count('glub'),6);
+  assert.equal(g.inv.count('coil'),3);
+  assert(!g.craft.canMake('gear'));
+  g.world.send({type:'craft',what:'gear'});
+  g.world.send({type:'learn',what:'gear'});
+  g.station('gear');
+  assert.equal(g.inv.count('gear'),0);
+  assert.equal(g.inv.count('glub'),6);
+  g.build('house');
+  g.station('gear');
+  assert.equal(g.inv.count('glub'),0);
+  const h = game(g.data);
+  h.world.send({type:'contract'});
+  assert.equal(h.inv.count('stone'),8);
+  assert(h.craft.canMake('gear'));
+  h.craft.make('gear');
+  assert.equal(h.inv.count('gear'),1);
+  assert.equal(h.inv.count('coil'),1);
+  assert(h.craft.known.includes('hammer'));
+  assert(h.craft.known.includes('sail'));
+});
+
+test('Вклад нельзя потерять при полном рюкзаке, второй уровень даёт бонус к разбору', () => {
+  const g = game();
+  g.build('house');
+  g.inv.add('gear',1);
+  g.inv.add('log',280);
+  g.station('gear','recycle');
+  assert.equal(g.inv.count('gear'),1);
+  assert.equal(g.inv.count('glub'),0);
+  g.inv.remove('log',40);
+  g.station('gear','recycle');
+  assert.equal(g.inv.count('glub'),5);
+  assert.equal(g.inv.count('stone'),2);
+  g.inv.add('coil',2);
+  g.station('coil','recycle');
+  assert.equal(g.inv.count('glub'),8);
+  g.build('hall');
+  g.station('coil','recycle');
+  assert.equal(g.inv.count('glub'),12);
+  assert.equal(g.inv.count('coil'),0);
+});
+
+test('Плата за исследования списывается однократно, эффект и рецепт остаются, зал нужен только для посадки', () => {
+  const g = game();
+  g.inv.add('glub',80);
+  g.inv.add('dust',8);
+  g.inv.add('berry',5);
+  g.inv.add('shroom',1);
+  g.inv.add('coil',4);
+  g.build('house');
+  g.station('landing');
+  assert.equal(g.inv.count('glub'),80);
+  for (const id of ['grip','ration']) { g.station(id); g.station(id); }
+  assert.equal(g.inv.count('glub'),66);
+  assert.equal(g.inv.count('coil'),2);
+  g.craft.make('ration');
+  assert.equal(g.inv.count('ration'),1);
+  g.world.send({type:'build',what:'hall'});
+  g.station('landing');
+  assert.equal(g.inv.count('glub'),66);
+  g.world.offset += RULES.build.hall.ms;
+  g.station('landing');
+  const h = game(g.data);
+  assert.deepEqual(h.world.snapshot().known,['grip','ration','landing']);
+  assert.equal(h.inv.count('glub'),66-STUDIES.landing.cost.glub);
+  assert.equal(h.inv.count('dust'),4);
+});

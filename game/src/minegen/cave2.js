@@ -104,7 +104,7 @@ export function buildCave2(seed = 3, opts = {}) {
   for (const k of ['A', 'B']) segs.push({ a: lerp(ANCHORS[k].mouth, ANCHORS[k].end, 0.06), b: ANCHORS[k].end, hw: 6.5, hh: 9, kind: 'tunnel' });
   // колодец: выход нижней линии на его край, внизу — короткий ход, кончается завалом
   const W = P.well;
-  segs.push({ a: [-112, -352, -212], b: [-80, -353, -205], hw: 6, hh: 7, kind: 'line', bottom: true });   // низ спуска → ход, кончается завалом
+  segs.push({ a: [-112, -352, -212], b: [-56, -353, -205], hw: 6, hh: 7, kind: 'line', bottom: true });   // низ спуска → ход; с 08.12 он выходит щелью в главную локацию (underworld.js, стык у x = −64)
   const rD = rng(seed * 613 + 19);
   for (const s of segs) if (s.desc && s.a[1] - s.b[1] > 1) {
     const drop = s.a[1] - s.b[1], n = Math.max(2, Math.round(drop / 1.6)), w = Array.from({ length: n }, () => 0.5 + rD() * 1.5), sw = w.reduce((a, b) => a + b, 0);
@@ -430,7 +430,7 @@ export function buildCave2(seed = 3, opts = {}) {
   {   // (30.11) каскад глыб в колодце убран вместе с колодцем
     // внизу: завал в конце хода (будущий вход дальше)
     const e = [-80, -354, -205];
-    const b = add(1, 6, e[0], 0, e[2], { cuts: [], lump: 0.06 }); b.rx = 6; b.rz = 7; b.ry = 5; b.y = e[1] + 3;
+    const b = add(1, 6, e[0], 0, e[2], { cuts: [], lump: 0.06 }); b.rx = 6; b.rz = 7; b.ry = 5; b.y = e[1] - 60;   // 08.12: завал разобран (глыба ушла в породу ниже поля) — ход ведёт в главную локацию
   }
 
   // ---- ускорение: корзины 16 м по xz для ходов, залов и глыб ----

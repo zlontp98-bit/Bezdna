@@ -4,11 +4,22 @@
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 export const ITEMS = {
+  glub: { name: 'Глуб', icon: '🌀', max: 100, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки у троп, исследуй находки в доме у костра' },
+  coil: { name: 'Катушка', icon: '🧵', max: 20, art: 'svg', tip: 'Из бочек. Пригодится для исследований и шестерёнок. Лишние можно разобрать на Глуб' },
+  ration: { name: 'Походный паёк', icon: '🍱', max: 10, art: 'svg', tip: 'Восстанавливает 35 здоровья и 60 выносливости' },
   axe:    { name: 'Топор',   icon: '🪓', max: 1, tool: true, tip: 'Рубит деревья: возьми в руку и подойди к стволу' },
   berry:  { name: 'Ягоды',   icon: '🫐', max: 20, tip: 'Растут на некоторых кустах. Строитель покупает их. Съесть: +10 здоровья' },
-  gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Деталь старого механизма. Находится в ящиках на островках. Нужна для улучшения дома' },
+  gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Нужна для зала гильдии. Ищи на островках или изучи рецепт в доме у костра' },
   log:    { name: 'Бревно',  icon: '🪵', max: 20, tip: 'Древесина. С одного дерева — три бревна' },
+  twig:   { name: 'Веточка', icon: '🌱', max: 30, art: 'svg', tip: 'Побеги в роще у луча отрастают за 2 минуты. Из трёх веточек можно сделать бревно' },
+  bellfruit: { name: 'Звоногруша', icon: '🍐', max: 5, tool: true, art: 'svg', tip: 'Выбери плод и нажми кнопку действия. Хват не расходует выносливость 8 секунд' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
+  hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
+  fiber: { name:'Лунное волокно', icon:'🌿', max:30, art:'svg', tip:'Собирай зелёные пучки на тропах. Из волокна плетут верёвки и паруса' },
+  pollen: { name:'Звёздная пыльца', icon:'🌸', max:20, art:'svg', tip:'Розовые цветы в Перевёрнутом лесу и у святилища' },
+  spring: { name:'Прыгучий гриб', icon:'🪷', max:5, art:'svg', tip:'Используй, затем прыгни в течение 15 с. Можно взять уступ в 5 м' },
+  sail: { name:'Пузырь-парус', icon:'🫧', max:5, art:'svg', tip:'Раскрой перед падением или в воздухе. Замедляет спуск на 7 с' },
+  echo: { name:'Эхо-семя', icon:'🐚', max:5, art:'svg', tip:'На 20 с подсвечивает находки поблизости даже сквозь камень' },
   spear:  { name: 'Копьё',   icon: '🗡️', max: 1, tool: true, tip: 'Сделано своими руками. Пригодится, когда в бездне появятся жители' },
   stone:  { name: 'Камень',  icon: '🪨', max: 20, tip: 'Материал для построек' },
   shroom: { name: 'Гриб',    icon: '🍄', max: 20, tip: 'Светится в темноте. Растёт на глыбах глубже −75 м, большие — у озера. Съесть: +15 здоровья и +30 выносливости' },
@@ -28,7 +39,9 @@ export const ITEMS = {
 };
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
-const imgSrc = (id) => `./assets/items/${id}.png`;
+// Лиана — значок действия в мире, в рюкзак её положить нельзя.
+const ICONS = { ...ITEMS, vine: { icon: '🍃', art: 'svg' } };
+const imgSrc = (id) => `./assets/items/${id}.${ICONS[id].art || 'png'}`;
 // значок предмета для ячейки
 export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable="false">`; }
 // маленький значок внутри строки текста (стоимость рецепта и т.п.)
@@ -36,11 +49,32 @@ export function iconInline(id) { return `<img class="mi" src="${imgSrc(id)}" alt
 
 // Подписи вроде «+1 🪨 Камень»: эмодзи предметов заменяем теми же рисунками, что в инвентаре.
 // Остальной текст экранируем — результат безопасно вставлять через innerHTML.
-const EMO = Object.keys(ITEMS).map((id) => [new RegExp(ITEMS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
+const EMO = Object.keys(ICONS).map((id) => [new RegExp(ICONS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
 export function withIcons(text) {
   let t = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   for (const [re, id] of EMO) t = t.replace(re, iconInline(id));
   return t;
+}
+
+// Один и тот же порядок заполнения для обычной добычи и проверки крафта.
+function put(slots, id, n) {
+  const max = ITEMS[id].max;
+  for (const s of slots) if (s && s.id === id && s.n < max && n > 0) {
+    const k = Math.min(n, max - s.n); s.n += k; n -= k;
+  }
+  for (let i = 0; i < slots.length && n > 0; i++) if (!slots[i]) {
+    const k = Math.min(n, max); slots[i] = { id, n: k }; n -= k;
+  }
+  return n;
+}
+function take(slots, id, n) {
+  for (let i = slots.length - 1; i >= 0 && n > 0; i--) {
+    const s = slots[i];
+    if (!s || s.id !== id) continue;
+    const k = Math.min(n, s.n); s.n -= k; n -= k;
+    if (!s.n) slots[i] = null;
+  }
+  return n;
 }
 
 export class Inventory {
@@ -78,21 +112,49 @@ export class Inventory {
 
   // Положить n предметов; возвращает, сколько не поместилось
   add(id, n = 1) {
-    const max = ITEMS[id].max;
-    for (const s of this.slots) if (s && s.id === id && s.n < max && n > 0) { const k = Math.min(n, max - s.n); s.n += k; n -= k; }
-    for (let i = 0; i < this.slots.length && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, max); this.slots[i] = { id, n: k }; n -= k; }
-    this.changed();
-    return n;
+    const left = put(this.slots, id, n);
+    if (left < n) this.changed();
+    return left;
   }
   count(id) { return this.slots.reduce((a, s) => a + (s && s.id === id ? s.n : 0), 0); }
   remove(id, n = 1) {
-    for (let i = this.slots.length - 1; i >= 0 && n > 0; i--) {
-      const s = this.slots[i];
-      if (!s || s.id !== id) continue;
-      const k = Math.min(n, s.n); s.n -= k; n -= k;
-      if (s.n === 0) this.slots[i] = null;
-    }
+    if (take(this.slots, id, n) < n) this.changed();
+  }
+  // Расход может освободить место для результата даже в полном рюкзаке.
+  planCraft(id, cost) {
+    if (ITEMS[id].max === 1 && this.count(id)) return { have: true };
+    return this.planExchange(cost, { [id]: 1 });
+  }
+  planExchange(cost, reward) {
+    const slots = this.slots.map(s => s && { ...s });
+    for (const key in cost) if (take(slots, key, cost[key])) return {};
+    for (const key in reward) if (put(slots, key, reward[key])) return { full: true };
+    return { slots };
+  }
+  exchange(cost, reward) {
+    return this.applyPlan(this.planExchange(cost, reward));
+  }
+  craft(id, cost) {
+    return this.applyPlan(this.planCraft(id, cost));
+  }
+  applyPlan({ slots }) {
+    if (!slots) return false;
+    this.slots = slots;
+    this.pick = -1;
     this.changed();
+    return true;
+  }
+  // Содержимое одного ящика сохраняем вместе, включая частично взятые стопки.
+  collect(loot) {
+    const got = {}, left = {};
+    for (const [id, n] of Object.entries(loot)) {
+      if (ITEMS[id].max === 1 && this.count(id)) continue;
+      const rest = put(this.slots, id, n);
+      if (rest) left[id] = rest;
+      if (rest < n) got[id] = n - rest;
+    }
+    if (Object.keys(got).length) this.changed();
+    return { got, left };
   }
   get held() { return this.slots[this.active]; }
 
@@ -172,7 +234,7 @@ export function bindInventoryUI(inv, ui) {
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
   const eatOne = actEl.querySelector('.eatOne');
-  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id); });
+  eatOne.addEventListener('click', () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
   for (const b of [eatOne, dropOne, dropAll]) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 
   // выбросить всю стопку — со вторым касанием, чтобы не потерять нужное случайно

@@ -7,7 +7,9 @@
 // Решает «мир» (authority). Сейчас это LocalAuthority прямо в игре; потом его место займёт
 // сервер, а код игры не изменится: он и сейчас ничего не меняет сам, только просит и слушает.
 
+import { CONTRACT, RESPAWN_MS, SITES, STUDIES, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
+import * as B from './build/engine.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -44,8 +46,18 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
+    ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
+      .map(([id, s]) => [id, { name: s.name, cost: s.recipe, study: true } ])),
+    spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },
+    sail: { name: 'Пузырь-парус', cost: { fiber: 2, jelly: 1 } },
+    echo: { name: 'Эхо-семя', cost: { pollen: 1, dust: 1 } },
+    rope_coil: { name: 'Моток верёвки', cost: { fiber: 3 } },
+    shelf_spore: { name: 'Спора полочного гриба', cost: { shroom: 2, dust: 1 } },
+    grip_resin: { name: 'Липкая смола', cost: { jelly: 1, shroom: 1 } },
     pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
     spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
+    hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
+    log:     { name: 'Бревно', cost: { twig: 3 } },
   },
   // постройки: цена и время стройки
   // дом (уровень 1) и его улучшение до мастерской (уровень 2): ресурсы снимает игра, мир проверяет порядок
@@ -74,11 +86,16 @@ export const RULES = {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
   },
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },
+  // стройка как в Rust (build/engine.js): цены деталей, улучшение до дерева и камня, снос с возвратом 50%
+  base: { maxPieces: 600 },
 };
+
+const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth']);
 
 // Пока сервера нет: решает сама игра и хранит состояние в памяти телефона
 class LocalAuthority {
-  constructor(store, me) {
+  constructor(store, me, inv) {
+    this.inv = inv;
     this.store = store; this.me = me;
     this.cut = {}; // id дерева → когда срублено (мс, общие часы)
     this.built = {}; // постройка → когда начали строить
@@ -91,8 +108,12 @@ class LocalAuthority {
     this.chest = null; // { id, island, seed, opened, respawn } — где сейчас старый ящик
     this.treasury = { logs: 0 }; // (устарело) казна лагеря
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
+    this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
+    this.salvage = { sites: {}, paid: false };
+    this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
       const d = JSON.parse(store.get('bezdna.world', 'null'));
+      if (d?.salvage?.sites) this.salvage = d.salvage;
       if (d && d.cut) this.cut = d.cut;
       if (d && d.built) this.built = d.built;
       if (d && d.wallets) this.wallets = d.wallets;
@@ -104,9 +125,10 @@ class LocalAuthority {
       if (d && d.chest) this.chest = d.chest;
       if (d && d.treasury) this.treasury = d.treasury;
       if (d && d.project) this.project = d.project;
+      if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
     } catch (_) { /* пустой мир */ }
   }
-  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest })); }
+  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
   snapshot(now) {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
@@ -116,7 +138,7 @@ class LocalAuthority {
     for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
     this.save();
-    return { cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest } };
+    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, base: this.base.pieces.map(B.pack) };
   }
   // Ящика нет или открытый простоял своё — ставим новый на другой остров.
   // Мир выбирает только остров и «зерно»; точное место на острове игра выводит из них сама,
@@ -131,6 +153,51 @@ class LocalAuthority {
     return true;
   }
   handle(ev, now, emit) {
+    if (ev.type === 'salvage') {
+      const i = ev.site;
+      if (!Number.isInteger(i) || !SITES[i]) return;
+      const sites = this.salvage.sites, old = sites[i];
+      let got = {};
+      if (ev.action === 'break') {
+        if (old && (old.left || now < old.ready)) return;
+        const cycle = (old?.cycle || 0) + 1;
+        sites[i] = { cycle, left: salvageLoot(i, idRand('barrel:' + i + ':' + cycle)) };
+      } else if (ev.action === 'take' && old?.left) {
+        const res = this.inv.collect(old.left);
+        got = res.got;
+        if (Object.keys(res.left).length) old.left = res.left;
+        else { delete old.left; old.ready = now + RESPAWN_MS; }
+      } else return;
+      this.save();
+      emit({ type: 'salvaged', site: i, action: ev.action, state: { ...sites[i] }, got });
+      return;
+    }
+    if (ev.type === 'contract') {
+      const s = this.salvage;
+      if (s.paid || Object.keys(s.sites).length < 3 || !this.inv.exchange({}, CONTRACT)) return;
+      s.paid = true;
+      this.save();
+      emit({ type: 'contractPaid', by: this.me });
+      return;
+    }
+    if (ev.type === 'workshop') {
+      const level = workshopLevel(this.built, now, RULES.build);
+      if (!level) return;
+      const what = ev.what;
+      if (ev.action === 'recycle') {
+        const reward = yieldFor(what, level);
+        if (!reward || !this.inv.exchange({ [what]: 1 }, reward)) return;
+        emit({ type: 'recycled', what, reward, by: this.me });
+      } else if (ev.action === 'research') {
+        const study = STUDIES[what], known = this.known[this.me] || [];
+        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what)) return;
+        if (!this.inv.exchange(study.cost, {})) return;
+        this.known[this.me] = [...known, what];
+        this.save();
+        emit({ type: 'researched', what, by: this.me, known: this.known[this.me].slice() });
+      }
+      return;
+    }
     if (ev.type === 'chop') {
       const at = this.cut[ev.id];
       if (at !== undefined && now - at < RULES.tree.regrowMs(ev.id)) return; // уже срублено
@@ -145,12 +212,18 @@ class LocalAuthority {
       this.save();
       emit({ type: 'built', what: ev.what, at: now, by: this.me });
     }
+    if (BUILD_EV.has(ev.type)) this.handleBuild(ev, now, emit);
     // время от времени игра спрашивает «что нового»: тут мир, например, ставит новый ящик
     if (ev.type === 'tick' && this.ensureChest(now)) emit({ type: 'chestSpawned', chest: { ...this.chest } });
     if (ev.type === 'openChest' && this.chest && this.chest.id === ev.id && !this.chest.opened) {
-      this.chest.opened = now; this.chest.respawn = RULES.chest.respawnMs();
+      const { got, left } = this.inv.collect(this.chest.left || RULES.chest.loot);
+      this.chest.left = left;
+      const empty = !Object.keys(left).length;
+      if (empty) {
+        this.chest.opened = now; this.chest.respawn = RULES.chest.respawnMs();
+      }
       this.save();
-      emit({ type: 'chestOpened', id: ev.id, at: now, by: this.me, loot: { ...RULES.chest.loot } });
+      emit({ type: 'chestOpened', id: ev.id, at: now, by: this.me, loot: got, left, empty });
     }
     if (ev.type === 'mine') {
       const at = this.mined[ev.id];
@@ -189,14 +262,15 @@ class LocalAuthority {
       this.wallets[this.me] = w - bp.price; this.save();
       emit({ type: 'boughtBlueprint', what: ev.what, item: bp.item, by: this.me, price: bp.price, wallet: this.wallets[this.me] });
     }
-    if (ev.type === 'learn' && RULES.recipes[ev.what]) {
+    if (ev.type === 'learn' && RULES.blueprints[ev.what] && RULES.recipes[ev.what]) {
       const k = this.known[this.me] || (this.known[this.me] = []);
       if (k.includes(ev.what)) return;
       k.push(ev.what); this.save();
       emit({ type: 'learned', what: ev.what, by: this.me, known: k.slice() });
     }
-    // чертежей больше нет: любой рецепт доступен сразу (раньше проверялся список изученных — и крафт молча не срабатывал)
+    // Только новые рецепты мастерской закрыты до исследования.
     if (ev.type === 'craft' && RULES.recipes[ev.what]) {
+      if (RULES.recipes[ev.what].study && !this.known[this.me]?.includes(ev.what)) return;
       emit({ type: 'crafted', what: ev.what, by: this.me, cost: { ...RULES.recipes[ev.what].cost } });
     }
     // Задание на доске: принести ресурсы на улучшение дома. Взносы общие; когда набрано всё —
@@ -229,17 +303,74 @@ class LocalAuthority {
       emit({ type: 'deposited', by: this.me, n, coins, wallet: this.wallets[this.me], treasury: { ...this.treasury }, done });
     }
   }
+  // Стройка. Ресурсы снимает игра, получив ответ (как у крафта); мир проверяет место, опору, Сердце лагеря.
+  handleBuild(ev, now, emit) {
+    const all = this.base.pieces, me = this.me, env = { ...(this.buildEnv || { ground: () => 0 }), me };
+    const find = (id) => all.find((p) => p.id === id);
+    const done = (out) => { this.save(); emit({ ...out, by: me, at: now }); };
+    const deny = (why) => emit({ type: 'bDenied', why, by: me });
+    if (ev.type === 'bPlace') {
+      const q = ev.p;
+      if (!q || !B.PIECES[q.t] || all.length >= RULES.base.maxPieces) return deny('Слишком много деталей');
+      const p = { t: q.t, g: 0, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
+      const why = B.check(p, all, B.stability(all), env);
+      if (why) return deny(why);
+      p.id = 'b' + this.base.next++; p.by = me; p.at = now;
+      if (p.t === 'heart') p.auth = [me];
+      all.push(p);
+      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t, 0) });
+    }
+    const p = find(ev.id);
+    if (!p) return deny('Детали уже нет');
+    if (ev.type === 'bDoor') {
+      if (!p.door) return;
+      if (!B.canOpen(me, p)) return deny('🔒 Заперто');
+      p.door.open = !p.door.open;
+      return done({ type: 'bChanged', piece: B.pack(p) });
+    }
+    if (!B.privileged(me, p.x, p.z, all)) return deny('Это чужой лагерь: ты не записан в его Сердце');
+    if (ev.type === 'bUpgrade' || ev.type === 'bAddon') {
+      const why = env.zone?.(p.x,p.z,p.y);
+      if (why) return deny(why);
+    }
+    if (ev.type === 'bUpgrade') {
+      const g = ev.g | 0;
+      if (p.t === 'heart' || g <= p.g || g > 2) return;
+      p.g = g;
+      return done({ type: 'bChanged', piece: B.pack(p), cost: B.cost(p.t, g) });
+    }
+    if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
+      const A = B.ADDONS[ev.what];
+      if (ev.what === 'door' && (p.t !== 'doorway' || p.door)) return deny('Сюда дверь не встанет');
+      if (ev.what === 'bars' && (p.t !== 'window' || p.bars)) return deny('Сюда решётка не встанет');
+      if (ev.what === 'lock' && (!p.door || p.door.lock)) return deny('Замок ставится на дверь');
+      if (ev.what === 'door') p.door = { open: false };
+      if (ev.what === 'bars') p.bars = 1;
+      if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
+      return done({ type: 'bChanged', piece: B.pack(p), cost: { ...A.cost } });
+    }
+    if (ev.type === 'bAuth' && p.t === 'heart') {
+      p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
+      return done({ type: 'bChanged', piece: B.pack(p) });
+    }
+    if (ev.type === 'bDemolish') {
+      const fall = B.collapseAfter(all, [p.id]);
+      const gone = new Set([p.id, ...fall.map((q) => q.id)]);
+      this.base.pieces = all.filter((q) => !gone.has(q.id));
+      return done({ type: 'bRemoved', ids: [...gone], refund: B.refund(p), fell: fall.length });
+    }
+  }
 }
 
 export class World {
-  constructor(store) {
+  constructor(store, inv) {
     // кто я: постоянный номер игрока на этом устройстве (сервер потом выдаст свой)
     let me = store.get('bezdna.me', '');
     if (!me) { me = 'p' + Math.random().toString(36).slice(2, 10); store.set('bezdna.me', me); }
     this.me = me;
     this.offset = 0; // поправка к часам телефона; сервер пришлёт свою
     this.listeners = [];
-    this.auth = new LocalAuthority(store, me);
+    this.auth = new LocalAuthority(store, me, inv);
   }
   // общие часы мира (мс)
   now() { return Date.now() + this.offset; }

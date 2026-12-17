@@ -1,0 +1,75 @@
+/* Заставка */
+#menu { position:fixed; inset:0; overflow:hidden; background:#282147; isolation:isolate; }
+#menu.hide { visibility:hidden; pointer-events:none; }
+.titleArt, #titleModel, #menu .tint { position:absolute; inset:0; width:100%; height:100%; }
+.titleArt { background:url(../assets/rim-dawn.jpg) center / cover no-repeat; }
+#titleModel { display:none; cursor:grab; touch-action:none; }
+.interactiveArt #titleModel { display:block; }
+#titleModel:active { cursor:grabbing; }
+#menu .tint { pointer-events:none; background:linear-gradient(90deg,#18132eac,#23173570 26%,transparent 49%),
+  linear-gradient(0deg,#24162d6e,transparent 19%),radial-gradient(ellipse at 54% 46%,transparent 56%,#2b103334); }
+.brand { position:absolute; left:max(4.5vw,env(safe-area-inset-left)); top:51%;
+  transform:translateY(-50%); width:min(32vw,74vh,530px); text-align:center; pointer-events:none; }
+.brand h1 { margin:0; line-height:0; }
+.brand h1 svg { width:100%; filter:drop-shadow(0 2px 0 #7f4338) drop-shadow(0 5px 8px #170f2ac2); }
+.brand .ornament { display:block; width:85%; margin:2% auto 8%; color:#ffdd91; filter:drop-shadow(0 2px 3px #24142d); }
+.lobbyActions { display:grid; width:80%; gap:clamp(9px,2.1vh,18px); margin:auto; }
+.lobbyActions button { position:relative; pointer-events:auto; border-radius:.6em; border:1px solid #e6bf78;
+  font:700 clamp(15px,min(2.03vw,4.55vh),30px)/1.1 Georgia,serif; padding:0 .2em;
+  display:flex; align-items:center; justify-content:center; gap:.53em; min-height:42px; height:2.55em;
+  color:#fff1d2; background:linear-gradient(173deg,#403452f2,#221f3ada);
+  box-shadow:inset 0 1px 1px #fff3e457,0 3px 0 #211939,0 6px 12px #100f295c; }
+.lobbyActions svg { width:.86em; height:1em; flex:none; }
+.lobbyActions #play { color:#452419; background:linear-gradient(176deg,#fff1b1 0%,#ffda83 42%,#eda547);
+  text-shadow:0 1px #fff2c496; border-color:#ffe8a6; box-shadow:inset 0 2px 1px #fffac9,0 3px #965330,0 6px 16px #21172d82; height:2.78em; }
+#play::before { content:''; position:absolute; inset:4px; border:1px solid #b968304f; border-radius:calc(.6em - 4px); }
+#play:disabled { filter:grayscale(.45); }
+#newgame svg { color:#ffdc95; width:1.04em; }
+.lobbyTools { position:absolute; top:max(3.6vh,12px,env(safe-area-inset-top)); right:max(2.5vw,12px,env(safe-area-inset-right)); display:flex; gap:9px; }
+.lobbyTools button { display:grid; place-items:center; height:clamp(42px,8vh,60px); aspect-ratio:1; padding:0;
+  background:linear-gradient(#423653dc,#211e39ec); border:1px solid #ffdc99; border-radius:50%; color:#fff1ce;
+  box-shadow:inset 0 0 0 3px #382843, inset 0 0 0 4px #f4c57840,0 3px 5px #1c143754; }
+.lobbyTools svg { width:54%; height:54%; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linejoin:round; stroke-linecap:round; }
+#menuSound[aria-pressed=true] .muted, #menuSound[aria-pressed=false] .waves, #upd[hidden] { display:none; }
+#upd { position:relative; }
+#upd.new::after { content:''; position:absolute; width:11px; height:11px; border-radius:50%; right:0; top:0; background:#ffbe47; box-shadow:0 0 10px #ffc261; }
+#updText { position:absolute; top:110%; right:0; width:max-content; max-width:calc(100vw - 155px); overflow-wrap:anywhere; text-align:right; text-shadow:0 1px 4px #171832; font:bold 12px system-ui; }
+#ver { position:absolute; left:3%; bottom:max(2.5%,env(safe-area-inset-bottom)); font-size:clamp(10px,1.8vh,14px); color:#ffeeddaa; }
+#menu button { transition:filter .16s,transform .16s; }
+#menu button:active { transform:translateY(2px) scale(.97); }
+#menu :focus-visible { outline:2px solid #fffbd3; outline-offset:3px; }
+@media(hover:hover) { #menu button:hover { filter:brightness(1.13); } }
+#settingsDialog { width:min(391px,92vw); max-height:88vh; overflow:auto; touch-action:pan-y;
+  border-radius:19px; padding:21px; color:#fff2cf; border:1px solid #efc890; background:linear-gradient(145deg,#453657,#211e39);
+  box-shadow:0 12px 40px #1b112cc9; }
+#settingsDialog::backdrop { background:#15102895; }
+#settingsDialog header { display:flex; align-items:center; justify-content:space-between; }
+#settingsDialog h2 { margin:0; font:700 26px Georgia,serif; }
+#settingsDialog h3 { margin:18px 0 10px; font-size:12px; letter-spacing:.14em; }
+#settingsDialog .dismiss { font-size:25px; width:40px; height:40px; background:#ffffff19; border-radius:50%; }
+#settingsDialog .seg button.on { background:#ffda8b; }
+#settingsDialog #colors { gap:clamp(3px,1.45vw,8px); }
+#settingsDialog #colors button { min-width:0; padding:0; }
+#settingsDialog #colors .on { outline:1px solid #ffe4a8; outline-offset:2px; }
+@keyframes arrive { from { opacity:0; transform:translateY(11px); } }
+@media(prefers-reduced-motion:no-preference) { .enter .brand>* { animation:arrive .65s ease-out both; } .enter .brand .lobbyActions { animation-delay:.1s; } }
+@media(max-aspect-ratio: 13/10) and (orientation:landscape) {
+  .brand { left:3%; width:35vw; } .lobbyActions { width:96%; }
+}
+@media(orientation:portrait) {
+  #menu .tint { background:linear-gradient(180deg,#29193370,transparent 40%,transparent 71%,#1d1333cb); }
+  .brand { inset:0; width:100%; transform:none; padding-top:max(12vh,77px); }
+  .brand h1 { width:min(73vw,42vh); margin:auto; }
+  .brand .ornament { width:min(48vw,31vh); margin:1.1vh auto; }
+  .lobbyActions { position:absolute; left:50%; translate:-50% 0; width:min(72vw,330px); bottom:max(3.8vh,env(safe-area-inset-bottom)); gap:1.3vh; }
+  .lobbyActions button { height:6.4vh; min-height:38px; font-size:clamp(16px,2.6vh,25px); }
+  .lobbyActions #play { height:7vh; }
+  #ver { bottom:.7vh; font-size:10px; }
+  .lobbyTools { top:max(10px,env(safe-area-inset-top)); }
+  #updText { right:0; }
+}
+@media(orientation:portrait) and (max-height:620px) {
+  .lobbyActions { width:94%; grid-template-columns:1fr 1fr; bottom:6vh; }
+  .lobbyActions button, .lobbyActions #play { font-size:15px; height:44px; }
+  .brand .ornament { display:none; }
+}

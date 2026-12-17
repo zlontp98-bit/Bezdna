@@ -78,7 +78,7 @@ export function buildHands() {
   const tools = buildTools();
   const CHOP_TWIST = 1.0;
   const restQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0.12, 0.3));
-  const aim = { axe: [-0.14, 0.88, -0.45], pickaxe: [-0.14, 0.88, -0.45], spear: [-0.06, 0.5, -0.86] };
+  const aim = { axe: [-0.14, 0.88, -0.45], pickaxe: [-0.14, 0.88, -0.45], hammer: [-0.14, 0.88, -0.45], spear: [-0.06, 0.5, -0.86] };
   for (const id in tools) {
     const g = tools[id];
     const d = new THREE.Vector3(...aim[id]).normalize().applyQuaternion(restQ.clone().invert());
@@ -184,7 +184,10 @@ export function buildHands() {
       if (player.look.color !== color) { color = player.look.color; mat.color.set(color); }
       for (let i = 0; i < 2; i++) {
         const s = i === 0 ? -1 : 1; // левая / правая
-        if (player.down && !player.swimming) {
+        if (player.ride) {
+          const sway = .02 * Math.sin(player.ride.t * Math.PI * 4);
+          pose(i, .24 * s + sway, .16 + sway * s, -.4, -.4, .18 * s, -.16 * s, 1);
+        } else if (player.down && !player.swimming) {
           // шлёп: лапы болтаются перед глазами, машем ими в воздухе
           const a = t * (player.down.kind === 'back' ? 13 : 17) + i * 2.1;
           pose(i, (0.2 + 0.07 * Math.sin(a)) * s, -0.06 + 0.1 * Math.sin(a * 1.3), -0.42 + 0.06 * Math.cos(a), -0.5 + 0.5 * Math.sin(a), 0.3 * s, 0.5 * s * Math.cos(a), 0.05);
@@ -217,7 +220,7 @@ export function buildHands() {
         }
       }
       // инструмент в руке виден, пока обе руки не заняты лазанием, перелезанием или плаванием
-      const free = !player.climbing && !player.mantle && !player.swimming;
+      const free = !player.ride && !player.climbing && !player.mantle && !player.swimming;
       for (const id in tools) tools[id].visible = free && player.held === id;
       if (free && tools[player.held] && !inWorld[1]) wcurl[1] = Math.max(wcurl[1], 0.95); // кулак сжат на рукояти
       if (free && small.has(player.held) && !inWorld[1] && player.grounded) { want[1].x -= 0.06; want[1].y += 0.11; want[1].z += 0.04; wrot[1].x += 0.35; wcurl[1] = 0.6; }   // показываем вещь в ладони
