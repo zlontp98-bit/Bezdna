@@ -90,7 +90,7 @@ export class Expedition {
     }
     this.view.visible = false;
   }
-  // Небольшие возобновляемые залежи у дорог. Все узлы — один InstancedMesh.
+  // В долине собираются только ветки и звоногруши на деревьях рощи. Все узлы — один InstancedMesh.
   prepareValley() {
     if (this.stock || !UW.ready) return;
     this.stock = true;
@@ -101,14 +101,6 @@ export class Expedition {
       this.node(pos,id,count);
       this.nodes.at(-1).groveIndex = index;
     });
-    for (const dir of [0, 1.3, -1.3])
-      for (let i = 0; i < 6; i++) {
-        const a = dir + (0.095 * i - 0.22),
-          r = 73 - (i % 2) * 4;
-        const x = UW.CX + r * Math.cos(a),
-          z = UW.CZ + r * Math.sin(a);
-        this.node([x, uwGround(x, z), z], i % 2 ? 'stone' : 'log', i % 2 ? 7 : 5);
-      }
   }
   node(pos, id, count) {
     // Учитываем поперечный уклон под самой находкой, а не только в центре пути.
