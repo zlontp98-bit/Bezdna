@@ -654,6 +654,9 @@ export class Starter {
     if (!this.ready) return;
     this.placeRemains();
     const pl = this.player, p = pl.pos;
+    // У деталей рюкзаков отключён frustumCulled. Отсекаем всю группу
+    // за пределами видимости, особенно при переходе в боковой зал.
+    for (const r of this.rems) r.root.visible = Math.hypot(p.x-r.x, p.y-r.y, p.z-r.z) < 100;
     // ближайший рюкзак
     let best = null, bd = 1.7;
     if (pl.grounded && !pl.climbing && !pl.swimming) for (const r of this.rems) {

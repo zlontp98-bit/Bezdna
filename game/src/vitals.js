@@ -11,6 +11,7 @@ export const HP = {
 };
 // еда: сколько здоровья и выносливости даёт одна штука
 export const FOOD = {
+  ration: { hp: 35, st: 60 },
   berry: { hp: 10, st: 0 },
   shroom: { hp: 15, st: 30 },
   jelly: { hp: 30, st: 0 },
@@ -39,11 +40,11 @@ export class Vitals {
     if (st) this.player.st = Math.min(ST.max, this.player.st + st);
   }
   // съесть одну штуку из инвентаря; false — это не еда или есть незачем
-  eat(inv, id, toast) {
+  eat(inv, id, toast, slot = inv.active) {
     const f = FOOD[id];
-    if (!f || !inv.count(id)) return false;
+    if (!f || inv.slots[slot]?.id !== id) return false;
     if ((f.hp ? this.hp >= HP.max : true) && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
-    inv.remove(id, 1);
+    inv.discard(slot, 1);
     this.heal(f.hp, f.st);
     sfx('eat');
     toast && toast(`Ням! ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}`);
@@ -54,7 +55,7 @@ export class Vitals {
 
   update(dt) {
     const pl = this.player;
-    if (pl.landHurt > 0) { this.hurt(pl.landHurt, 'fall'); pl.landHurt = 0; }
+    if (pl.landHurt > 0) { this.hurt(pl.landHurt * (pl.softLanding ? 0.7 : 1), 'fall'); pl.landHurt = 0; }
     this.ouchT -= dt;
     this.calm += dt;
     if (this.hp > 0 && this.calm > HP.regenDelay) this.hp = Math.min(HP.max, this.hp + HP.regen * dt);

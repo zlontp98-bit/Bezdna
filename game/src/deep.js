@@ -18,7 +18,7 @@ const NO_TRIS = new Float32Array(0); // верх отдельно не пере�
 // маленькие грибы собираются рукой. Серые камни — обычные валуны (mine.js). Последний удар — просьба к миру ('harvest'), ответ — 'harvested'.
 //
 // Для телефона: каждый вид — один InstancedMesh (один вызов отрисовки), дальше 55 м от камеры
-// экземпляры сворачиваются в вершинном шейдере. Свечение добавляется ПОСЛЕ тумана и света фонарика
+// экземпляры плавно исчезают. Дальние группы исключаем до отправки на GPU. Свечение добавляется ПОСЛЕ тумана и света фонарика
 // и не выгорает в белое: яркость упирается в потолок с сохранением оттенка.
 
 const TAU = Math.PI * 2;
@@ -608,6 +608,7 @@ export class Deep {
     }
     // ореолы: кристаллы, грибы
     this.halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMaterial(), Math.max(1, halos.length));
+    this.halo.count = halos.length;
     halos.forEach((o, i) => {
       o.hi = i;
       o.hm = new THREE.Matrix4().makeTranslation(o.x, o.y + (o.hang ? -1 : 1) * DEEP_KINDS[o.kind].h * o.s * (o.kind === 'big' ? 0.72 : 0.5), o.z)
@@ -616,6 +617,15 @@ export class Deep {
     });
     this.halo.frustumCulled = false; this.halo.matrixAutoUpdate = false; this.halo.renderOrder = 5;
     scene.add(this.halo);
+    // Номера объектов и исходные цвета постоянны. Только префикс буфера
+    // видеокарты меняется при переходе границы видимости.
+    this.batches = [...Object.values(this.meshes), this.halo].map(mesh => ({
+      mesh, total: mesh.count,
+      matrices: mesh.instanceMatrix.array.slice(), colors: mesh.instanceColor?.array.slice(),
+      slots: new Int32Array(mesh.count).fill(-1),
+    }));
+    this.byMesh = new Map(this.batches.map(batch => [batch.mesh, batch]));
+    this.lastCull = new THREE.Vector3(Infinity, Infinity, Infinity);
     this.count = Object.fromEntries(Object.keys(plan.lists).map((k) => [k, plan.lists[k].length]));
 
     const snap = world.snapshot();
@@ -637,6 +647,37 @@ export class Deep {
     this.puddles = new Puddles(scene);
     this.inGoo = false; this.stuckT = 0;
   }
+  cull(cam) {
+    // Запас покрывает перемещение камеры между пересчётами и дрожание при сборе.
+    if (cam.distanceToSquared(this.lastCull) < 1) return;
+    this.lastCull.copy(cam);
+    const limit = (FAR + 1.2) ** 2;
+    for (const {mesh, total, matrices, colors, slots} of this.batches) {
+      let n = 0, changed = false;
+      for (let i = 0; i < total; i++) {
+        const k = i * 16;
+        const d2 = (matrices[k+12]-cam.x)**2 + (matrices[k+13]-cam.y)**2 + (matrices[k+14]-cam.z)**2;
+        if (d2 > limit) { slots[i] = -1; continue; }
+        if (slots[i] !== n) {
+          slots[i] = n;
+          for (let j = 0; j < 16; j++) mesh.instanceMatrix.array[n*16+j] = matrices[k+j];
+          for (let j = 0; j < 3; j++) mesh.instanceColor.array[n*3+j] = colors[i*3+j];
+          changed = true;
+        }
+        n++;
+      }
+      mesh.visible = n > 0;
+      mesh.count = n;
+      if (changed) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    }
+  }
+  setInstance(mesh, id, matrix) {
+    const { matrices, slots } = this.byMesh.get(mesh);
+    matrix.toArray(matrices, id * 16);
+    if (slots[id] < 0) return;
+    mesh.setMatrixAt(slots[id], matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
   gone(o, at, animate) {
     o.at = at; if (o.col3) o.col3.off = true;
     o.state = animate ? 'break' : 'gone'; o.t = 0;
@@ -647,10 +688,10 @@ export class Deep {
     _m.copy(o.m);
     if (k !== 1) { _m.decompose(_p, _q, _s); _s.multiplyScalar(Math.max(1e-4, k)); _m.compose(_p, _q, _s); }
     _m.elements[12] += sx; _m.elements[14] += sz;
-    o.mesh.setMatrixAt(o.i, _m); o.mesh.instanceMatrix.needsUpdate = true;
+    this.setInstance(o.mesh, o.i, _m);
     if (o.hi !== undefined) {
       _m.copy(o.hm); _m.decompose(_p, _q, _s); _s.multiplyScalar(Math.max(0, k)); _m.compose(_p, _q, _s);
-      this.halo.setMatrixAt(o.hi, _m); this.halo.instanceMatrix.needsUpdate = true;
+      this.setInstance(this.halo, o.hi, _m);
     }
   }
   // сплющить: высота sy, ширина sxz (от полного размера)
@@ -658,8 +699,8 @@ export class Deep {
     o.m.decompose(_p, _q, _s);
     _s.x *= sxz; _s.z *= sxz; _s.y *= sy;
     _m.compose(_p, _q, _s);
-    o.mesh.setMatrixAt(o.i, _m); o.mesh.instanceMatrix.needsUpdate = true;
-    if (o.hi !== undefined) { this.halo.setMatrixAt(o.hi, ZERO); this.halo.instanceMatrix.needsUpdate = true; }
+    this.setInstance(o.mesh, o.i, _m);
+    if (o.hi !== undefined) { this.setInstance(this.halo, o.hi, ZERO); }
   }
   // Свет в общий шейдер (U.uGlowP/uGlowC): n ближайших к точке светящихся кристаллов и грибов.
   // Вес плавно падает к границе выбора — когда кристалл входит в число ближайших или выходит, свет не «щёлкает».

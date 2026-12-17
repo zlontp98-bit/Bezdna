@@ -122,6 +122,10 @@ function mouthFloor(T, t, w, f) {
 const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в стену чуть раньше, чем видна скала (стены неровные, выступы до 1.2 м)
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
+  if (sideFloor && y < -415) {
+    const height = sideFloor(x, z, y);
+    if (height !== undefined) return height;
+  }
   const h = heightAt(x, z);
   let noCave = false;
   for (const T of TUNNELS) {
@@ -146,6 +150,8 @@ export function terrainAt(x, z, y) {
   return h;
 }
 let mineSpace = null, uwSpace = null;
+let sideFloor, sideWater;
+export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }
 export function setMineSpace(fn) { mineSpace = fn; }
 export function setUwSpace(fn) { uwSpace = fn; }
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
@@ -565,6 +571,10 @@ function applyChannel(h, x, z) {
 }
 // Уровень воды под точкой: ручей или чаша; -1e9 — суши
 export function waterAt(x, z, y) {
+  if (sideWater && y < -415) {
+    const level = sideWater(x,z);
+    if (level !== undefined) return level;
+  }
   let w = -1e9;
   const r = Math.hypot(x, z);
   if (y !== undefined && y < -186 && r > W.PIT + 2) return w;   // в шахтах под землёй воды с поверхности нет
@@ -595,6 +605,13 @@ export function poolDist(p, x, z) {
   return basinDist(p.s, r - W.SRC_R, angDiff(Math.atan2(z, x), p.s.tw) * r) / SRC.POOL;
 }
 // высота самой сетки рельефа (как её рисуем; под глыбами она чуть ниже heightAt) — для стыка стены у входа в туннель
+// Для совпадения вырезов у входа воркеру нужны высоты уже построенной стены.
+export const caveTerrain = () => ({ heights: MG, ground: HG, tunnels: TUNNELS });
+export function useCaveTerrain({ heights, ground, tunnels }) {
+  HG.set(ground); // tunFloor читает физический пол, inTube — сетку отрисовки.
+  MG = heights;
+  tunnels.forEach((t,i) => Object.assign(TUNNELS[i], t));
+}
 export const meshHeightAt = (x, z) => sampleGrid(MG, x, z);
 function sampleGrid(G, x, z) {
   const r = Math.sqrt(x * x + z * z);
@@ -1065,14 +1082,14 @@ const terrainMat = () => mat({
   defines: LITE ? { WET: 1, LITE: 1 } : { WET: 1 }, // мокрые скалы у водопадов — только у земли и камня (трава, вода и прочее их не считают)
   vertexShader: /* glsl */ `
     attribute vec2 aB; varying vec2 vB;
-    varying vec3 vW; varying vec3 vN;
+    varying vec3 vRel; varying vec3 vN;
     void main(){
-      vW = position; vN = normal; vB = aB;
+      vRel = position - cameraPosition; vN = normal; vB = aB;
       gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
     }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D uHmap, uRockWall, uRockPlain, uGround, uRockMtn, uGrass, uPath;
-    varying vec3 vW; varying vec3 vN; varying vec2 vB;
+    varying vec3 vRel; varying vec3 vN; varying vec2 vB;
     float lumOf(vec3 c){ return dot(c, vec3(0.30, 0.59, 0.11)); }
     // Вплотную (от первого лица, у стены) текстура растянута и видны её пиксели квадратиками.
     // Сглаживаем переход между текселями (кривая вместо прямой) — без лишних выборок; включается только у камеры.
@@ -1084,11 +1101,16 @@ const terrainMat = () => mat({
       return mix(uv, (i + f - 0.5)/res, nearT);
     }
     void main(){
+      vec3 vW = cameraPosition + vRel;
       vec3 n = normalize(vN);
-      // скала рисуется с обеих сторон, когда камера у стены (см. main.js): изнутри нормаль разворачиваем
+      // При отдельном проходе изнанки Three.js уже меняет порядок обхода.
+      #ifdef FLIP_SIDED
+      n = -n;
+      #else
       if (!gl_FrontFacing) n = -n;
-      float camD = distance(vW, cameraPosition);
-      nearT = smoothstep(4.0, 1.5, camD);
+      #endif
+      float camD = length(vRel);
+      nearT = 1.0 - smoothstep(1.5, 4.0, camD);
       float rr = length(vW.xz);
       // перевал и большой мир за кольцом: внизу — луг, а не горы
       float passA = abs(mod(atan(vW.z, vW.x) - ${PASS.th.toFixed(3)} + 9.42478, 6.28319) - 3.14159) * rr;
@@ -1098,12 +1120,14 @@ const terrainMat = () => mat({
       // шахты под озером (и концы туннелей): ниже −190 м и вне шахты — только голый камень, без гор, травы и снега
       float mineW = smoothstep(-157.0, -168.0, vW.y) * smoothstep(58.0, 66.0, rr);
       rr = mix(rr, 120.0, mineW); mtnK *= 1.0 - mineW;
-      // рублёные грани: настоящая нормаль треугольника + гладкая
-      vec3 fn = normalize(cross(dFdx(vW), dFdy(vW)));
-      fn *= sign(fn.y + 1e-5);
+      // Производные берём относительно камеры: вблизи скалы соседние пиксели
+      // отличаются на доли миллиметра. Вектор уже направлен к зрителю.
+      // Разворот по знаку Y на отвесе менял свет на противоположный через пиксель.
+      vec3 dpx = dFdx(vRel), dpy = dFdy(vRel);
+      vec3 fn = normalize(cross(dpx, dpy));
       // в горах грани чуть жёстче; а крупные плоскости глыб и так заданы самой формой
       vec3 ng = normalize(mix(n, fn, 0.4 + 0.2*mtnK));
-      float steepM = smoothstep(0.2, 0.5, 1.0 - ng.y);
+      float steepM = smoothstep(0.2, 0.5, 1.0 - min(ng.y, fn.y + 0.25));
       float facet = vnoise(vW.xz*0.035 + 3.0);
       float facet2 = vnoise(vW.xz*0.012 - 5.0);
 
@@ -1121,7 +1145,9 @@ const terrainMat = () => mat({
       // Стены спуска, кольца и бездны — тёплые земляные плиты со мхом (текстура стены);
       // внешние горы — серый камень (отдельная текстура). Отвесные места проецируются по двум
       // осям и плавно переходят друг в друга; плоские — светлая скала сверху.
-      vec2 axz = pow(abs(ng.xz) + 1e-3, vec2(4.0));
+      // На рёбрах сглаженная нормаль может смотреть вдоль грани. Даём
+      // её настоящей нормали больший вес при выборе проекции текстуры.
+      vec2 axz = pow(abs(mix(ng.xz, fn.xz, 0.6)) + 1e-3, vec2(4.0));
       float wx = axz.x / (axz.x + axz.y);
       vec3 tW = texture2D(uRockWall, suv(vW.zy*0.085, 1024.0)).rgb * wx + texture2D(uRockWall, suv(vW.xy*0.085 + 0.31, 1024.0)).rgb * (1.0 - wx);
       vec3 tP = texture2D(uRockPlain, suv(vW.xz*0.12 + 0.17, 512.0)).rgb;
@@ -1197,7 +1223,6 @@ const terrainMat = () => mat({
       // небольшой рельеф по яркости картинки: плиты чуть выпуклые и ловят свет
       #ifndef LITE
       float hh = lumOf(rock);
-      vec3 dpx = dFdx(vW), dpy = dFdy(vW);
       vec3 r1 = cross(dpy, ng), r2 = cross(ng, dpx);
       float det = dot(dpx, r1);
       vec3 grad = sign(det) * (dFdx(hh)*r1 + dFdy(hh)*r2);

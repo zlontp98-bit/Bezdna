@@ -10,27 +10,11 @@ export function sparseJob(W, cell = 1.2, B = 8) {
   const thr = (Math.sqrt(3) * BS / 2 + 2 * cell) * 1.7, B3 = B * B * B;
   const kind = new Int8Array(nbx * nby * nbz);                // 1 — воздух, -1 — камень, 0 — стенка (узлы посчитаны)
   const data = new Map();                                      // кубик → узлы 0..B−1 (Float32)
+  let nodes;
   const vids = new Map();                                      // кубик → номер вершины в своих клетках
   const bi = (i, j, k) => (k * nby + j) * nbx + i;
   const G = { b, cell, B, nbx, nby, nbz, kind, data };
-  const node = (gi, gj, gk) => {                               // значение поля в узле сетки
-    const i = Math.floor(gi / B), j = Math.floor(gj / B), k = Math.floor(gk / B);
-    if (i < 0 || j < 0 || k < 0 || i >= nbx || j >= nby || k >= nbz) return j < 0 ? 20 : -20;
-    const id = bi(i, j, k), kd = kind[id];
-    if (kd) return kd * 20;
-    return data.get(id)[((gk - k * B) * B + (gj - j * B)) * B + (gi - i * B)];
-  };
-  const sample = (x, y, z) => {
-    const fx = (x - b.x[0]) / cell, fy = (y - b.y[0]) / cell, fz = (z - b.z[0]) / cell;
-    const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz), tx = fx - i, ty = fy - j, tz = fz - k;
-    const bx = Math.floor(i / B), by = Math.floor(j / B), bz = Math.floor(k / B);
-    // весь куб клетки в одном однородном кубике — сразу знак
-    if (bx >= 0 && by >= 0 && bz >= 0 && bx < nbx && by < nby && bz < nbz && i % B < B - 1 && j % B < B - 1 && k % B < B - 1) { const kd = kind[bi(bx, by, bz)]; if (kd) return kd * 20; }
-    const L = (u, v, t) => u + (v - u) * t;
-    return L(L(L(node(i, j, k), node(i + 1, j, k), tx), L(node(i, j + 1, k), node(i + 1, j + 1, k), tx), ty),
-             L(L(node(i, j, k + 1), node(i + 1, j, k + 1), tx), L(node(i, j + 1, k + 1), node(i + 1, j + 1, k + 1), tx), ty), tz);
-  };
-  G.sample = sample; G.node = node;
+  const { node, sample } = bindGrid(G);
   const pos = [], idx = [], active = [];
   let phase = 0, cur = 0, evals = 0, nor, ao, who;
   const out = { G, done: false, evals: 0 };
@@ -47,9 +31,10 @@ export function sparseJob(W, cell = 1.2, B = 8) {
       return true;
     },
     () => {   // 1: узлы кубиков-стенок
+      nodes ||= new Float32Array(active.length * B3);
       for (; cur < active.length; cur++) {
         const id = active[cur], i = id % nbx, j = Math.floor(id / nbx) % nby, k = Math.floor(id / (nbx * nby));
-        const ox = b.x[0] + i * BS, oy = b.y[0] + j * BS, oz = b.z[0] + k * BS, v = new Float32Array(B3);
+        const ox = b.x[0] + i * BS, oy = b.y[0] + j * BS, oz = b.z[0] + k * BS, v = nodes.subarray(cur * B3, (cur + 1) * B3);
         for (let c = 0; c < B; c++) for (let bb = 0; bb < B; bb++) for (let a = 0; a < B; a++) v[(c * B + bb) * B + a] = W.field(ox + a * cell, oy + bb * cell, oz + c * cell);
         evals += B3; data.set(id, v);
         if (tick()) { cur++; return false; }
@@ -127,3 +112,30 @@ export function sparseJob(W, cell = 1.2, B = 8) {
   return out;
 }
 export function buildSparse(W, cell, B) { const J = sparseJob(W, cell, B); J.step(Infinity); return J; }
+
+
+// Выборка поля не должна удерживать в памяти задание генерации, вершины и индексы.
+// Функции нельзя передать через postMessage, восстанавливаем их на стороне игры.
+export function bindGrid(G) {
+  const { b, cell, B, nbx, nby, nbz, kind, data } = G;
+  const bi = (i, j, k) => (k * nby + j) * nbx + i;
+  const node = (gi, gj, gk) => {                               // значение поля в узле сетки
+    const i = Math.floor(gi / B), j = Math.floor(gj / B), k = Math.floor(gk / B);
+    if (i < 0 || j < 0 || k < 0 || i >= nbx || j >= nby || k >= nbz) return j < 0 ? 20 : -20;
+    const id = bi(i, j, k), kd = kind[id];
+    if (kd) return kd * 20;
+    return data.get(id)[((gk - k * B) * B + (gj - j * B)) * B + (gi - i * B)];
+  };
+  const sample = (x, y, z) => {
+    const fx = (x - b.x[0]) / cell, fy = (y - b.y[0]) / cell, fz = (z - b.z[0]) / cell;
+    const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz), tx = fx - i, ty = fy - j, tz = fz - k;
+    const bx = Math.floor(i / B), by = Math.floor(j / B), bz = Math.floor(k / B);
+    // весь куб клетки в одном однородном кубике — сразу знак
+    if (bx >= 0 && by >= 0 && bz >= 0 && bx < nbx && by < nby && bz < nbz && i % B < B - 1 && j % B < B - 1 && k % B < B - 1) { const kd = kind[bi(bx, by, bz)]; if (kd) return kd * 20; }
+    const L = (u, v, t) => u + (v - u) * t;
+    return L(L(L(node(i, j, k), node(i + 1, j, k), tx), L(node(i, j + 1, k), node(i + 1, j + 1, k), tx), ty),
+             L(L(node(i, j, k + 1), node(i + 1, j, k + 1), tx), L(node(i, j + 1, k + 1), node(i + 1, j + 1, k + 1), tx), ty), tz);
+  };
+  G.sample = sample; G.node = node;
+  return G;
+}

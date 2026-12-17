@@ -25,6 +25,7 @@ const f2 = (x, z, o = 3) => fbm2(x, z, o) * 0.5 + 0.5;   // 0..1
 export const JX = -64, J_FLOOR = -353;
 const R = 470, CEIL = 205, EXT = R + 58;
 export const UW = { R, Y0: -526, CX: 0, CZ: -205, ready: false };
+export const VALLEY_LAYER = 5;
 UW.CX = JX + R + 46;                                   // щель кончается на 46 м за краем — там стык с ходом пещеры
 const ENTRY_TH = Math.PI, BAL_Y = 178, SLOT_HW = 6.5, SLOT_H = 9;
 const MTN = [
@@ -112,9 +113,11 @@ function surfL(x, z) {
 // ---- сетки пола и свода (3 м) ----
 const GC = 3, GN = Math.ceil(EXT * 2 / GC) + 1;
 let FL = null, CE = null;     // высоты пола / свода в узлах
-function buildGrids() {
-  FL = new Float32Array(GN * GN); CE = new Float32Array(GN * GN);
-  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+function buildGrids(x0 = 0, z0 = 0, radius = EXT) {
+  const lo = p => Math.max(0, Math.floor((p - radius + EXT) / GC));
+  const hi = p => Math.min(GN - 1, Math.ceil((p + radius + EXT) / GC));
+  const imax = hi(x0), jmax = hi(z0), imin = lo(x0);
+  for (let j = lo(z0); j <= jmax; j++) for (let i = imin; i <= imax; i++) {
     const x = -EXT + i * GC, z = -EXT + j * GC, [f, c] = surfL(x, z);
     FL[j * GN + i] = f; CE[j * GN + i] = Math.max(c, f);
   }
@@ -311,19 +314,62 @@ function gridGeo(A, down, trim) {
   return toWorld(g);
 }
 
-export function buildUnderworld(scene) {
+export function generateUnderworld() {
   const t0 = performance.now(), Rn = rng(808);
+  FL = new Float32Array(GN * GN); CE = new Float32Array(GN * GN);
   buildGrids();
   // подъёмы: высота — верх груды у стены (ставим после гор, но гора не зависит от щели)
   const det = LITE ? 2 : 3;
   RT = new Float32Array(RN * RN).fill(-200);
   const P = pileMountains(Rn, det);
   for (const E of EXITS) { const rw = wallR(E.th), x = Math.cos(E.th) * (rw - 16), z = Math.sin(E.th) * (rw - 16); E.y = Math.min(ceilL(x, z) - 14, Math.max(60, P.top(x, z))); }
-  buildGrids();   // щели подъёмов на своей высоте
-  group = new THREE.Group(); group.name = 'underworld';
-  const mFloor = uwMaterial('floor');
-  const fl = new THREE.Mesh(gridGeo(FL, false, true), mFloor), ce = new THREE.Mesh(gridGeo(CE, true, false), uwMaterial('floor'));
-  group.add(fl, ce);
+  // Только окрестности трёх щелей изменились (30 м по радиусу и 12 м поперёк).
+  for (const e of EXITS) {
+    const r = wallR(e.th);
+    buildGrids(r * Math.cos(e.th), r * Math.sin(e.th), 36);
+  }
+  const parts = [];
+  function pack(kind, g) {
+    g.computeBoundingSphere();
+    const sphere = g.boundingSphere;
+    const attrs = Object.fromEntries(Object.entries(g.attributes).map(([k,a]) => [k,a.array]));
+    parts.push({ kind, attrs, index: g.index?.array, center: sphere.center.toArray(), radius: sphere.radius });
+  }
+  // Пол и свод раньше рисовались целиком даже с видом прямо в землю.
+  // Считаем нормали один раз до разрезания, чтобы стыки не были видны.
+  function packGrid(grid) {
+    const cells = Math.ceil((GN-1)/4);
+    const tiles = Array.from({length:16},()=>[]);
+    const ix=grid.index.array;
+    for (let i=0;i<ix.length;i+=6) {
+      const a=ix[i], x=a%GN, z=Math.floor(a/GN);
+      const list=tiles[Math.floor(z/cells)*4+Math.floor(x/cells)];
+      const offset=Math.floor(z/cells)*cells*GN+Math.floor(x/cells)*cells;
+      const stride=Math.min(cells+1, GN-(offset%GN));
+      for (let j=i;j<i+6;j++) {
+        const k=ix[j]-offset;
+        list.push(Math.floor(k/GN)*stride+k%GN);
+      }
+    }
+    tiles.forEach((list,k)=>{
+      if(!list.length) return;
+      const tile=new THREE.BufferGeometry();
+      const x=(k%4)*cells, z=Math.floor(k/4)*cells;
+      const width=Math.min(cells+1,GN-x)*3, height=Math.min(cells+1,GN-z);
+      for(const [name,attr] of Object.entries(grid.attributes)) {
+        const data=new Float32Array(width*height);
+        for(let row=0;row<height;row++) {
+          const a=((z+row)*GN+x)*3;
+          data.set(attr.array.subarray(a,a+width),row*width);
+        }
+        tile.setAttribute(name,new THREE.BufferAttribute(data,3));
+      }
+      tile.setIndex(list);
+      pack('floor',tile);
+    });
+  }
+  packGrid(gridGeo(FL, false, true));
+  packGrid(gridGeo(CE, true, false));
   // плиты гор: одна сетка (в мир), их верх — в карту столкновений
   let n = 0; for (const g of P.geos) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
@@ -339,7 +385,7 @@ export function buildUnderworld(scene) {
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const rocksMesh = new THREE.Mesh(toWorld(rg), uwMaterial('rock')); group.add(rocksMesh);
+  pack('rock', toWorld(rg));
   // листья на макушках камней и кусты по лугу
   const lv = [];
   for (let i = 0; i < n; i += 3) {
@@ -356,7 +402,7 @@ export function buildUnderworld(scene) {
     for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
     for (let i = 0; i < lv.length / 3; i++) { const t = (i % 15) / 15, v = 0.8 + 0.4 * (((i / 30 | 0) * 2654435761 >>> 0) % 997) / 997; lc.set([(0.09 + 0.08 * t) * v, (0.27 + 0.14 * t) * v, (0.07 + 0.04 * t) * v], i * 3); }
     g.setAttribute('position', new THREE.BufferAttribute(lp, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(lc, 3));
-    group.add(new THREE.Mesh(toWorld(g), uwMaterial('leaf'))); }
+    pack('leaf', toWorld(g)); }
   // руины под лучом: кольцо столбов (их верх — тоже в карту столкновений)
   { const gs = [];
     for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, x = Math.cos(a) * 26, z = Math.sin(a) * 26, h = 6 + Rn() * 12, g = new THREE.BoxGeometry(2.4, h, 2.4).toNonIndexed(); g.rotateY(a); g.translate(x, gridH(FL, x, z) + h / 2 - 0.5, z); gs.push(g); }
@@ -365,7 +411,7 @@ export function buildUnderworld(scene) {
     stampTris(p2);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p2, 3)); g.computeVertexNormals();
     const c2 = new Float32Array(m * 3); for (let i = 0; i < m; i++) c2.set([0.42, 0.4, 0.34], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c2, 3));
-    group.add(new THREE.Mesh(toWorld(g), uwMaterial('rock'))); }
+    pack('rock', toWorld(g)); }
   // подъёмы: светящийся мох по краю щели (подсказка, как в пещере)
   { const gs = [];
     for (const E of EXITS) {
@@ -375,18 +421,38 @@ export function buildUnderworld(scene) {
     let m = 0; for (const g of gs) m += g.attributes.position.count;
     const p3 = new Float32Array(m * 3); o = 0; for (const g of gs) { p3.set(g.attributes.position.array, o * 3); o += g.attributes.position.count; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p3, 3));
-    group.add(new THREE.Mesh(toWorld(g), new THREE.MeshBasicMaterial({ color: 0x7dffb0, fog: false }))); }
+    pack('moss', toWorld(g)); }
+  UW.stats = { ms: Math.round(performance.now() - t0), rocks: P.rocks.length, tris: Math.round(n / 3), leaves: Math.round(lv.length / 9) };
+  return { parts, FL, CE, RT, exits: EXITS.map(e => e.y), stats: UW.stats };
+}
+
+// В основном потоке подключаем только готовые массивы и материалы сцены.
+export function buildUnderworld(scene, data = generateUnderworld()) {
+  ({ FL, CE, RT } = data);
+  EXITS.forEach((e,i) => { e.y = data.exits[i]; });
+  group = new THREE.Group(); group.name = 'underworld';
+  const materials = new Map();
+  for (const {kind, attrs, index, center, radius} of data.parts) {
+    if (!materials.has(kind)) materials.set(kind, kind === 'moss'
+      ? new THREE.MeshBasicMaterial({ color: 0x7dffb0, fog: false }) : uwMaterial(kind));
+    const g = new THREE.BufferGeometry();
+    for (const [k,a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, 3));
+    if (index) g.setIndex(new THREE.BufferAttribute(index, 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(center), radius);
+    group.add(new THREE.Mesh(g, materials.get(kind)));
+  }
   beamGroup = buildBeam(); group.add(beamGroup);
   UWU.uBeamP.value.set(UW.CX + BEAM.x, UW.Y0 + gridH(FL, 0, 0), UW.CZ + BEAM.z, 1);
   for (const m of group.children) { m.layers.set(1); m.frustumCulled = true; }
   beamGroup.traverse((m) => m.layers.set(1));
+  group.traverse(m=>m.layers.enable(VALLEY_LAYER));
   group.visible = false;
   scene.add(group);
   UW.ready = true;
   UW.exits = EXITS.map((E) => { const rw = wallR(E.th); return [UW.CX + Math.cos(E.th) * (rw - 14), UW.Y0 + E.y, UW.CZ + Math.sin(E.th) * (rw - 14)]; });
   UW.balcony = [UW.CX - wallR(ENTRY_TH) + 36, UW.Y0 + BAL_Y, UW.CZ];
   UW.beam = [UW.CX, UW.Y0 + gridH(FL, 0, 0), UW.CZ];
-  UW.stats = { ms: Math.round(performance.now() - t0), rocks: P.rocks.length, tris: Math.round(n / 3), leaves: Math.round(lv.length / 9) };
+  UW.stats = data.stats;
   return UW.stats;
 }
 
@@ -440,13 +506,21 @@ export function uwTick(cam) {
   if (U.uUW) U.uUW.value.set(UW.CX, UW.CZ, R + 60, inside ? 1 : 0);
   return inside;
 }
-// где можно строить: луг и горы, но не у луча, не на балконе и карнизе, не в щелях
+// Для свай нужна истинная высота, без ограничения на высоту шага в uwSpace.
+export function uwGround(x, z) {
+  const u = x-UW.CX, v = z-UW.CZ;
+  if (!UW.ready || x < JX || Math.hypot(u,v)>R) return null;
+  return UW.Y0 + Math.max(gridH(FL,u,v), rockTop(u,v));
+}
+export function meadow(x,z) {
+  const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz);
+  if (x<JX+6 || r<80 || r>145) return false;
+  // Продолжение трёх дорожек к пандусам. Площадка прибытия у восточной поляны.
+  const angle=Math.atan2(lz,lx)-(r-150)*.004;
+  return ![.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < 6) && Math.hypot(lx-100,lz)>6;
+}
 export function uwCanBuild(x, y, z) {
-  if (!uwInside(x, z, y)) return false;
-  const lx = x - UW.CX, lz = z - UW.CZ, r = Math.hypot(lx, lz), th = Math.atan2(lz, lx);
-  if (r < 80 || r > wallR(th) - 24) return false;
-  const cy = cornY(th); if (cy !== null && r > cornR(th, cy) - 20) return false;
-  return !slotAt(lx, lz);
+  return meadow(x,z) && uwInside(x,z,y) && y >= uwGround(x,z)-1 && !slotAt(x-UW.CX,z-UW.CZ);
 }
 // для проверок: точки середины карниза (мир), от балкона вниз
 export function uwCornicePath(step = 0.01) {

@@ -20,13 +20,34 @@ class Group {
     this.parts.push(part(new THREE.BoxGeometry(w, h, d), c, { stone, m: T(x - this.cx, baseY + h / 2, z - this.cz, 1, 1, 1, ry, rz) }));
     if (solid) addBox(x, z, w / 2, d / 2, ry, baseY + h, hang ? baseY : -1e9);
   }
-  // столб с моховой шапкой
-  pillar(x, z, r, top, baseY, sides = 7) {
-    const h = top - baseY, c = STONE[this.i++ % STONE.length];
-    this.parts.push(
-      part(new THREE.CylinderGeometry(r, r * 1.12, h, sides, 1), c, { stone: 1, m: T(x - this.cx, baseY + h / 2, z - this.cz, 1, 1, 1, this.i) }),
-      part(new THREE.CylinderGeometry(r * 1.06, r * 1.1, 0.16, sides, 1), this.i % 2 ? MOSS : MOSS2, { m: T(x - this.cx, top - 0.06, z - this.cz, 1, 1, 1, this.i) }),
-    );
+  // Камень и мох сходятся по общему неровному контуру. Площадка для прыжка остаётся плоской.
+  pillar(x, z, r, top, baseY, sides = 10) {
+    const h = Math.max(0.55, top - baseY), c = STONE[this.i++ % STONE.length];
+    const rnd = mulberry32(SEED + 741 + this.i);
+    const cap = [], rim = [], seam = [], foot = [];
+    for (let i = 0; i < sides; i++) {
+      const a = i * Math.PI * 2 / sides + this.i;
+      const point = (k, y) => [r * k * Math.sin(a), y, r * k * Math.cos(a)];
+      const k = 1.02 + rnd() * 0.06;
+      cap.push(point(k - 0.04, 0.02));
+      rim.push(point(k + 0.015, -0.035 - rnd() * 0.04));
+      seam.push(point(k, -0.10 - 0.26 * rnd() ** 3));
+      foot.push(point(1.02 + rnd() * 0.15, -h));
+    }
+    const moss = [], rock = [];
+    const band = (vertices, upper, lower) => {
+      for (let i = 0; i < sides; i++) {
+        const j = (i + 1) % sides;
+        vertices.push(...upper[i], ...lower[i], ...upper[j], ...upper[j], ...lower[i], ...lower[j]);
+      }
+    };
+    for (let i = 0; i < sides; i++) moss.push(0, 0.02, 0, ...cap[i], ...cap[(i + 1) % sides]);
+    band(moss, cap, rim);
+    band(moss, rim, seam);
+    band(rock, seam, foot);
+    const surface = (vertices) => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    this.add(surface(rock), c, x, top, z, { stone: 1 });
+    this.add(surface(moss), this.i % 2 ? MOSS : MOSS2, x, top, z, { stone: 5 });
     addCyl(x, z, r * 0.98, top + 0.02);
   }
   add(geo, color, x, y, z, opt = {}, s = [1, 1, 1], ry = 0, rz = 0) {
@@ -59,7 +80,7 @@ export function buildRuins(scene) {
     };
     side(-1); side(1);
     g.block(ax, az, 1.5, 0.95, 6.5, ry, by + 3.95, { hang: true });        // перемычка
-    g.block(ax, az, 1.62, 0.16, 6.62, ry, by + 4.9, { color: MOSS, hang: true }); // мох сверху
+    g.block(ax, az, 1.62, 0.16, 6.62, ry, by + 4.9, { color: MOSS, stone: 5, hang: true }); // мох сверху
     // свисающий плющ
     for (let i = 0; i < 7; i++) {
       const o = -2.6 + i * 0.85 + rnd() * 0.3, len = 0.5 + rnd() * 1.1;
