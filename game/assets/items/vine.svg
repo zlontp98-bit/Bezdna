@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112">
+<defs>
+ <linearGradient id="l" x2=".28" y2=".92"><stop stop-color="#f0ff9a"/><stop offset=".43" stop-color="#8bdd42"/><stop offset="1" stop-color="#0e8657"/></linearGradient>
+ <linearGradient id="v" x2=".5" y2="1"><stop stop-color="#c5db4f"/><stop offset=".5" stop-color="#6cad30"/><stop offset=".83" stop-color="#278749"/><stop offset="1" stop-color="#17644a"/></linearGradient>
+ <path id="coil" d="M56 50C64 38 79 56 65 67C48 80 28 59 39 40C52 16 93 23 92 56C92 90 45 104 22 76C1 50 21 9 58 13Q75 16 83 7"/>
+</defs>
+<g stroke="#142633" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M35 83C17 85 12 103 20 106Q28 109 26 101M86 71Q108 84 100 93Q92 101 89 92" fill="none" stroke-width="7"/>
+ <path d="M35 83C17 85 12 103 20 106Q28 109 26 101M86 71Q108 84 100 93Q92 101 89 92" fill="none" stroke="#88c945" stroke-width="3.4"/>
+ <use href="#coil" stroke-width="17" fill="none"/>
+ <use href="#coil" stroke-width="11" fill="none" stroke="url(#v)"/>
+ <use href="#coil" transform="translate(-1.3 -2)" fill="none" stroke="#c6ef6b" stroke-width="2.6"/>
+ <path d="M41 17L46 24M34 38L42 42M48 75L51 67M23 67L14 71M49 85L47 94M95 60L87 58M73 33L76 24" fill="none" stroke="#1b563d" stroke-width="3"/>
+ <path d="M84 33Q80 13 106 9Q105 30 84 33ZM19 52Q1 34 7 19Q28 24 19 52ZM47 88Q67 70 82 96Q64 110 47 88Z" fill="url(#l)"/>
+ <path d="M84 33L97 18M19 52L11 29M47 88L72 94" fill="none" stroke="#236533" stroke-width="2.6"/>
+ <path d="M87 23Q94 14 104 12M10 22Q18 25 19 32M55 85Q64 80 74 89" fill="none" stroke="#e3ff92" stroke-width="2.5"/>
+</g></svg>

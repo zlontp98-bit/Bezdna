@@ -1,3 +1,4 @@
+import { rideStep } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0 } from './solids.js';
@@ -230,7 +231,6 @@ export const KNOCK = {
   rollSlope: 0.35, rollAcc: 20, rollMax: 9, rollT: 1.5,
   crash: 11.5,
 };
-const FALL_MAX = 1e9; // срыв при падении отключён на время тестов // падение выше этого — срыв, возврат на последний уступ
 const SWIM_R = 0.4; // радиус тела в воде
 const BODY = 0.3, WALL_H = 0.66, FEEL = [[1, 0], [0.64, 0.77], [0.64, -0.77]];
 const TURN = [0.5, -0.5, 1.0, -1.0].map((a) => [Math.cos(a), Math.sin(a)]);
@@ -346,7 +346,9 @@ export class Player {
     this.launchT = 0; this.onSlab = false;
     this.st = ST.max; this.stIdle = 0; this.tired = false; this.landHurt = 0;
     this.down = null; this.bounceV = 0; this.limp = false; this.slipT = 0; this.slipCd = 0; this.prevSlow = 1; this.wetT = 0; this.wet = false; this.downK = 0; this.sitK = 0;
-    this.face = null; this.fallTop = 0; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
+    this.face = null; this.fallTop = this.pos.y; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
+    this.ride = null; this.bellGrip = 0;
+    this.sail = 0; this.spring = 0; this.jumpBuffer = 0;
     this.swingT = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
     this.blinkT = 2; this.gazeT = 0; this.gaze = 0; this.px = 0; this.py = 0; this.waddle = 0;
@@ -544,7 +546,7 @@ export class Player {
   // и срывался снова и снова, а камера тряслась
   climbStall(dt, inp) {
     const p = this.pos;
-    if (!this.climbing || Math.hypot(inp.mx, inp.my) < 0.3) { this.cRef = null; return; }
+    if (!this.climbing || this.manualHold || Math.hypot(inp.mx, inp.my) < 0.3) { this.cRef = null; return; }
     // уже залезли куда-то (и, например, упёрлись в навес) — висим, не срываемся: можно лезть вбок или вниз
     if (this.cS && Math.hypot(p.x - this.cS.x, p.y - this.cS.y, p.z - this.cS.z) > 0.5) { this.cRef = null; return; }
     const r = this.cRef;
@@ -586,8 +588,7 @@ export class Player {
     return null;
   }
 
-  grab() {
-    const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
+  grab(fx = Math.sin(this.facing), fz = Math.cos(this.facing)) {
     if (this.grabFace(fx, fz)) return true;
     const w = this.findWall();
     if (!w) return false;
@@ -626,7 +627,7 @@ export class Player {
     const p = this.pos;
     this.G(p.x, p.z);
     const s = lastSolid;
-    if (!s || !s.climb) return false;
+    if (!(s?.climb || rockAt(p.x,p.z,p.y-.8))) return false;
     let drop = false;
     for (let d = 0.5; d <= 1.1 && !drop; d += 0.2) drop = this.G(p.x + ux * d, p.z + uz * d) < p.y - 1.8;
     if (!drop) return false;
@@ -648,7 +649,7 @@ export class Player {
     if (!this.grounded || this.sliding) return false;
     const p = this.pos, ux = Math.sin(this.facing), uz = Math.cos(this.facing);
     this.G(p.x, p.z);
-    if (!lastSolid || !lastSolid.climb) return false;
+    if (!(lastSolid?.climb || rockAt(p.x,p.z,p.y-.8))) return false;
     for (let d = 0.5; d <= 1.1; d += 0.2) if (this.G(p.x + ux * d, p.z + uz * d) < p.y - 1.8) return true;
     return false;
   }
@@ -770,7 +771,7 @@ export class Player {
   }
   _topAt(s, x, z) { return fieldTop(s, x, z); }
 
-  // Лазание: стик вверх/вниз — по стене, влево/вправо — вбок. Выносливости пока нет.
+  // Лазание: стик вверх/вниз — по стене, влево/вправо — вбок.
   climbStep(dt, inp) {
     if (this.face) return this.faceStep(dt, inp);
     const p = this.pos, v = this.vel;
@@ -1009,7 +1010,7 @@ export class Player {
       if (!wasClimb && this.tired) { this.letGo(); return; } // без сил — не держимся
       const my = this.climbMy || 0, amt = this.climbAmt || 0;
       const slick = this.slickAt && this.slickAt(this.pos.x, this.pos.y, this.pos.z) ? SLICK_ST : 1;
-      this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1) * slick);   // climbMul — липкая смола (starter.js)
+      if (!this.bellGrip) this.spend((my > 0.2 ? ST.up : amt > 0.2 ? ST.side : ST.hang) * dt * (this.climbMul || 1) * (this.strongGrip ? 0.85 : 1) * slick);   // climbMul — липкая смола (starter.js)
       if (this.st <= 0) { this.letGo(); return; }
     } else if (wasClimb && inp.jump && !this.mantle) this.spend(ST.push);   // оттолкнулись от стены
     if (this.mantle && !wasMantle) this.spend(ST.mantle);
@@ -1072,6 +1073,11 @@ export class Player {
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const mx = inp.mx * c - inp.my * s, mz = -inp.mx * s - inp.my * c;
     const ml = this.climbing ? 0 : Math.min(1, Math.hypot(mx, mz));
+    // На сенсорном экране прыжок часто нажат за несколько кадров до касания.
+    this.jumpBuffer = this.down || this.climbing || this.swimming || this.mantle
+      ? 0 : inp.jump ? .14 : Math.max(0, this.jumpBuffer - dt);
+    this.sail = Math.max(0, this.sail - dt);
+    this.spring = Math.max(0, this.spring - dt);
     this.climbCd = Math.max(0, this.climbCd - dt);
     if (this.tired && !this.climbing) this.climbCd = Math.max(this.climbCd, 0.05); // без сил не хватаемся
     this.slideGrace = Math.max(0, this.slideGrace - dt);
@@ -1091,12 +1097,19 @@ export class Player {
       if (this.grabFace(Math.sin(a), Math.cos(a), 0.3)) { this.swimming = false; inp = { ...inp, grab: false }; } // это нажатие — «схватиться», а не «отпустить»
     }
     const wasClimb = this.climbing;
-    if (this.swimming) this.swimStep(dt, inp, mx, mz, wl);
+    if (this.ride) rideStep(this, dt, inp);
+    else if (this.swimming) this.swimStep(dt, inp, mx, mz, wl);
     else if (this.climbing) { this.climbStep(dt, inp); this.climbStall(dt, inp); }
     else if (this.mantle) this.mantleStep(dt);
     else if (!this.down && !inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }
-    else if (inp.grab && this.grounded && this.climbCd <= 0 && this.grabEdge(Math.sin(this.facing), Math.cos(this.facing))) { /* повисли на кромке */ }
-    else if (!this.down && (inp.grab || this.autoGrab(ml, dt)) && this.climbCd <= 0 && this.grab()) { /* схватились */ }
+    // В движении сначала ищем стену в направлении стика. Спуск с кромки
+    // только по явной команде у края с отпущенным стиком.
+    else if (!this.down && inp.grab && this.climbCd <= 0 && (
+      ml > .25 ? this.grab(mx/ml, mz/ml)
+        : this.grabFace(Math.sin(this.facing), Math.cos(this.facing)) ||
+          (this.grounded && this.grabEdge(Math.sin(this.facing), Math.cos(this.facing))) || this.grab()
+    )) { this.manualHold = true; }
+    else if (!this.down && this.autoGrab(ml, dt) && this.grab(mx/ml, mz/ml)) { this.manualHold = false; }
     else if (!this.down && !this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
     const top = (inp.sprint ? RUN : WALK) * (this.slow || 1);   // slow < 1 — вязнем в жиже (deep.js)
     // на крутом склоне стоять нельзя: герой съезжает вниз, пока не схватится
@@ -1144,8 +1157,10 @@ export class Player {
     // прыгать можно только с ровного: по крутой стене прыжками не забраться
     // со склона нельзя прыгнуть, чтобы не забираться по стене прыжками; с жёлоба-плиты — можно (длинный прыжок)
     if (this.grounded) this.walkable = !this.sliding || this.onSlab;
-    if (inp.jump && this.walkable && (this.grounded || this.airT < 0.12) && v.y <= 0.01) {
-      v.y = JUMP * (this.slow < 1 ? 0.75 : 1); this.grounded = false; this.airT = 1; this.spend(ST.jump);
+    if (this.jumpBuffer > 0 && this.walkable && (this.grounded || this.airT < 0.12) && v.y <= 0.01) {
+      v.y = (this.spring ? 16.8 : JUMP) * (this.slow < 1 ? 0.75 : 1);
+      this.spring = this.jumpBuffer = 0;
+      this.grounded = false; this.airT = 1; this.spend(ST.jump);
     }
 
     // отскок после шлепка: подбрасывает мячиком
@@ -1177,6 +1192,11 @@ export class Player {
       this.launchT = Math.max(0, this.launchT - dt);
       this.airT += dt;
       v.y -= GRAV * dt;
+      if (this.sail && v.y < -4) {
+        v.y = Math.min(-4, v.y + dt * 68);
+        // Урон отражает оставшуюся скорость. Позднее раскрытие не отменяет удар.
+        this.fallTop = Math.min(this.fallTop, p.y + v.y*v.y/(2*GRAV));
+      }
       // потолок берём ДО шага вверх: иначе за один кадр голова проскакивала
       // сквозь низ плиты, и героя выбрасывало на её верх
       this.G(p.x, p.z);
@@ -1222,6 +1242,7 @@ export class Player {
     }
 
     this.stamina(dt, inp, wasClimb0, wasMantle);
+    this.bellGrip = Math.max(0, this.bellGrip - dt);
     if (this.down) {
       const d = this.down;
       if (this.swimming || this.climbing) this.down = null; // скатились в воду — плывём
@@ -1241,18 +1262,22 @@ export class Player {
       if (this.cS.t < 0.6 && Math.hypot(p.x - this.cS.x, p.y - this.cS.y, p.z - this.cS.z) < 0.4) this.noGrab = { x: p.x, z: p.z };
       this.cS = null;
     }
-    this.canGrab = !this.climbing && this.climbCd <= 0 && (!!this.findWall() || !!this.findFace(Math.sin(this.facing), Math.cos(this.facing)) || this.edgeAhead());
+    this.canGrab = !this.ride && !this.climbing && this.climbCd <= 0 && (!!this.findWall() || !!this.findFace(Math.sin(this.facing), Math.cos(this.facing)) || this.edgeAhead());
     this.N(p.x, p.z, this.n, 0.35);
 
-    // падение с большой высоты — срыв: спуск вниз только по маршруту, прыжком в шахту до дна не обойтись
+    if (!this.climbing) this.manualHold = false;
     if (this.grounded && !wasGr && !this.swimming) { const drop = this.fallTop - p.y; if (drop > FALL_SAFE) this.landHurt += (drop - FALL_SAFE) * FALL_HP; }
     if (this.grounded || this.climbing || this.swimming || this.mantle) this.fallTop = p.y;
-    else { this.fallTop = Math.max(this.fallTop, p.y); if (this.fallTop - p.y > FALL_MAX) this.fell = true; }
+    else this.fallTop = Math.max(this.fallTop, p.y);
     // запоминаем безопасное место для возврата после срыва
     if (this.grounded && !this.swimming && !this.sliding && this.n.y > 0.9 && waterAt(p.x, p.z, p.y) < p.y) {
       this.safeT += dt;
-      if (this.safeT > 0.6) { this.safe.copy(p); this.safeT = 0; }
-    }
+      if (this.safeT > 0.6) {
+        // Не возвращаем на самый край обрыва.
+        if ([[-.55,0],[.55,0],[0,-.55],[0,.55]].every(([x,z]) => Math.abs(this.G(p.x+x,p.z+z)-p.y)<.6)) this.safe.copy(p);
+        this.safeT = 0;
+      }
+    } else this.safeT = 0;
 
     // граница горного кольца: изнутри наружу не пускаем (если попали наружу полётом — не мешаем вернуться).
     // Только наверху: пещера после озера уходит под горы дальше 285 м от центра (залы спуска — до ~350 м),
@@ -1282,7 +1307,7 @@ export class Player {
     const prevSpeed = this.speed;
     this.speed += (sp - this.speed) * Math.min(1, dt * 10);
     // смотрим туда, куда ведёт стик (а не туда, куда несёт скорость), а при съезде — вниз по склону
-    const want = this.climbing || this.down ? null : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
+    const want = this.climbing || this.ride || this.down ? null : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
     if (want !== null) {
       let d = want - this.facing;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -1316,7 +1341,18 @@ export class Player {
     const grVis = this.grounded || (!this.swimming && !this.climbing && !this.mantle && this.airT < 0.25 && v.y < 1);
     this.sitK += ((slideVis ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
     this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
-    if (D && !this.swimming) {
+    if (this.ride) {
+      // Две руки держат края петли. Ноги свободно раскачиваются.
+      const k = Math.sin(this.ride.t * Math.PI * 4);
+      m.armL.rotation.set(-2.51, 0, -.34);
+      m.armR.rotation.set(-2.51, 0, .34);
+      m.legL.rotation.x = .33 + k * .4;
+      m.legR.rotation.x = -.52 + k * .41;
+      rig.rotation.set(0, 0, .045 * k);
+      rig.position.set(0, .05, 0);
+      rig.scale.set(1,1,1);
+      m.head.rotation.set(-.05, 0, .04 * k);
+    } else if (D && !this.swimming) {
       // ---- шлёп: лежим лапками кверху (или сидим на попе), барахтаемся, встаём ----
       const back = D.kind === 'back', fl = 1 - upS;
       if (D.roll > 0) {
@@ -1421,7 +1457,7 @@ export class Player {
 
     // смена позы (плыл → выпрыгнул, шёл → съехал, повис → залез…) — не рывком за кадр, а плавно за ~0.2 с:
     // от того, что было на экране, к новой позе
-    const pose = D && !this.swimming ? 'D' : this.swimming ? 'S' : this.climbing ? 'C' : slideVis ? 'L' : grVis ? 'G' : 'A';
+    const pose = this.ride ? 'V' : D && !this.swimming ? 'D' : this.swimming ? 'S' : this.climbing ? 'C' : slideVis ? 'L' : grVis ? 'G' : 'A';
     const PV = this._pv || (this._pv = { from: new Float32Array(POSE_N), cur: new Float32Array(POSE_N), t: 1, has: false });
     if (PV.has && pose !== this.pose) { PV.from.set(PV.cur); PV.t = 0; }
     this.pose = pose;
@@ -1435,7 +1471,7 @@ export class Player {
     { let i = 0; for (const q of parts) { PV.cur[i++] = q.x; PV.cur[i++] = q.y; PV.cur[i++] = q.z; } PV.has = true; }
 
     // взмах топором: замах назад-вверх и удар вперёд
-    for (const k in m.tools) m.tools[k].visible = this.held === k;
+    for (const k in m.tools) m.tools[k].visible = !this.ride && this.held === k;
     if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
       const k = 1 - this.swingT / SWING;
@@ -1505,7 +1541,12 @@ export class Player {
   }
 
   respawn() {
+    this.ride = null; this.bellGrip = 0;
     this.pos.copy(this.safe);
+    this.viewPos.copy(this.pos);
+    this.airT = this.safeT = this.jumpBuffer = this.climbCd = this.mantleCd = this.sail = this.spring = 0;
+    this.cS = this.noGrab = this.cRef = null;
+    this.manualHold = false;
     this.vel.set(0, 0, 0);
     this.vOff.set(0, 0, 0);
     this.grounded = true; this.climbing = false; this.swimming = false; this.sliding = false;

@@ -1,0 +1,303 @@
+.lobbyActions button[hidden],
+#trail[hidden] {
+  display: none;
+}
+#trail {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 15px 7px 10px;
+  text-align: left;
+  background: linear-gradient(135deg, #102439db, #193b42e8);
+  color: #ffe5af;
+  min-height: 44px;
+  border-radius: 12px;
+}
+#trail b,
+#trail small {
+  display: block;
+  white-space: nowrap;
+}
+#trail b {
+  font:
+    700 17px/1.2 Georgia,
+    serif;
+}
+#trail small {
+  color: #bcf5dc;
+  margin-top: 1px;
+  font-size: 12px;
+}
+#trail svg {
+  color: #eab667;
+}
+#journal {
+  padding: 0;
+  border: 1px solid #ae9969;
+  background: linear-gradient(135deg, #25444a, #182439 77%);
+  color: #f4f3e8;
+  border-radius: 18px;
+  width: min(410px, 92vw);
+  max-height: 90dvh;
+  overflow: auto;
+  touch-action: pan-y;
+  box-shadow: 0 12px 58px #071a2c99;
+}
+#journal::backdrop {
+  background: #07122788;
+}
+#journal article {
+  padding: 24px;
+  line-height: 1.45;
+  touch-action: pan-y;
+}
+#journal small {
+  display: block;
+  font-weight: bold;
+  letter-spacing: 0.14em;
+  color: #a6e2d2;
+  font-size: 11px;
+  padding-right: 25px;
+}
+#journal h2 {
+  color: #ffe7b0;
+  font:
+    700 28px Georgia,
+    serif;
+  margin: 8px 0;
+}
+#journal progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  accent-color: #7febcb;
+}
+#journal em {
+  display: block;
+  font-size: 14px;
+  color: #ffdd96;
+}
+#journal p {
+  margin: 12px 0;
+  font-size: 15px;
+}
+#journal button {
+  background: #345967;
+  color: #ebfffc;
+  padding: 11px;
+  font-weight: bold;
+  border-radius: 10px;
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+  min-height: 42px;
+}
+#journal article button:first-of-type {
+  background: linear-gradient(#ffe69e, #eeb655);
+  color: #362421;
+}
+#journal #closeLog {
+  position: absolute;
+  top: 0;
+  right: 9px;
+  width: 40px;
+  font-size: 24px;
+  line-height: 1;
+  background: #ffffff12;
+}
+#hud #craft {
+  z-index: 6;
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#craftList,
+#craftList * {
+  touch-action: pan-y;
+}
+#craftList .ic img {
+  width: 37px;
+  height: 37px;
+}
+#craftList .rc {
+  gap: 7px;
+}
+#craftList .nd {
+  line-height: 1.5;
+}
+@media (max-width: 580px) {
+  #trail {
+    left: auto;
+    right: 68px;
+    transform: none;
+    padding: 6px 9px;
+    max-width: calc(100vw - 206px);
+    overflow: hidden;
+  }
+  #trail b {
+    font-size: 14px;
+  }
+  #trail small {
+    font-size: 11px;
+  }
+  #trail span {
+    min-width: 0;
+  }
+  #trail span > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #trail svg {
+    display: none;
+  }
+  #hud #craft {
+    width: min(330px, calc(100vw - 82px));
+  }
+  #hud #jump {
+    bottom: 111px;
+    width: 70px;
+    height: 70px;
+  }
+  #hud #grab {
+    bottom: 193px;
+    width: 62px;
+    height: 62px;
+  }
+  #hud #chop {
+    bottom: 188px;
+    right: 101px;
+    width: 60px;
+    height: 60px;
+  }
+  #hud #run {
+    bottom: 108px;
+    right: 105px;
+    width: 56px;
+    height: 56px;
+  }
+  #hud #hot .cell {
+    width: 46px;
+    height: 46px;
+  }
+  #hud #bag {
+    z-index: 5;
+  }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .lobbyActions {
+    gap: 7px;
+  }
+  .lobbyActions button,
+  .lobbyActions #play {
+    height: clamp(38px, 12.5vh, 50px);
+  }
+  .brand .ornament {
+    margin-bottom: 4%;
+  }
+  #trail {
+    top: 9px;
+    padding: 5px 12px;
+  }
+}
+#hud #depthBox {
+  min-width: 120px;
+}
+#hud:has(#bUi.on) #trail {
+  left: max(14px, env(safe-area-inset-left));
+  right: auto;
+  top: max(155px, calc(env(safe-area-inset-top) + 145px));
+  width: 44px;
+  padding: 5px;
+  transform: none;
+}
+#hud:has(#bUi.on) #trail svg {
+  display: block;
+}
+#hud:has(#bUi.on) #trail span {
+  display: none;
+}
+#hud:has(#bUi.on):has(#lift.show) #trail {
+  top: max(205px, calc(env(safe-area-inset-top) + 195px));
+}
+@media (min-width: 1021px) {
+  #hud:has(#bUi.on) #trail {
+    left: auto;
+    right: 110px;
+    top: 24px;
+  }
+}
+#hud #bInfo {
+  max-width: min(420px, 55vw);
+}
+#hud #bBar button {
+  touch-action: pan-x;
+}
+@media (max-width: 1020px) {
+  #hud #hpBox {
+    left: max(14px, env(safe-area-inset-left)) !important;
+    top: max(62px, calc(env(safe-area-inset-top) + 52px)) !important;
+    gap: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  #hud #hpBox .hb {
+    width: 63px;
+    height: 7px;
+  }
+  #hud #craftBtn {
+    top: max(92px, calc(env(safe-area-inset-top) + 82px));
+  }
+  #hud #lift {
+    top: max(144px, calc(env(safe-area-inset-top) + 134px));
+  }
+}
+@media (max-width: 735px) {
+  #hud #stBar {
+    top: max(71px, calc(env(safe-area-inset-top) + 61px)) !important;
+    right: 20px !important;
+    width: 130px;
+  }
+  #hud #bInfo {
+    max-width: calc(100vw - 226px);
+    width: 340px;
+    left: 55%;
+    font-size: 12px;
+    padding: 5px;
+  }
+  #hud #bBar {
+    max-width: calc(100vw - 310px);
+    left: 42%;
+  }
+  #hud #bBar button {
+    width: 50px;
+  }
+}
+@media (max-width: 580px) {
+  #hud #bBar {
+    left: 16px;
+    bottom: 104px;
+    max-width: calc(100vw - 202px);
+    transform: none;
+  }
+  #hud #bInfo {
+    left: auto;
+    right: 72px;
+    width: calc(100vw - 218px);
+    max-width: initial;
+    transform: none;
+    font-size: 11px;
+  }
+  #hud #bRot {
+    top: 29%;
+    right: 20px;
+  }
+  #hud #bMenu {
+    max-width: calc(100vw - 32px);
+    bottom: 292px;
+  }
+}

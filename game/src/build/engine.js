@@ -232,8 +232,13 @@ export function sockets(t, all, rotK = 0) {
 //   zone(x, z, y) → строка-причина, если тут строить нельзя; me — кто строит.
 // Возвращает '' (можно) или причину простыми словами.
 export function check(p, all, st, env) {
-  const z = env.zone ? env.zone(p.x, p.z, p.y) : '';
-  if (z) return z;
+  if (env.zone) {
+    const b = bounds(p);
+    for (const u of [-b.hx,0,b.hx]) for (const v of [-b.hz,0,b.hz]) {
+      const [dx,dz] = rot(u,v,p.r), why = env.zone(p.x+dx,p.z+dz,p.y);
+      if (why) return why;
+    }
+  }
   if (!privileged(env.me, p.x, p.z, all)) return 'Рядом чужое Сердце лагеря';
   if (p.t === 'heart' && all.some((q) => q.t === 'heart' && Math.hypot(q.x - p.x, q.z - p.z) < HEART_R * 2 && !(q.auth || []).includes(env.me)))
     return 'Слишком близко к чужому Сердцу';
@@ -254,7 +259,7 @@ export function check(p, all, st, env) {
 export function groundRange(p, ground) {
   let min = 1e9, max = -1e9;
   for (const [lx, lz] of [[0, 0], [1.35, 1.35], [-1.35, 1.35], [1.35, -1.35], [-1.35, -1.35], [1.35, 0], [-1.35, 0], [0, 1.35], [0, -1.35]]) {
-    const [dx, dz] = rot(lx, lz, p.r), h = ground(p.x + dx, p.z + dz);
+    const [dx, dz] = rot(lx, lz, p.r), h = ground(p.x + dx, p.z + dz, p.y);
     min = Math.min(min, h); max = Math.max(max, h);
   }
   return { min, max };

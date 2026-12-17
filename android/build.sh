@@ -12,13 +12,15 @@ CODE=$(git rev-list --count HEAD); SHA=$(git log -1 --format=%H -- game)
 
 # игра, зашитая в APK (работает без интернета)
 cp -r game/. "$OUT/stage/assets/game/"
+# Старые заставки остаются в исходниках. Текущее меню использует rim-dawn и camp-night.
+rm -f "$OUT/stage/assets/game/assets/"{expedition-rim.png,title.jpg,title-stage.jpg,loading.jpg}
 echo -n "$SHA" > "$OUT/stage/assets/game/version.txt"
 
 "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest android/AndroidManifest.xml \
   --min-sdk-version 24 --target-sdk-version 35 --version-code "$CODE" --version-name "0.1.$CODE" \
   --java "$OUT/gen" -A "$OUT/stage/assets" "$OUT/res.zip"
-javac -nowarn -source 8 -target 8 -cp "$JAR" -d "$OUT/obj" $(find android/src "$OUT/gen" -name '*.java') 2>&1 | grep -v 'warning\|^Note' || true
+javac -nowarn -source 8 -target 8 -cp "$JAR" -d "$OUT/obj" $(find android/src "$OUT/gen" -name '*.java')
 "$BT/d8" --release --min-api 24 --lib "$JAR" --output "$OUT" $(find "$OUT/obj" -name '*.class')
 (cd "$OUT" && zip -q -j base.apk classes.dex)
 "$BT/zipalign" -f 4 "$OUT/base.apk" "$OUT/aligned.apk"

@@ -3,6 +3,7 @@ import { STONEAPI } from './descent.js';
 import { rockAt } from './solids.js';
 import { heightAt } from './terrain.js';
 import { U } from './shaders.js';
+import { UW_FALL_Y } from './underworld.js';
 
 // Режим «Творчество»: свободный полёт и сборка рельефа поля глыб (ниже −101 м) прямо в игре.
 // Глыбы ставятся в точку под прицелом, их можно выбрать, переставить, изменить (размер, форма, наклон…) и убрать.
@@ -60,7 +61,9 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
   .edUD { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 38%; display: none; flex-direction: column; gap: 8px; z-index: 5; }
   .edUD button { width: 52px; height: 52px; font-size: 22px; padding: 0; }
   #edCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; display: none; pointer-events: none; }
-  #edCross:before, #edCross:after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
+  #edCross { color: #fff; }
+  #edCross.hit { color: var(--accent, #ffc247); }
+  #edCross:before, #edCross:after { content: ''; position: absolute; background: currentColor; box-shadow: 0 0 3px #000; }
   #edCross:before { left: 10px; top: 0; width: 2px; height: 22px; } #edCross:after { top: 10px; left: 0; height: 2px; width: 22px; }
   body.crea #jump, body.crea #grab, body.crea #chop, body.crea #hotbar, body.crea #lift, body.crea #craftBtn { display: none !important; }
   body.crea #edBar { display: flex; } body.crea .edUD { display: flex; } body.crea #edCross { display: block; }`;
@@ -146,9 +149,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     else { U.uAbyssB.value.copy(keep.b); U.uAmbLo.value.copy(keep.lo); U.uAmbHi.value.copy(keep.hi); U.uFogDen.value = keep.den; }
   }
 
-  // ---- маркеры: куда смотрим и что выбрано ----
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffc247, depthTest: false, transparent: true, opacity: 0.9 }));
-  dot.renderOrder = 999; dot.visible = false; dot.frustumCulled = false; scene.add(dot);
+  // ---- контур выбранной глыбы ----
   const selLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffe066, depthTest: false, transparent: true }));
   selLine.renderOrder = 998; selLine.frustumCulled = false; selLine.visible = false; scene.add(selLine);
 
@@ -253,7 +254,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     if (fl.down || input.keys.has('KeyC') || input.keys.has('ControlLeft')) vy -= 0.9;
     player.pos.x += vx * sp * dt; player.pos.y += vy * sp * dt; player.pos.z += vz * sp * dt;
     player.vel.set(0, 0, 0);
-    player.pos.y = Math.max(player.pos.y, -400);
+    player.pos.y = Math.max(player.pos.y, UW_FALL_Y);
     player.m.root.visible = false;
   };
   C.camera = (yaw, pitch) => {
@@ -262,15 +263,15 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
     camera.lookAt(p.x - Math.sin(yaw) * Math.cos(pitch), p.y + 1.6 - Math.sin(pitch), p.z - Math.cos(yaw) * Math.cos(pitch));
     camera.updateMatrixWorld(true);
     hit = cast();
-    dot.visible = !!hit;
-    if (hit) { dot.position.set(hit.x, hit.y, hit.z); dot.scale.setScalar(Math.max(0.12, Math.min(1.2, 0.012 * camera.position.distanceTo(dot.position)))); }
+    // Попадание всегда в центре. У стены объёмный маркер заслонял место правки.
+    cross.classList.toggle('hit', !!hit);
   };
   function toggle(v) {
     C.on = v ?? !C.on;
     document.body.classList.toggle('crea', C.on);
     panel.style.display = C.on ? 'block' : 'none';
     setLight(C.on);
-    if (!C.on) { dot.visible = false; selLine.visible = false; player.vel.set(0, 0, 0); }
+    if (!C.on) { selLine.visible = false; player.vel.set(0, 0, 0); }
     else { refreshUI(); toast('Творчество: лети, ставь и убирай глыбы'); }
     if (onToggle) onToggle(C.on);
   }
