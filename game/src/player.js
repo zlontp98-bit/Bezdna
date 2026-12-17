@@ -271,9 +271,10 @@ function footAt(arr, x, z) {
   const i = Math.floor(t), f = t - i;
   return arr[i % FOOT_N] * (1 - f) + arr[(i + 1) % FOOT_N] * f;
 }
-const footR = (x, z) => footAt(footLim, x, z);
+// Таблицы строим до чтения: аргумент footLim/footIn вычисляется раньше, чем footAt успеет их создать
+const footR = (x, z) => (footLim || footBuild(), footAt(footLim, x, z));
 // потолок над нижними склонами: null — тут потолка нет (луг перед горой)
-const footTop = (x, z) => (Math.hypot(x, z) > footAt(footIn, x, z) ? footAt(footCeil, x, z) : null);
+const footTop = (x, z) => (footLim || footBuild(), Math.hypot(x, z) > footAt(footIn, x, z) ? footAt(footCeil, x, z) : null);
 export { footR, footTop };
 // Звёздочки над головой после сильного удара и камешки из-под попы при съезде
 const STAR_N = 4, PEB_N = 28;
