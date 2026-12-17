@@ -134,3 +134,38 @@ test('Побеги и плоды исчезают до срока отраста
     assert.equal(exp.near, n);
   }
 });
+
+test('Спальник в жилой зоне, проверка края, чужого лагеря, стен и опоры в доме', async () => {
+  const {previewSpot, overlapsPiece} = await import('../game/src/camp-view.js');
+  const {addBox, removeSolid} = await import('../game/src/solids.js');
+  const base = {world:{me:'me'}, pieces:new Map()};
+  const location = offset => {
+    const x = UW.CX + offset;
+    reset(x,uwGround(x,UW.CZ),UW.CZ);
+  };
+  const spot = (objs=[]) => previewSpot(player,Math.PI/2,'bedroll',objs,base);
+  location(100);
+  assert.ok(spot().why);
+  location(81.9);
+  assert.ok(spot().why);
+  location(91);
+  const bed = spot();
+  assert.equal(bed.why,'');
+  assert.ok(spot([bed]).why);
+  base.pieces.set(1,{t:'heart',x:bed.x,z:bed.z,auth:['other']});
+  assert.ok(spot().why);
+  base.pieces.clear();
+  const wall = addBox(bed.x,bed.z,1.5,.1,0,bed.y+3,bed.y);
+  try {
+    assert.ok(spot().why);
+  } finally { removeSolid(wall); }
+  const floor = addBox(bed.x,bed.z,3,1.5,0,bed.y+1,bed.y-1);
+  try {
+    reset(bed.x+1.65,bed.y+1,bed.z);
+    const inside = spot();
+    assert.equal(inside.why,'');
+    assert.equal(inside.y,bed.y+1);
+    assert.ok(overlapsPiece(inside,{...inside,y:inside.y+1.5,r:0,hx:.12,hz:1.5,hy:1.5}));
+    assert.ok(!overlapsPiece(inside,{...inside,y:inside.y+2.9,r:0,hx:1.5,hz:1.5,hy:.1}));
+  } finally { removeSolid(floor); }
+});

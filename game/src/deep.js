@@ -1,3 +1,4 @@
+import { durability } from './inventory.js';
 import * as THREE from '../vendor/three.min.js';
 import { mulberry32, SEED } from './noise.js';
 import { mat } from './shaders.js';
@@ -786,8 +787,8 @@ export class Deep {
     this.target = pl.grounded && !pl.climbing && !pl.swimming ? this.find() : null;
     this.cd -= dt;
     if (this.pending && (this.pending.at -= dt) <= 0) {
-      const o = this.pending.o; this.pending = null;
-      if (o.state === 'idle' || o.state === 'shake') {
+      const {o, pick} = this.pending; this.pending = null;
+      if ((o.state === 'idle' || o.state === 'shake') && (this.need(o) !== 'pickaxe' || this.inv.strikePick(pick, this.toast))) {
         o.state = 'shake'; o.t = 0; sfx(CRYSTAL.has(o.kind) ? 'crystal' : 'shroom');
         if (!this.busy.includes(o)) this.busy.push(o);
         if (--o.hp <= 0) { o.hp = RULES.deep[o.kind].hits; this.world.send({ type: 'harvest', id: o.id, kind: o.kind }); }
@@ -798,10 +799,10 @@ export class Deep {
       const tool = this.need(o);
       if (!tool) { if (press) this.world.send({ type: 'harvest', id: o.id, kind: o.kind }); }
       else if (pl.held !== tool) { if (press) this.toast(tool === 'pickaxe' ? 'Нужна кирка ⛏️' : 'Нужен топор 🪓'); }
-      else if (this.cd <= 0) {
+      else if (this.cd <= 0 && (tool !== 'pickaxe' || (this.inv.held && durability(this.inv.held)))) {
         pl.facing = Math.atan2(o.x - pl.pos.x, o.z - pl.pos.z);
         pl.swingT = SWING; this.cd = SWING;
-        this.pending = { o, at: SWING * 0.42 };
+        this.pending = { o, pick:this.inv.held, at: SWING * 0.42 };
       }
     }
     const now = this.world.now();

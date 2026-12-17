@@ -46,6 +46,9 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
+    bedroll: { name:'Спальник', cost:{ fiber:2, log:1 } },
+    stash: { name:'Сундук', cost:{ log:4 } },
+    axe: { name:'Топор', cost:{ stone:2 } },
     ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
       .map(([id, s]) => [id, { name: s.name, cost: s.recipe, study: true } ])),
     spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },

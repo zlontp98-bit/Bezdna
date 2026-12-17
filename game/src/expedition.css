@@ -109,27 +109,6 @@
   line-height: 1;
   background: #ffffff12;
 }
-#hud #craft {
-  z-index: 6;
-  max-height: calc(100dvh - 100px);
-  overflow-y: auto;
-  touch-action: pan-y;
-  overscroll-behavior: contain;
-}
-#craftList,
-#craftList * {
-  touch-action: pan-y;
-}
-#craftList .ic img {
-  width: 37px;
-  height: 37px;
-}
-#craftList .rc {
-  gap: 7px;
-}
-#craftList .nd {
-  line-height: 1.5;
-}
 @media (max-width: 580px) {
   #trail {
     left: auto;
@@ -154,9 +133,6 @@
   }
   #trail svg {
     display: none;
-  }
-  #hud #craft {
-    width: min(330px, calc(100vw - 82px));
   }
   #hud #jump {
     bottom: 111px;

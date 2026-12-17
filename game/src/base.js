@@ -296,6 +296,7 @@ export class Base {
   // ---------- что мешает поставить ----------
   blocked(p) {
     const b = B.bounds(p), pl = this.player.pos;
+    if (this.campBlocked?.(b)) return 'Мешает спальник или сундук';
     // герой внутри детали
     const [lx, lz] = B.rot(pl.x - b.x, pl.z - b.z, -b.r);
     if (Math.abs(lx) < b.hx + 0.25 && Math.abs(lz) < b.hz + 0.25 && pl.y + 1.7 > b.y - b.hy && pl.y < b.y + b.hy - 0.05) return 'Ты стоишь на этом месте';

@@ -4,6 +4,8 @@
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 export const ITEMS = {
+  bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
+  stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
   glub: { name: 'Глуб', icon: '🌀', max: 100, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки у троп, исследуй находки в доме у костра' },
   coil: { name: 'Катушка', icon: '🧵', max: 20, art: 'svg', tip: 'Из бочек. Пригодится для исследований и шестерёнок. Лишние можно разобрать на Глуб' },
   ration: { name: 'Походный паёк', icon: '🍱', max: 10, art: 'svg', tip: 'Восстанавливает 35 здоровья и 60 выносливости' },
@@ -39,8 +41,8 @@ export const ITEMS = {
 };
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
-// Лиана — значок действия в мире, в рюкзак её положить нельзя.
-const ICONS = { ...ITEMS, vine: { icon: '🍃', art: 'svg' } };
+// Значки действий в мире не занимают ячейки инвентаря.
+const ICONS = { ...ITEMS, lostpack:{icon:'🎒', art:'svg'}, vine: { icon: '🍃', art: 'svg' } };
 const imgSrc = (id) => `./assets/items/${id}.${ICONS[id].art || 'png'}`;
 // значок предмета для ячейки
 export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable="false">`; }
@@ -77,6 +79,27 @@ function take(slots, id, n) {
   return n;
 }
 
+export const PICK_MAX = 60;
+export const REPAIR = { log:1, stone:1 };
+export function durability(slot) { return slot.hp ?? PICK_MAX; }
+
+// При возврате пытаемся восстановить тот же слот. Остаток не пропадает.
+export function moveStack(src, i, dst, preferred = -1) {
+  const item = src[i];
+  if (!item) return false;
+  const empty = preferred >= 0 && !dst[preferred] ? preferred : dst.indexOf(null);
+  if (empty >= 0 && (preferred === empty || ITEMS[item.id].max === 1)) {
+    dst[empty] = item;
+    src[i] = null;
+    return true;
+  }
+  const left = put(dst, item.id, item.n);
+  if (left === item.n) return false;
+  if (left) item.n = left;
+  else src[i] = null;
+  return true;
+}
+
 export class Inventory {
   constructor(store) {
     this.store = store;
@@ -96,7 +119,13 @@ export class Inventory {
       if (sv && sv.length === OLD_HOT + BAG) sv = [...sv.slice(0, OLD_HOT), null, ...sv.slice(OLD_HOT)];
       if (sv && sv.length === this.slots.length) {
         // предметов, которых больше нет в игре (факел, верёвка, ягоды), в старых сохранениях не будет
-        this.slots = sv.map((s) => (s && ITEMS[s.id] && s.n > 0 ? { id: s.id, n: s.n } : null));
+        this.slots = sv.map(s => {
+          if (!s || !ITEMS[s.id] || !(s.n > 0)) return null;
+          const slot = { id:s.id, n:s.n };
+          if (s.id === 'pickaxe' && Number.isInteger(s.hp)) slot.hp = Math.min(PICK_MAX, Math.max(0,s.hp));
+          return slot;
+        });
+        this.camp = d.camp;
         this.active = Math.min(HOT - 1, Math.max(0, d.active | 0));
         // топор появился позже: тем, кто уже играл, выдаём его один раз
         if (!this.store.get('bezdna.axe', '')) { this.store.set('bezdna.axe', '1'); if (!this.count('axe')) this.add('axe'); }
@@ -107,7 +136,7 @@ export class Inventory {
     this.slots[0] = { id: 'axe', n: 1 };
     this.store.set('bezdna.axe', '1');
   }
-  save() { this.store.set('bezdna.inv', JSON.stringify({ slots: this.slots, active: this.active })); }
+  save() { this.store.set('bezdna.inv', JSON.stringify({ slots: this.slots, active: this.active, camp: this.camp })); }
   changed() { this.save(); if (this.onChange) this.onChange(); if (this.onCraft) this.onCraft(); }
 
   // Положить n предметов; возвращает, сколько не поместилось
@@ -155,6 +184,25 @@ export class Inventory {
     }
     if (Object.keys(got).length) this.changed();
     return { got, left };
+  }
+  strikePick(tool, toast) {
+    if (!tool || this.held !== tool || tool.id !== 'pickaxe' || !durability(tool)) return false;
+    tool.hp = durability(tool) - 1;
+    this.changed();
+    if (!tool.hp) toast('Кирка сломалась · открой крафт для ремонта');
+    return true;
+  }
+  get wornPick() {
+    const worn = slot => slot?.id === 'pickaxe' && durability(slot) < PICK_MAX;
+    return worn(this.held) ? this.active : this.slots.findIndex(worn);
+  }
+  repair(index) {
+    const tool = this.slots[index];
+    if (tool?.id !== 'pickaxe' || durability(tool) >= PICK_MAX) return false;
+    const plan = this.planExchange(REPAIR, {});
+    if (!plan.slots) return false;
+    plan.slots[index].hp = PICK_MAX;
+    return this.applyPlan(plan);
   }
   get held() { return this.slots[this.active]; }
 
@@ -279,7 +327,7 @@ export function bindInventoryUI(inv, ui) {
       if (c._p !== pk) { c._p = pk; c.classList.toggle('pick', pk); }
     });
     const h = inv.held;
-    nameEl.textContent = h ? ITEMS[h.id].name : '';
+    nameEl.textContent = h?.id === 'pickaxe' ? (durability(h) ? 'Кирка · '+durability(h)+'/'+PICK_MAX : 'Сломана · ремонт в крафте') : h ? ITEMS[h.id].name : '';
     bagPanel.classList.toggle('show', inv.open);
     bagBtn.classList.toggle('on', inv.open);
 
@@ -289,7 +337,7 @@ export function bindInventoryUI(inv, ui) {
     if (p) {
       const it = ITEMS[p.id];
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;
-      selTip.textContent = it.tip || '';
+      selTip.textContent = p.id === 'pickaxe' ? 'Прочность '+durability(p)+'/'+PICK_MAX+' · ремонт в крафте' : it.tip || '';
       dropOne.hidden = p.n < 2;
       eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
       dropTxt.textContent = armed ? 'Точно?' : p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места

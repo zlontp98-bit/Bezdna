@@ -1,3 +1,4 @@
+import { durability } from './inventory.js';
 import * as THREE from '../vendor/three.min.js';
 import { propMaterial } from './flora.js';
 import { SWING } from './player.js';
@@ -72,18 +73,18 @@ export class Miner {
     this.target = pl.held === 'pickaxe' && pl.grounded && !pl.climbing && !pl.swimming ? this.find() : null;
     this.cd -= dt;
     if (this.pending && (this.pending.at -= dt) <= 0) {
-      const b = this.pending.b; this.pending = null;
-      if (b.state === 'idle' || b.state === 'shake') {
+      const {b, pick} = this.pending; this.pending = null;
+      if ((b.state === 'idle' || b.state === 'shake') && this.inv.strikePick(pick, this.toast)) {
         b.state = 'shake'; b.t = 0; sfx('mine');
         if (!this.busy.includes(b)) this.busy.push(b);
         if (--b.hp <= 0) { b.hp = RULES.boulder.hits(b.s); this.world.send({ type: 'mine', id: b.id, s: b.s }); }
       }
     }
-    if (want && this.target && this.cd <= 0) {
+    if (want && this.target && this.cd <= 0 && this.inv.held && durability(this.inv.held)) {
       const b = this.target;
       pl.facing = Math.atan2(b.x - pl.pos.x, b.z - pl.pos.z);
       pl.swingT = SWING; this.cd = SWING;
-      this.pending = { b, at: SWING * 0.42 };
+      this.pending = { b, pick:this.inv.held, at: SWING * 0.42 };
     }
     const now = this.world.now();
     for (let n = this.busy.length - 1; n >= 0; n--) {

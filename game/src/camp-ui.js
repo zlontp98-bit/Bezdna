@@ -1,0 +1,294 @@
+import { iconHtml, iconInline, BAG, HOT, ITEMS, durability, PICK_MAX, REPAIR } from './inventory.js';
+import { RULES } from './world.js';
+import { remaining } from './survival.js';
+import { UW } from './underworld.js';
+
+const label = { lostpack: 'Твой рюкзак', stash: 'Домашний сундук', bedroll: 'Спальник' };
+const count = (slots) => slots.filter(Boolean).length;
+const depth = (y) => Math.round(y) + ' м';
+
+export class CampUI {
+  constructor({ survival, view, craft, respawn, toast }) {
+    Object.assign(this, { survival, view, craft, respawn, toast });
+    this.inv = survival.inv;
+    this.selected = 'bedroll';
+    const d = (this.dialog = document.getElementById('campPanel'));
+    d.addEventListener('cancel', (e) => {
+      if (survival.state.death) e.preventDefault();
+    });
+    d.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.code === 'KeyC' && this.page === 'craft' && !e.repeat) d.close();
+    });
+    d.addEventListener('close', () => {
+      if (d.open) return;
+      clearInterval(this.interval);
+      this.page = '';
+    });
+    // Кнопка крафта срабатывает на pointerup. Её последующий click уже
+    // попадает в подложку нового окна и не должен сразу закрыть его.
+    let outside = false;
+    d.addEventListener('pointerdown', (e) => {
+      outside = e.target === d;
+    });
+    d.addEventListener('click', (e) => {
+      if (((outside && e.target === d) || e.target.closest('.exit')) && !survival.state.death) d.close();
+      outside = false;
+    });
+  }
+  get open() {
+    return this.dialog.open;
+  }
+  show(page, small, title, icon, body) {
+    const d = this.dialog;
+    clearInterval(this.interval);
+    this.page = page;
+    d.dataset.page = page;
+    d.innerHTML =
+      '<section><header>' +
+      icon +
+      '<div><small></small><h2 id="campTitle"></h2></div>' +
+      (page === 'death' ? '' : '<button type="button" class="exit" aria-label="Закрыть">×</button>') +
+      '</header>' +
+      body +
+      '</section>';
+    d.querySelector('small').textContent = small;
+    d.querySelector('h2').textContent = title;
+    if (!d.open) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      d.showModal();
+    }
+  }
+  recipes(selected) {
+    const d = this.dialog;
+    const top = this.open ? d.querySelector('.cards')?.scrollTop || 0 : 0;
+    const repair = this.inv.wornPick;
+    const pinned = ['bedroll', 'stash', 'pickaxe', 'hammer', 'axe', 'rope_coil'];
+    const rank = ({ what }) => (pinned.includes(what) ? pinned.indexOf(what) : pinned.length);
+    const rows = this.craft.list().sort((a, b) => rank(a) - rank(b));
+    if (repair >= 0)
+      rows.unshift({
+        what: 'repair',
+        name: 'Ремонт',
+        icon: iconHtml('pickaxe'),
+        can: !!this.inv.planExchange(REPAIR, {}).slots,
+      });
+    const row = rows.find((r) => r.what === (selected || this.selected)) || rows[0];
+    const id = (this.selected = row.what),
+      fixing = id === 'repair';
+    const cost = fixing ? REPAIR : RULES.recipes[id].cost,
+      item = fixing ? 'pickaxe' : id;
+    const hp = fixing ? durability(this.inv.slots[repair]) : 0;
+    const status = row.have
+      ? 'Уже есть'
+      : row.full
+        ? 'Нет места'
+        : !row.can
+          ? 'Мало материалов'
+          : fixing
+            ? 'Починить'
+            : 'Создать';
+    this.show(
+      'craft',
+      'Снаряжение',
+      'Базовый крафт',
+      '',
+      `
+      <div class="bench">
+        <div class="cards">${rows.map((r) => `<button data-id="${r.what}" aria-pressed="${row === r}" class="${r.can ? 'ready' : ''}">${r.icon}<span>${r.name}</span></button>`).join('')}</div>
+        <div class="detail">
+          <div class="product">${row.icon}<div><h3>${fixing ? 'Ремонт кирки' : row.name}</h3>
+            <span>${fixing ? 'Прочность ' + hp + ' / ' + PICK_MAX : 'С собой · ' + this.inv.count(id)}</span></div></div>
+          <p>${fixing ? 'Верни кирке полную прочность. Каждый удар по камню или кристаллу тратит одно деление.' : ITEMS[item].tip}</p>
+          <div class="sub">Материалы <span>Есть / нужно</span></div>
+          ${Object.entries(cost)
+            .map(
+              ([k, n]) =>
+                `<div class="material">${iconInline(k)} ${ITEMS[k].name}<b class="${this.inv.count(k) < n ? 'low' : ''}">${this.inv.count(k)} / ${n}</b></div>`
+            )
+            .join('')}
+          <button class="gold make" ${row.can ? '' : 'disabled'}>${status}</button>
+        </div>
+      </div>`
+    );
+    const grid = d.querySelector('.cards');
+    grid.scrollTop = top;
+    const active = grid.querySelector('[aria-pressed=true]');
+    if (!selected || (!top && active.offsetTop > grid.offsetHeight)) active.scrollIntoView({ block: 'nearest' });
+    for (const b of grid.children) b.onclick = () => this.recipes(b.dataset.id);
+    d.querySelector('.make').onclick = () => {
+      if (fixing) {
+        if (!this.inv.repair(repair)) return;
+        this.toast('Кирка починена · ' + PICK_MAX + '/' + PICK_MAX);
+        d.close();
+        return;
+      }
+      if (!this.craft.canMake(id)) return;
+      this.craft.make(id);
+      if (id === 'stash' || id === 'bedroll') {
+        const i = this.inv.slots.findIndex((s) => s?.id === id);
+        if (i < 0) return;
+        if (i < HOT) this.inv.active = i;
+        else {
+          const a = this.inv.active;
+          [this.inv.slots[i], this.inv.slots[a]] = [this.inv.slots[a], this.inv.slots[i]];
+        }
+        this.inv.changed();
+        d.close();
+        this.toast('Найди ровное место на жилой поляне у луча');
+      } else {
+        this.recipes(id);
+        d.querySelector('.detail .product span').textContent = 'Готово ✓  ·  С собой ' + this.inv.count(id);
+      }
+    };
+  }
+  openCraft() {
+    this.recipes(this.inv.wornPick >= 0 ? 'repair' : this.selected);
+  }
+  interact() {
+    const t = this.view.target;
+    if (!t) return;
+    if (t === this.view.spot) {
+      if (t.why) return this.toast(t.why);
+      const obj = this.survival.place(t, t.kind);
+      if (!obj) return;
+      this.view.sync();
+      if (obj.kind === 'bedroll') this.rename(obj);
+      else this.toast('Сундук установлен · 12 ячеек');
+    } else if (t.kind === 'bedroll') this.rename(t);
+    else this.contents(t);
+  }
+  remove(obj) {
+    if (!this.survival.packUp(obj)) {
+      this.dialog.querySelector('.note').textContent = 'Нужна свободная ячейка в рюкзаке';
+      return;
+    }
+    this.dialog.close();
+    this.view.sync();
+    this.toast('Предмет возвращён в рюкзак');
+  }
+  rename(obj) {
+    this.show(
+      'bed',
+      'Долина луча',
+      'Точка возрождения',
+      iconHtml('bedroll'),
+      `
+      <form><label>Название спальника<input name="bedname" required maxlength="28" autocomplete="off"></label>
+      <p>После возрождения этот спальник отдыхает минуту. Остальные можно выбрать сразу.</p>
+      <div class="note" role="status"></div>
+      <footer><button type="button" class="fold">Свернуть</button><button class="gold">Сохранить</button></footer></form>`
+    );
+    const form = this.dialog.querySelector('form'),
+      input = form.elements.bedname;
+    input.value = obj.name;
+    input.onfocus = () => input.select();
+    const update = () => {
+      const cd = remaining(obj);
+      form.querySelector('.fold').disabled = !!cd;
+      form.querySelector('.note').textContent = cd ? 'Отдых · ' + cd + ' с' : 'Можно возродиться';
+      if (!cd) clearInterval(this.interval);
+    };
+    this.interval = setInterval(update, 500);
+    update();
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!this.survival.rename(obj, input.value)) {
+        form.querySelector('.note').textContent = 'Введи название';
+        return;
+      }
+      this.toast('Точка возрождения · ' + obj.name);
+      this.dialog.close();
+    };
+    form.querySelector('.fold').onclick = () => this.remove(obj);
+  }
+  contents(obj, message = '') {
+    const pack = obj.kind === 'lostpack',
+      d = this.dialog;
+    const cells = (slots, deposit) =>
+      `<div class="slots ${slots.length === BAG ? 'box' : 'carry'}">${slots
+        .map(
+          (
+            s,
+            i
+          ) => `<button data-i="${i}" data-put="${deposit}" ${s ? 'aria-label="' + ITEMS[s.id].name + '"' : 'disabled'}>
+        ${s ? iconHtml(s.id) + '<b>' + (s.id === 'pickaxe' ? durability(s) : s.n > 1 ? s.n : '') + '</b>' : ''}
+      </button>`
+        )
+        .join('')}</div>`;
+    this.show(
+      'storage',
+      pack ? obj.area + ' · ' + depth(obj.y) : 'Дом у луча',
+      label[obj.kind],
+      iconHtml(obj.kind),
+      `
+      <div class="sub">${pack ? 'На месте гибели' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
+      ${cells(obj.slots, false)}
+      <div class="sub">С собой <span>${count(this.inv.slots)} / ${this.inv.slots.length}</span></div>
+      ${cells(this.inv.slots, true)}
+      <p class="note" role="status"></p><footer>
+        ${!pack && !count(obj.slots) ? '<button class="fold">Убрать сундук</button>' : ''}
+        <button class="gold take" ${count(obj.slots) ? '' : 'disabled'}>Забрать всё</button>
+      </footer>`
+    );
+    d.querySelector('.note').textContent =
+      message || (pack ? 'Нажми на вещь сверху или забери всё сразу.' : 'Коснись стопки, чтобы переложить её.');
+    const transfer = (i, put) => {
+      if (!this.survival.transfer(obj, i, put)) {
+        d.querySelector('.note').textContent = put ? 'В сундуке нет места' : 'Освободи место в рюкзаке';
+      } else if (pack && !this.survival.objects.includes(obj)) {
+        d.close();
+        this.view.sync();
+        this.toast('Снаряжение возвращено');
+      } else this.contents(obj, i === 'all' && count(obj.slots) ? 'Остаток на месте · рюкзак заполнен' : '');
+    };
+    for (const b of d.querySelectorAll('[data-i]')) {
+      const put = b.dataset.put === 'true';
+      if (pack && put) b.disabled = true;
+      else b.onclick = () => transfer(+b.dataset.i, put);
+    }
+    d.querySelector('.take').onclick = () => transfer('all', false);
+    const fold = d.querySelector('.fold');
+    if (fold) fold.onclick = () => this.remove(obj);
+  }
+  death() {
+    const { area, y, pack } = this.survival.state.death;
+    const d = this.dialog,
+      beds = this.survival.beds;
+    this.show(
+      'death',
+      area + ' · ' + depth(y),
+      'Где возродиться?',
+      iconHtml('lostpack'),
+      `
+      <p>${pack ? 'Рюкзак и вещи из четырёх активных слотов остались на месте.' : 'При себе ничего не было.'} Вещи в сундуках в безопасности.</p>
+      <div class="sub">Спальники <span>${beds.length}</span></div>
+      <div class="beds">${beds.length ? '' : '<p>Поставь спальник на жилой поляне у луча, чтобы возвращаться домой.</p>'}</div>
+      <footer><button data-dest="camp">Верхний лагерь</button><button class="gold" data-dest="beam">У луча</button></footer>`
+    );
+    const list = d.querySelector('.beds');
+    const buttons = beds.map((bed) => {
+      const b = document.createElement('button');
+      b.innerHTML = iconInline('bedroll') + '<span></span><b></b>';
+      b.querySelector('span').textContent = bed.name;
+      b.dataset.dest = bed.id;
+      b.onclick = () => this.respawn(bed.id);
+      list.append(b);
+      return b;
+    });
+    const beam = d.querySelector('[data-dest=beam]');
+    beam.onclick = () => this.respawn('beam');
+    d.querySelector('[data-dest=camp]').onclick = () => this.respawn('camp');
+    const update = () => {
+      beam.disabled = !UW.ready;
+      beam.textContent = UW.ready ? 'У луча' : 'Загрузка долины…';
+      buttons.forEach((b, i) => {
+        const sec = remaining(beds[i]);
+        b.disabled = !UW.ready || sec > 0;
+        b.querySelector('b').textContent = sec ? sec + ' с' : UW.ready ? 'Готово ›' : 'Загрузка…';
+      });
+    };
+    update();
+    this.interval = setInterval(update, 500);
+  }
+}
