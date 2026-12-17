@@ -11,6 +11,8 @@ export const ITEMS = {
   berry:  { name: 'Ягоды',   icon: '🫐', max: 20, tip: 'Растут на некоторых кустах. Строитель покупает их. Съесть: +10 здоровья' },
   gear:   { name: 'Шестерёнка', icon: '⚙️', max: 5, tip: 'Нужна для зала гильдии. Ищи на островках или изучи рецепт в доме у костра' },
   log:    { name: 'Бревно',  icon: '🪵', max: 20, tip: 'Древесина. С одного дерева — три бревна' },
+  twig:   { name: 'Веточка', icon: '🌱', max: 30, art: 'svg', tip: 'Побеги в роще у луча отрастают за 2 минуты. Из трёх веточек можно сделать бревно' },
+  bellfruit: { name: 'Звоногруша', icon: '🍐', max: 5, tool: true, art: 'svg', tip: 'Выбери плод и нажми кнопку действия. Хват не расходует выносливость 8 секунд' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
   hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
   fiber: { name:'Лунное волокно', icon:'🌿', max:30, art:'svg', tip:'Собирай зелёные пучки на тропах. Из волокна плетут верёвки и паруса' },
@@ -37,7 +39,9 @@ export const ITEMS = {
 };
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
-const imgSrc = (id) => `./assets/items/${id}.${ITEMS[id].art || 'png'}`;
+// Лиана — значок действия в мире, в рюкзак её положить нельзя.
+const ICONS = { ...ITEMS, vine: { icon: '🍃', art: 'svg' } };
+const imgSrc = (id) => `./assets/items/${id}.${ICONS[id].art || 'png'}`;
 // значок предмета для ячейки
 export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable="false">`; }
 // маленький значок внутри строки текста (стоимость рецепта и т.п.)
@@ -45,7 +49,7 @@ export function iconInline(id) { return `<img class="mi" src="${imgSrc(id)}" alt
 
 // Подписи вроде «+1 🪨 Камень»: эмодзи предметов заменяем теми же рисунками, что в инвентаре.
 // Остальной текст экранируем — результат безопасно вставлять через innerHTML.
-const EMO = Object.keys(ITEMS).map((id) => [new RegExp(ITEMS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
+const EMO = Object.keys(ICONS).map((id) => [new RegExp(ICONS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
 export function withIcons(text) {
   let t = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   for (const [re, id] of EMO) t = t.replace(re, iconInline(id));

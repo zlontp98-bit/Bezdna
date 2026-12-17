@@ -1,8 +1,3 @@
-.lobbyActions #trial {
-  background: linear-gradient(160deg, #26716a, #15374b);
-  color: #eaffdf;
-  border-color: #96c5a6;
-}
 .lobbyActions button[hidden],
 #trail[hidden] {
   display: none;
@@ -191,11 +186,6 @@
   }
   #hud #bag {
     z-index: 5;
-  }
-}
-@media (orientation: portrait) and (max-height: 620px) {
-  .lobbyActions #play {
-    grid-column: span 2;
   }
 }
 @media (max-height: 460px) and (orientation: landscape) {

@@ -166,6 +166,7 @@ const SFX = {
   jellyDie: (v) => { tone(420, 0.7, 0.25 * v, { f2: 90, rev: 0.6 }); burst('lowpass', 1200, 0.6, 0.35 * v, { q: 3, f2: 150, rev: 0.6 }); },
   pick: (v) => { tone(rnd(620, 700), 0.09, 0.17 * v, { type: 'triangle', f2: 900, rev: 0.15 }); },
   get: (v) => { tone(880, 0.12, 0.1 * v, { type: 'triangle', rev: 0.3 }); tone(1320, 0.18, 0.08 * v, { type: 'triangle', at: 0.07, rev: 0.3 }); },
+  bellfruit: v => [880,1320,1760].forEach((f,i) => tone(f,1.1,.12*v/(1+i),{rev:.7,at:i*.09})),
   chest: (v) => { burst('lowpass', 400, 0.35, 0.4 * v, { q: 5, f2: 900, attack: 0.05, rev: 0.4 }); [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.4, 0.09 * v, { type: 'triangle', at: 0.25 + i * 0.08, rev: 0.6 })); },
   hurt: (v) => { tone(150, 0.9, 0.35 * v, { type: 'sawtooth', f2: 45, rev: 0.7 }); burst('lowpass', 1400, 1.2, 0.35 * v, { f2: 200, attack: 0.15, rev: 0.8 }); },   // смерть в красном тумане
   ouch: (v) => { burst('lowpass', 380, 0.22, 0.6 * v, { f2: 90, rev: 0.3 }); tone(rnd(170, 200), 0.2, 0.22 * v, { type: 'triangle', f2: 90, rev: 0.3 }); },   // ушибся

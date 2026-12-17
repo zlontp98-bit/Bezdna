@@ -1,3 +1,6 @@
+import { groveLayout, registerGrove, beginRide, canReachVine, REGROW } from './grove.js';
+import { buildGroveView } from './grove-view.js';
+import { sfx } from './sound.js';
 import * as T from '../vendor/three.min.js';
 import { ITEMS } from './inventory.js';
 import { UW, uwGround, uwInside, meadow } from './underworld.js';
@@ -7,8 +10,10 @@ import { buildRiftView, makeSail } from './rift-view.js';
 import { groundAt } from './solids.js';
 
 const key = 'bezdna.expedition';
-const tools = ['sail', 'spring', 'echo'];
+const tools = ['sail', 'spring', 'echo', 'bellfruit'];
 const hues = {
+  twig: 0xb5ed66,
+  bellfruit: 0xffc14e,
   fiber: 0x9dfa77,
   pollen: 0xff7ac4,
   dust: 0x76ecff,
@@ -34,8 +39,8 @@ const quests = [
 ];
 
 export class Expedition {
-  constructor({ scene, player, inv, world, store, toast, base, trial, travel }) {
-    Object.assign(this, { scene, player, inv, world, store, toast, base, trial, travel });
+  constructor({ scene, player, inv, world, store, toast, base, travel }) {
+    Object.assign(this, { scene, player, inv, world, store, toast, base, travel });
     let saved;
     try {
       saved = JSON.parse(store.get(key, '{}'));
@@ -55,12 +60,6 @@ export class Expedition {
       if (e.target === this.ledger) this.close();
     });
     this.ledger.addEventListener('close', () => document.body.classList.remove('reading'));
-    // Пробный рюкзак выдаётся один раз в отдельном сохранении.
-    if (trial && !this.state.kit) {
-      inv.collect({ spring: 3, sail: 3, echo: 3, hammer: 1, log: 16, stone: 12, shroom: 2, jelly: 2 });
-      this.state.kit = true;
-      this.save();
-    }
   }
   save() {
     this.store.set(key, JSON.stringify(this.state));
@@ -95,6 +94,13 @@ export class Expedition {
   prepareValley() {
     if (this.stock || !UW.ready) return;
     this.stock = true;
+    const grove = this.grove = groveLayout(UW.CX, UW.CZ, uwGround);
+    registerGrove(grove);
+    this.canopy = buildGroveView(this.scene, grove);
+    grove.nodes.forEach(({pos,id,count}, index) => {
+      this.node(pos,id,count);
+      this.nodes.at(-1).groveIndex = index;
+    });
     for (const dir of [0, 1.3, -1.3])
       for (let i = 0; i < 6; i++) {
         const a = dir + (0.095 * i - 0.22),
@@ -146,16 +152,39 @@ export class Expedition {
       this.toast('Освободи место в рюкзаке');
       return;
     }
-    this.state.picked[n.key] = { until: Date.now() + 150000, left: count - got };
+    this.state.picked[n.key] = { until: Date.now() + (REGROW[n.id] || 150000), left: count - got };
     this.save();
+    if (n.groveIndex != null) {
+      this.canopy.setNode(n.groveIndex, got < count);
+      if (n.id === 'twig') this.player.swingT = .35;
+      sfx(n.id === 'twig' ? 'chop' : 'bellfruit');
+    }
     this.toast(`+${got} ${ITEMS[n.id].icon} ${ITEMS[n.id].name}`);
   }
   tool() {
     const id = this.inv.held?.id;
     return tools.includes(id) ? id : null;
   }
+  // Хват за лиану возможен с любого конца, только стоя на ветке.
+  findVine() {
+    const p = this.player, pos = p.pos;
+    if (!this.valley || !this.grove || !p.grounded || p.down || p.mantle || p.ride) return null;
+    for (const vine of this.grove.vines) {
+      if (canReachVine(pos, vine.a)) return {vine, reverse:false};
+      if (canReachVine(pos, vine.b)) return {vine, reverse:true};
+    }
+    return null;
+  }
+  grabVine() {
+    const edge = this.findVine();
+    if (!edge) return false;
+    if (!beginRide(this.player, edge.vine, edge.reverse)) this.toast('Передохни на ветке');
+    return true;
+  }
   act() {
     const { player: p } = this;
+    if (p.ride) { p.ride.release = true; return; }
+    if (this.vine && this.grabVine()) return;
     if (this.near && p.pos.distanceToSquared(this.near.point) < 7.3) {
       this.gather(this.near);
       this.near = null;
@@ -166,6 +195,12 @@ export class Expedition {
     if (id === 'echo' && !(this.valley || this.inside)) return this.toast('Ищи находки в разломе и у луча');
     if ((id === 'sail' && p.sail) || (id === 'spring' && p.spring) || (id === 'echo' && this.scan))
       return this.toast('Эффект ещё действует');
+    if (id === 'bellfruit') {
+      if (p.bellGrip) return this.toast('Звоногруша ещё действует');
+      p.bellGrip = 8;
+      sfx('bellfruit');
+      this.toast('Звоногруша · 8 с без затрат сил на хват');
+    }
     if (id === 'sail') {
       p.sail = 7;
       this.toast('Парус раскрыт на 7 с');
@@ -191,11 +226,14 @@ export class Expedition {
     for (const n of this.nodes) {
       if (n.side !== this.inside) continue;
       const held = this.state.picked[n.key];
-      if (held?.until > now && !held.left) continue;
+      const hidden = held?.until > now && !held.left;
+      if (n.groveIndex != null) this.canopy.setNode(n.groveIndex, !hidden);
+      if (hidden) continue;
       const [x, y, z] = n.pos;
       const distance = Math.hypot(p.x - x, p.y - y, p.z - z);
       if (distance > 58) continue;
-      if (distance < nearest && Math.abs(y - p.y) < 1.9) {
+      if (distance < nearest && (n.groveIndex == null ? Math.abs(y-p.y)<1.9 :
+          this.player.grounded && distance < 1.85 && Math.abs(y-p.y)<.65)) {
         this.near = n;
         nearest = distance;
         n.point ??= new T.Vector3(x, y, z);
@@ -203,7 +241,7 @@ export class Expedition {
       const col = (n.color ??= new T.Color(hues[n.id])),
         leaf = n.id === 'fiber' || n.id === 'pollen';
       const size = distance < 2.65 ? 1.12 : 1;
-      for (let j = -2; j <= 2; j++) {
+      if (n.groveIndex == null) for (let j = -2; j <= 2; j++) {
         const a = j * 2.39 + z;
         const h = leaf ? 0.64 : 0.44;
         obj.position.set(x + Math.cos(a) * 0.24, y + h + 0.09 * Math.sin(time * 2 + a), z + Math.sin(a) * 0.24);
@@ -240,6 +278,12 @@ export class Expedition {
   enter() {
     this.prepare();
     this.travel(this.model.entry, 0, 0.5);
+  }
+  toGrove() {
+    if (!UW.ready) return this.toast('Долина ещё загружается');
+    const x = UW.CX+77.5, z = UW.CZ-9;
+    this.travel([x, uwGround(x,z), z], 1.88, -.28);
+    this.toast('Поднимись по золотым грибам к ветвям');
   }
   home() {
     if (!UW.ready) return this.toast('Долина ещё загружается');
@@ -311,14 +355,24 @@ export class Expedition {
       this.save();
       this.toast('Святилище найдено! Пора к лучу');
     }
+    if (this.canopy) {
+      this.canopy.root.visible = this.valley;
+      if (this.player.ride) this.canopy.setRide(p.x,p.y,p.z,this.player.facing,this.player.ride);
+      else this.canopy.hideRide();
+    }
+    this.vine = this.findVine();
     if (this.inside || this.valley) this.updateNodes(performance.now() / 1000);
     else if (this.finds) this.finds.visible = this.echoes.visible = false;
     const show = this.inside || this.valley || this.state.visited;
     if (this.badge.hidden === show) this.badge.hidden = !show;
     const id = this.near?.id || this.tool();
-    this.icon = id ? ITEMS[id].icon : '';
+    this.icon = this.player.ride ? '✋' : this.vine ? '🍃' : id ? ITEMS[id].icon : '';
+    this.actionHint = this.player.ride ? 'Отпустить' : this.vine ? 'На лиану' :
+      this.near?.id === 'twig' ? 'Срезать побег' : this.near?.id === 'bellfruit' ? 'Сорвать плод' :
+      !this.near && id === 'bellfruit' ? 'Съесть' : '';
     if (!show) return;
-    const title = this.inside
+    const inGrove = this.valley && !meadow(p.x,p.z) && this.grove?.trees.some(t => Math.hypot(p.x-t.x, p.z-t.z)<24);
+    const title = inGrove ? 'Роща у луча' : this.inside
       ? -p.z > 197
         ? 'Затопленные руины'
         : -p.z > 129
@@ -329,7 +383,10 @@ export class Expedition {
           ? 'Жилая поляна'
           : 'Долина луча'
         : 'Журнал';
-    const hint = this.near
+    const hint = this.player.ride ? 'На другую ветку · '+Math.round(this.player.ride.t*100)+'%' :
+      this.vine ? 'Хват за лиану' :
+      this.player.bellGrip ? 'Звоногруша · '+Math.ceil(this.player.bellGrip)+' с' :
+      inGrove && !this.near ? 'По грибам вверх, по лианам дальше' : this.near
       ? 'Собрать · ' + ITEMS[id].name
       : this.player.sail
         ? 'Парус · ' + Math.ceil(this.player.sail) + ' с'
@@ -373,7 +430,7 @@ export class Expedition {
       Object.entries(list)
         .map(([id, n]) => ITEMS[id].name + ' ×' + n)
         .join(' · ');
-    line('small', this.trial ? 'ПРОБНЫЙ СПУСК  /  ОТДЕЛЬНЫЙ РЮКЗАК' : 'ДНЕВНИК ИССЛЕДОВАТЕЛЯ');
+    line('small', 'ДНЕВНИК ИССЛЕДОВАТЕЛЯ');
     if (step < quests.length) {
       line('h2', quests[step][0]);
       const bar = line('progress', '');
@@ -393,12 +450,14 @@ export class Expedition {
         'p',
         'Для подъёма направь стик в стену и нажми ладонь. Для спуска остановись у края и нажми ладонь. На клавиатуре хват — E, действие — F.'
       );
-      if (this.trial) action('Снова на развилку', () => this.enter());
     } else if (this.valley) {
       line(
         'p',
         'Дома можно ставить в 80–145 м от луча. Древесина и камень лежат ближе к центру. Вход в разлом — с поляны.'
       );
+      line('p', 'Золотые грибы ведут на ветви. На конце ветки нажми ладонь или лиану. Петля довезёт до соседнего дерева. Повторное нажатие отпустит её раньше.');
+      line('p', 'Срезай побеги на ветвях. Три веточки дают бревно. Съешь звоногрушу перед подъёмом или поездкой, чтобы 8 секунд не тратить силы на хват.');
+      action('К роще у луча', () => this.toGrove());
       action('Войти в разлом', () => this.enter());
     }
     if (!this.valley) action('Вернуться к лучу', () => this.home());

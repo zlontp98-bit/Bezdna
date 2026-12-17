@@ -31,9 +31,8 @@ import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick, caveProgress } from './cave.js';
 import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
-import { trial, storageKey } from './save-key.js';
 import { inRift } from './minegen/rift.js';
-import { uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER } from './underworld.js';
+import { UW, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -53,19 +52,19 @@ const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
-  for (const [k, v] of pending) { try { localStorage.setItem(storageKey(k), v); } catch (_) { /* без сохранения */ } }
+  for (const [k, v] of pending) { try { localStorage.setItem(k, v); } catch (_) { /* без сохранения */ } }
   pending.clear();
 }
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
 const store = {
-  get(k, d) { if (pending.has(k)) return pending.get(k); try { return localStorage.getItem(storageKey(k)) ?? d; } catch (_) { return d; } },
+  get(k, d) { if (pending.has(k)) return pending.get(k); try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } },
   // Запись откладываем и объединяем: на Android запись в память — синхронная запись на диск,
   // и делать её на каждое бревно значило ловить рывки посреди игры. Пишем раз в ~1.5 с
   // и сразу — когда приложение сворачивают.
   set(k, v) { pending.set(k, v); if (!saveT) saveT = setTimeout(flushStore, 1500); },
   flush: () => flushStore(),
-  del(k) { pending.delete(k); try { localStorage.removeItem(storageKey(k)); } catch (_) { /* нечего стирать */ } },
+  del(k) { pending.delete(k); try { localStorage.removeItem(k); } catch (_) { /* нечего стирать */ } },
 };
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
@@ -269,13 +268,7 @@ async function build() {
   base = new Base({ scene, world, player, inv, toast, store, hud: $('hud') });
   base.mesh.layers.enable(VALLEY_LAYER);
   base.ghost.layers.enable(VALLEY_LAYER);
-  expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,trial,travel});
-  if (trial) {
-    expedition.enter();
-    player.home.copy(player.pos);
-    $('trial').textContent = 'К основной игре';
-    $('newgame').hidden = true;
-  }
+  expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel});
   renderCraft();
   setQuality(Q.mode);
   addEventListener('resize', onResize);
@@ -318,14 +311,14 @@ function updateHud(dt) {
   const y = player.pos.y;
   setCls('lift', 'show', y < -40 && !expedition.inside && !expedition.valley);
   setText('lift',expedition.bound?'⌂ К лучу':'⬆ Наверх');
-  setCls('grab', 'on', player.climbing);
-  setCls('grab', 'ready', player.canGrab);
+  setCls('grab', 'on', !!player.ride || player.climbing);
+  setCls('grab', 'ready', !!expedition.vine || player.canGrab);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
-  act = base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
+  act = player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
   setCls('chop', 'show', !!act);
   setCls('chop', 'bad', act === 'build' && !!base.why);
   const loot = salvage.target?.stage === 'loot';
-  const hint = creative.on ? '' : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
+  const hint = creative.on ? '' : act === 'expedition' ? expedition.actionHint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
   if (el('contextHint').hidden !== !hint) el('contextHint').hidden = !hint;
   setText('contextHint', hint);
@@ -726,6 +719,7 @@ function frame(now) {
   player.held = inv.held ? inv.held.id : null;
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
+    if (inp.grab && !player.ride && expedition.grabVine()) inp.grab = false;
     player.update(dt, inp, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
     mine.update(dt, act === 'mine' && inp.chop);
@@ -864,11 +858,6 @@ async function start() {
   L.classList.add('hide');
 }
 $('play').addEventListener('click', start);
-$('trial').addEventListener('click', () => {
-  store.flush();
-  location.hash = trial ? '' : 'rift';
-  location.reload();
-});
 // есть ли что терять: сводка прогресса на главном экране
 function hasProgress() { return Object.keys(town.salvage.sites).length > 0 || inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
 function menuEnter() {
@@ -903,6 +892,7 @@ function setPanelOpen(open) {
   $('gear').setAttribute('aria-expanded',String(open));
   document.body.classList.toggle('panelOpen',open);
   if (open) {
+    $('toGrove').hidden = !(creative.on || expedition.state.visited);
     $('panelCamera').textContent = firstPerson ? 'От первого лица' : 'От третьего лица';
     $('panelClose').focus();
   }
@@ -918,7 +908,14 @@ $('view').addEventListener('click', () => {
   firstPerson = !firstPerson;
   $('panelCamera').textContent = firstPerson ? 'От первого лица' : 'От третьего лица';
 });
-$('creaBtn').addEventListener('click', () => { if (creative) { setPanelOpen(false); creative.toggle(true); } });
+$('toGrove').addEventListener('click', () => {
+  if (falling || !running) return;
+  if (!UW.ready) return toast('Долина ещё загружается');
+  setPanelOpen(false);
+  if (creative.on) creative.toggle(false);
+  expedition.toGrove();
+});
+$('creaBtn').addEventListener('click', () => { if (creative) { setPanelOpen(false); player.ride = null; creative.toggle(true); } });
 $('showfps').addEventListener('click', () => {
   const hidden = $('fps').classList.toggle('hide');
   $('showfps').setAttribute('aria-pressed', String(!hidden));
@@ -998,12 +995,12 @@ requestAnimationFrame(() => setTimeout(async () => {
     // камера на заставке: смотрим через луг на провал
     const s = player.pos;
     camera.position.set(s.x + 6, s.y + 3, s.z - 3);
-    if (!trial) player.facing = 1.9;
+    player.facing = 1.9;
     $('play').disabled = false;
     $('playText').textContent = hasProgress() ? 'Продолжить' : 'Играть';
     menuEnter();
     $('loading').classList.add('hide');
-    if (location.hash === '#play' || trial) start();
+    if (location.hash === '#play') start();
     window.__game = { salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
   } catch (err) {
     console.error(err);

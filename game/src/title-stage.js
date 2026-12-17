@@ -78,6 +78,7 @@ function landscape(scene, clock) {
 }
 
 export function createTitleStage(canvas) {
+  const art=canvas.parentElement.querySelector('.titleArt');
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
   renderer.setClearColor(0,0);
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,.5,-.5,.1,12);
@@ -122,12 +123,19 @@ export function createTitleStage(canvas) {
     renderer.setSize(w,h,false);
     aspect=w/h;camera.left=-aspect/2;camera.right=aspect/2;
     camera.updateProjectionMatrix();
-    // Те же размеры, что у CSS background-size:cover. Центр площадки на y=596.
-    const scale=Math.max(aspect/1680,1/764);
-    scenery.layer.scale.set(scale,scale,1);
-    scenery.layer.position.set(-840*scale,382*scale,-4);
-    platform.position.set(aspect<1?0:Math.min(.032*aspect,.055),-Math.min(.31,214*scale),0);
-    platform.scale.setScalar(aspect<1?Math.min(.277,.57*aspect):Math.min(.348,.262*aspect));
+    // У опоры ног, фона и анимации общий ориентир — середина плоской
+    // площадки на иллюстрации. Слева в альбомном режиме оставляем место меню.
+    const rockX=788,rockY=596;
+    const size=w<=h?Math.min(.277,.57*aspect):Math.min(.348,.262*aspect);
+    const x=w<=h?w/2:Math.max(w/2,.38*w+.75*size*h),y=.78*h;
+    const scale=Math.max(x/rockX,(w-x)/(1680-rockX),y/rockY,(h-y)/(764-rockY));
+    const left=x-rockX*scale,top=y-rockY*scale;
+    art.style.backgroundSize=1680*scale+'px auto';
+    art.style.backgroundPosition=left+'px '+top+'px';
+    scenery.layer.scale.set(scale/h,scale/h,1);
+    scenery.layer.position.set((left-w/2)/h,.5-top/h,-4);
+    platform.position.set((x-w/2)/h,.5-y/h,0);
+    platform.scale.setScalar(size);
     motes.material.uniforms.size.value=Math.max(4,h/108)*renderer.getPixelRatio();
     dirty=true;
   }

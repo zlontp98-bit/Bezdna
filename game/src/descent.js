@@ -5,7 +5,6 @@ import { addMeshTop, removeSolid, solidsNear, groundAt, lastSolid, rockAt, solid
 import { STACKS, PILLARS, CHAINS, colAt, isHanging } from './stacks.js';
 import { mulberry32, SEED } from './noise.js';
 import { chunkMesh } from './chunks.js';
-import { storageKey } from './save-key.js';
 const inRock = (x, y, z) => rockAt(x, z, y) || heightAt(x, z) > y;
 
 // Спуск в бездну — отдельный участок поверх шахты (остальную карту не трогает).
@@ -609,9 +608,9 @@ export function migrateLayout(d) {
   } catch (_) { return null; }
 }
 const packLayout = (stones) => JSON.stringify({ v: LAYOUT_V, game: 'bezdna-field', stones }, r3);
-const lsGet = (k) => { try { return localStorage.getItem(storageKey(k)); } catch (_) { return null; } };
-const lsSet = (k, v) => { try { localStorage.setItem(storageKey(k), v); return true; } catch (_) { return false; } };
-const lsDel = (k) => { try { localStorage.removeItem(storageKey(k)); } catch (_) { /* нечего стирать */ } };
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
+const lsDel = (k) => { try { localStorage.removeItem(k); } catch (_) { /* нечего стирать */ } };
 // Порядок: новая встроенная карта (game/maps/field.json) → своя карта на телефоне → генерация по семени.
 // У встроенной карты есть номер rev. Когда в игру приходит карта с новым rev, она один раз заменяет
 // сохранённую на телефоне (старая уходит в запас — «Вернуть прошлую»). Дальше правки на телефоне снова главнее.

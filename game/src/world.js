@@ -57,6 +57,7 @@ export const RULES = {
     pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
     spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
     hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
+    log:     { name: 'Бревно', cost: { twig: 3 } },
   },
   // постройки: цена и время стройки
   // дом (уровень 1) и его улучшение до мастерской (уровень 2): ресурсы снимает игра, мир проверяет порядок
