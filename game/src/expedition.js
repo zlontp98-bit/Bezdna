@@ -1,4 +1,5 @@
 import { groveLayout, registerGrove, beginRide, canReachVine, REGROW, resinFor, RESINS } from './grove.js';
+import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
 import { sfx } from './sound.js';
 import * as T from '../vendor/three.min.js';
@@ -66,7 +67,11 @@ export class Expedition {
   }
   atValley() {
     const { x, y, z } = this.player.pos;
-    return uwInside(x, z, y) && y < UW.Y0 + 118 && Math.hypot(x - UW.CX, z - UW.CZ) < 298;
+    return (
+      uwInside(x, z, y) &&
+      (y < UW.Y0 + 118 || Math.hypot(x - UW.CX - 54, z - UW.CZ) < 64) &&
+      Math.hypot(x - UW.CX, z - UW.CZ) < 298
+    );
   }
   prepare() {
     if (this.model) return;
@@ -211,6 +216,35 @@ export class Expedition {
     if (!beginRide(this.player, edge.vine, edge.reverse)) this.toast('Передохни на ветке');
     return true;
   }
+  // Цветок открывается по явному действию. Маска хранит отдельные находки,
+  // остаток награды использует тот же журнал, что и обычные поручения.
+  findBloom() {
+    if (!this.valley || !this.grove || !this.player.grounded || this.player.ride || this.player.down) return -1;
+    const p = this.player.pos;
+    return this.grove.blooms.findIndex(
+      ([x, y, z], i) =>
+        !(this.state.flowers & (1 << i)) && Math.abs(y - p.y) < 0.9 && Math.hypot(x - p.x, z - p.z) < 2.25
+    );
+  }
+  remember(i) {
+    if (i < 0 || this.findBloom() !== i) return;
+    this.state.flowers |= 1 << i;
+    sfx('bellfruit');
+    this.flower = -1;
+    if (this.state.flowers === 7) {
+      const pending = this.state.pending;
+      pending.glub = (pending.glub || 0) + 12;
+      pending.sail = (pending.sail || 0) + 1;
+      this.take();
+    } else {
+      this.save();
+      this.toast('Цветок памяти · ' + this.flowerCount() + '/3');
+    }
+  }
+  flowerCount() {
+    const bits = this.state.flowers;
+    return (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1);
+  }
   act() {
     const { player: p } = this;
     if (p.ride) {
@@ -218,6 +252,7 @@ export class Expedition {
       return;
     }
     if (this.vine && this.grabVine()) return;
+    if (this.flower >= 0) return this.remember(this.flower);
     if (this.near && p.pos.distanceToSquared(this.near.point) < 7.3) {
       this.gather(this.near);
       this.near = null;
@@ -264,8 +299,10 @@ export class Expedition {
         n.generation = held?.until || 0;
         n.resin = resinFor(this.state.groveSeed, n.shoot, n.generation);
       }
-      if (n.groveIndex != null && n.hidden !== hidden) {
-        this.canopy.setNode(n.groveIndex, !hidden, !!n.resin);
+      const sprouting = hidden && n.shoot?.tree === 0 && held.until - now <= REGROW.log / 2;
+      if (n.groveIndex != null && (n.hidden !== hidden || n.sprouting !== sprouting)) {
+        this.canopy.setNode(n.groveIndex, !hidden, !!n.resin, sprouting);
+        n.sprouting = sprouting;
         n.hidden = hidden;
       }
       if (hidden) continue;
@@ -414,6 +451,7 @@ export class Expedition {
       else this.canopy.hideRide();
     }
     this.vine = this.findVine();
+    this.flower = this.findBloom();
     if (this.inside || this.valley) this.updateNodes(performance.now() / 1000);
     else if (this.finds) this.finds.visible = this.echoes.visible = false;
     const show = this.inside || this.valley || this.state.visited;
@@ -435,48 +473,64 @@ export class Expedition {
               : !this.near && id === 'bellfruit'
                 ? 'Съесть'
                 : '';
+    if (this.flower >= 0) {
+      this.icon = '🌺';
+      this.actionHint = 'Коснуться цветка';
+    }
     if (!show) return;
     const inGrove = this.valley && this.grove?.trees.some((t) => Math.hypot(p.x - t.x, p.z - t.z) < 33);
-    const title = inGrove
-      ? 'Роща у луча'
-      : this.inside
-        ? -p.z > 197
-          ? 'Затопленные руины'
-          : -p.z > 129
-            ? 'Перевёрнутый лес'
-            : 'Каменный разлом'
-        : this.valley
-          ? meadow(p.x, p.z)
-            ? 'Жилая поляна'
-            : 'Долина луча'
-          : 'Журнал';
-    const hint = this.player.ride
-      ? 'На другую ветку · ' + Math.round(this.player.ride.t * 100) + '%'
-      : this.vine
-        ? 'Хват за лиану'
-        : this.near?.shoot
-          ? this.near.resin
-            ? 'Золотолист · Древняя смола'
-            : this.near.shoot.kind === 'down'
-              ? 'Золотолист · Под веткой'
-              : 'Золотолист · Удерживай топор'
-          : this.player.bellGrip
-            ? 'Звоногруша · ' + Math.ceil(this.player.bellGrip) + ' с'
-            : inGrove && !this.near
-              ? 'По коре к развилке · Хват ладонью'
-              : this.near
-                ? 'Собрать · ' + ITEMS[id].name
-                : this.player.sail
-                  ? 'Парус · ' + Math.ceil(this.player.sail) + ' с'
-                  : this.player.spring
-                    ? 'Прыжок · ' + Math.ceil(this.player.spring) + ' с'
-                    : this.scan
-                      ? 'Эхо · ' + Math.ceil(this.scan) + ' с'
-                      : this.state.step < quests.length
-                        ? this.progress() === 1
-                          ? 'Забрать награду'
-                          : quests[this.state.step][0]
-                        : 'Открыть журнал';
+    const mother = this.grove?.trees[0];
+    const byMother = this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < 39;
+    const rise = byMother ? Math.max(0, Math.round(p.y - mother.y)) : 0;
+    const title = byMother
+      ? 'Материнское дерево · ' + rise + ' м'
+      : inGrove
+        ? 'Роща у луча'
+        : this.inside
+          ? -p.z > 197
+            ? 'Затопленные руины'
+            : -p.z > 129
+              ? 'Перевёрнутый лес'
+              : 'Каменный разлом'
+          : this.valley
+            ? meadow(p.x, p.z)
+              ? 'Жилая поляна'
+              : 'Долина луча'
+            : 'Журнал';
+    const hint =
+      this.flower >= 0
+        ? 'Цветок памяти · ' + this.flowerCount() + '/3'
+        : this.player.ride
+          ? 'На другую ветку · ' + Math.round(this.player.ride.t * 100) + '%'
+          : this.vine
+            ? 'Хват за лиану'
+            : this.near?.shoot
+              ? this.near.resin
+                ? 'Золотолист · Древняя смола'
+                : this.near.shoot.kind === 'down'
+                  ? 'Золотолист · Под веткой'
+                  : 'Золотолист · Удерживай топор'
+              : this.player.bellGrip
+                ? 'Звоногруша · ' + Math.ceil(this.player.bellGrip) + ' с'
+                : byMother && rise > 3 && !this.near
+                  ? this.state.flowers === 7
+                    ? 'Все цветы найдены'
+                    : 'Цветы памяти · ' + this.flowerCount() + '/3'
+                  : inGrove && !this.near
+                    ? 'По коре к развилке · Хват ладонью'
+                    : this.near
+                      ? 'Собрать · ' + ITEMS[id].name
+                      : this.player.sail
+                        ? 'Парус · ' + Math.ceil(this.player.sail) + ' с'
+                        : this.player.spring
+                          ? 'Прыжок · ' + Math.ceil(this.player.spring) + ' с'
+                          : this.scan
+                            ? 'Эхо · ' + Math.ceil(this.scan) + ' с'
+                            : this.state.step < quests.length
+                              ? this.progress() === 1
+                                ? 'Забрать награду'
+                                : quests[this.state.step][0]
+                              : 'Открыть журнал';
     if (this.label !== title + hint) {
       this.label = title + hint;
       this.badge.querySelector('b').textContent = title;
@@ -536,13 +590,19 @@ export class Expedition {
       );
       line(
         'p',
-        'Лезь по коре рядом с ветвью. У развилки сместись к её краю. На конце ветки нажми ладонь и веди стик вперёд по лиане. Назад — вернуться, прыжок — оттолкнуться.'
+        'Лезь по коре рядом с ветвью. У развилки сместись к её краю. На конце ветки нажми ладонь и веди стик вперёд по лиане. Назад — вернуться. Раскачайся стиком вбок и прыгни, чтобы оттолкнуться.'
       );
       line(
         'p',
-        'Удерживай топор у основания золотолиста, даже если он растёт вниз. Три удара дают 6 брёвен. Через 2 минуты побег отрастёт. Звоногруша даёт 8 секунд бесплатного хвата.'
+        'Удерживай топор у основания золотолиста, даже если он растёт вниз. Три удара дают 6 брёвен. На Материнском дереве через минуту покажется росток. Через две минуты побег снова можно рубить. Звоногруша даёт 8 секунд бесплатного хвата.'
       );
       action('К роще у луча', () => this.toGrove());
+      line('small', 'МАТЕРИНСКОЕ ДЕРЕВО · ' + this.flowerCount() + '/3');
+      line(
+        'p',
+        'На стороне луча ищи золотые ростки на коре. На концах трёх ветвей коснись цветов памяти. Награда — 12 Глубов и парус для спуска.'
+      );
+      line('em', BLOOMS.map((h, i) => (s.flowers & (1 << i) ? '✓ ' : '○ ') + h + ' м').join('   ·   '));
       action('Войти в разлом', () => this.enter());
     }
     if (s.visited) {

@@ -477,7 +477,7 @@ function camHit(fx, fy, fz, len) {
 // от скалы наружу, а под низким сводом — опущена; сдвиг меняется плавно, без рывков камеры.
 const pivOff = new THREE.Vector3(), _pw = new THREE.Vector3();
 let heroShown = true;
-let climbFraming = 0, dropFraming = 0, placeFraming = 0;
+let canopyLift = 0, climbFraming = 0, dropFraming = 0, placeFraming = 0;
 
 function fpHands(dt) { hands.update(dt, camera, player); }
 
@@ -491,6 +491,7 @@ function updateCamera(dt, inp) {
   // Показываем кромку над руками, при срыве — место приземления. Не вращаем
   // камеру вбок и не меняем направление движения от стика.
   const easing = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 5);
+  canopyLift += ((player.climbing && player.face?.s?.arms ? 1 : 0) - canopyLift) * easing;
   climbFraming += ((player.climbing ? .46 : 0) - climbFraming) * easing;
   const drop = !player.climbing && !player.grounded && !player.swimming && !player.mantle
     ? Math.min(.38, Math.max(0, -player.vel.y - 6)*.032) : 0;
@@ -520,7 +521,7 @@ function updateCamera(dt, inp) {
   // При установке приподнимаем обзор над героем, чтобы видеть оба края спальника.
   const placing = campView.spot && !creative.on && player.grounded && expedition.valley;
   placeFraming += ((placing ? 1 : 0) - placeFraming) * easing;
-  const framedPitch = pitch + Math.max(0, (firstPerson ? .68 : 1.06) - pitch) * placeFraming;
+  const framedPitch = pitch - canopyLift * .17 * Math.max(0,1-Math.abs(pitch)*1.6) + Math.max(0, (firstPerson ? .68 : 1.06) - pitch) * placeFraming;
   const pitchV = firstPerson && dk > 0.01 ? pitch * (1 - dk) - 1.2 * dk : firstPerson ? framedPitch : Math.min(1.3, framedPitch + dropFraming);
   const cp = Math.cos(pitchV), sp = Math.sin(pitchV);
   // направление взгляда

@@ -48,7 +48,9 @@ export function addCyl(x, z, r, top, bottom = -1e9, climb = false, soft = false)
 // выше него — шапка (отдельная карта высот), ниже — ничего.
 // shape(x, z, y) → внутри ли тела (точная форма модели с рёбрами); без неё — круг fn(y)
 export function addColumn(fn, rmax, x, z, capTop, bodyTop, bottom, soft = false, shape = null) {
-  insert({ x, z, r: rmax, col: fn, shape, top: capTop, bodyTop, bottom, box: false, climb: true, soft }, rmax);
+  const column = { x, z, r: rmax, col: fn, shape, top: capTop, bodyTop, bottom, box: false, climb: true, soft };
+  insert(column, rmax);
+  return column;
 }
 function colIn(s, x, z, y) {
   if (s.shape) return s.shape(x, z, y);
@@ -213,8 +215,8 @@ export function climbRockAt(x, z, y) {
   if (mineRockIn(x, z, y)) { MINE_ROCK.y = y; return MINE_ROCK; }
   return null;
 }
-export function climbTop(s, x, z) {
-  if (!s.mine) return fieldTop(s, x, z);
+export function climbTop(s, x, z, y) {
+  if (!s.mine) return fieldTop(s, x, z, s.arms ? y : undefined);
   for (let yy = s.y; yy < s.y + 40; yy += 0.25) { const t = terrainAt(x, z, yy); if (t <= yy + 0.6) return t; }
   return 1e9;   // стена до самого свода — вылезти наверх некуда
 }
@@ -239,7 +241,7 @@ export function rockFace(x, z, y, dx, dz, out, at = rockAt, top = fieldTop) {
     const bd = Math.max(0, d - 0.08), bx = x + dx * bd, bz = z + dz * bd;
     if (!rockNormal(bx, bz, y, _rn, 0.55, at)) { _rn.x = -dx; _rn.z = -dz; }
     out.s = s; out.bx = bx; out.bz = bz; out.nx = _rn.x; out.nz = _rn.z;
-    out.top = Math.max(top(s, bx - _rn.x * 0.4, bz - _rn.z * 0.4), top(s, bx + dx * 0.4, bz + dz * 0.4));
+    out.top = Math.max(top(s, bx - _rn.x * 0.4, bz - _rn.z * 0.4, y), top(s, bx + dx * 0.4, bz + dz * 0.4, y));
     return true;
   }
   return false;

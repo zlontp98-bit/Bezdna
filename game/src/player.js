@@ -1358,7 +1358,7 @@ export class Player {
       m.armR.rotation.set(-2.51, 0, .34);
       m.legL.rotation.x = .33 + k * .4;
       m.legR.rotation.x = -.52 + k * .41;
-      rig.rotation.set(0, 0, .045 * k);
+      rig.rotation.set(0, 0, .045 * k + .43 * this.ride.swing * Math.sin(Math.PI * this.ride.t));
       rig.position.set(0, .05, 0);
       rig.scale.set(1,1,1);
       m.head.rotation.set(-.05, 0, .04 * k);

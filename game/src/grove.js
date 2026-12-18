@@ -1,4 +1,5 @@
-import { addCyl, addMeshTop } from './solids.js';
+import { SUMMIT, BLOOMS, section, shapeMother, limbPoint, spreadForks, skin } from './mother-tree.js';
+import { addColumn, addCyl, addMeshTop } from './solids.js';
 import { mulberry32 } from './noise.js';
 
 export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000 };
@@ -24,6 +25,7 @@ export function resinFor(seed, node, generation = 0) {
 // Одна и та же кривая для верхней поверхности, коллизии и точек сбора.
 // t вдоль ветки, s поперёк от −1 до +1.
 export function branchPoint(b, t, s = 0, h = 0) {
+  if (b.mother) return limbPoint(b, t, s, h);
   const r = 8 + (b.length - 8) * t;
   const side = b.bend * sin(PI * t) + s * b.width * 0.5 * (1 - 0.4 * t * t);
   return [
@@ -76,6 +78,8 @@ export function groveLayout(cx, cz, ground) {
       branches.push(b);
     }
   }
+  shapeMother(trees[0], ground);
+  branches.push(...trees[0].arms.slice(9));
   for (const [left, i, right, j] of links) {
     const angle = Math.atan2(right.z - left.z, right.x - left.x);
     const start = left.arms[i],
@@ -109,7 +113,7 @@ export function groveLayout(cx, cz, ground) {
     }
     for (const b of tree.arms) {
       // Разводим последовательные развилки. Закреплённые концы лиан не поворачиваем.
-      if (!b.vine && !b.rest) {
+      if (!b.vine && !b.rest && !tree.mother) {
         for (let k = 0; k < 16; k++) {
           const close = tree.arms.some(
             (q) =>
@@ -122,7 +126,8 @@ export function groveLayout(cx, cz, ground) {
           b.angle += 0.48;
         }
       }
-      if (id < 4 && !b.vine && Math.abs(cos(b.angle - tree.angle)) > 0.74) b.length = 21;
+      if (id < 4 && !b.mother && !b.vine && Math.abs(cos(b.angle - tree.angle)) > 0.74) b.length = 21;
+      if (b.tier >= 9) continue;
       for (const [t, s, kind] of [
         [0.28, 0.61, 'top'],
         [0.53, -0.63, 'top'],
@@ -132,7 +137,9 @@ export function groveLayout(cx, cz, ground) {
         [0.83, -1, 'side'],
       ]) {
         // У нижнего ответвления рубят видимую шейку на самом краю тропы.
-        const pos = branchPoint(b, t, s),
+        const pos = tree.mother
+            ? branchPoint(b, t + 0.052 * sin(t * 16 + b.tier), s * (kind === 'top' ? 1.15 : 0.85))
+            : branchPoint(b, t, s),
           height = pos[1] - tree.y;
         nodes.push({
           id: 'log',
@@ -155,15 +162,61 @@ export function groveLayout(cx, cz, ground) {
       });
     }
   }
-  return { trees, branches, nodes, vines };
+  // Добавляем после исходных 648 побегов, чтобы не сдвинуть ключи сохранений.
+  const mother = trees[0];
+  spreadForks(mother);
+  for (const b of mother.arms.slice(9)) {
+    for (const [t, s, kind] of [
+      [0.33, -0.85, 'side'],
+      [0.56, 0.74, 'top'],
+      [0.73, -0.86, 'down'],
+    ]) {
+      const pos = branchPoint(b, t + 0.06 * sin(b.tier + 9 * t), s);
+      nodes.push({
+        id: 'log',
+        count: 6,
+        tree: 0,
+        pos,
+        kind,
+        height: pos[1] - mother.y,
+        serial: nodes.length,
+        angle: b.angle,
+        sign: Math.sign(s),
+        size: 5.8 + 1.5 * cos(b.tier + t),
+      });
+    }
+    nodes.push({ id: 'bellfruit', count: 1, tree: 0, pos: branchPoint(b, 0.25, 0.5) });
+  }
+  const blooms = BLOOMS.map((h) => {
+    const arm = mother.arms.find((b) => Math.abs(b.y - mother.y - h) < 0.01);
+    return branchPoint(arm, 0.92);
+  });
+  return { trees, branches, nodes, vines, blooms };
 }
 
 export function registerGrove(layout) {
   for (const t of layout.trees) {
-    const trunk = addCyl(t.x, t.z, TRUNK, t.y + 66, t.y - 18, true);
+    const trunk = t.mother
+      ? addColumn((y) => section(t, y - t.y), 15, t.x, t.z, t.y + SUMMIT, t.y + SUMMIT, t.y - 18)
+      : addCyl(t.x, t.z, TRUNK, t.y + 66, t.y - 18, true);
+    if (t.mother) {
+      const cap = section(t, SUMMIT);
+      addCyl(cap.x, cap.z, cap.r, t.y + SUMMIT, t.y + SUMMIT - 0.3, true);
+    }
     trunk.arms = t.arms;
   }
-  for (const b of layout.branches) {
+  const mother = layout.trees[0];
+  for (const b of [...layout.branches, ...mother.roots, ...mother.forks]) {
+    if (b.mother || b.root) {
+      const top = [],
+        full = [];
+      skin(b, (a, c, d, e, j) => {
+        if (j < 4) top.push(...a, ...c, ...d, ...d, ...c, ...e);
+        full.push(...a, ...c, ...d, ...d, ...c, ...e);
+      });
+      addMeshTop(top, 0.18, { climb: true, roof: true, full });
+      continue;
+    }
     const tris = [];
     for (let i = 0; i < 10; i++) {
       const a = branchPoint(b, i / 10, -1),
@@ -184,9 +237,9 @@ export function forkGuide(trunk, p) {
     if (dh < 1 || dh > 9) continue;
     const dx = p.x - b.x,
       dz = p.z - b.z;
-    if (dx * cos(b.angle) + dz * sin(b.angle) < 8) continue;
-    const t = 2.4 / (b.length - 8);
-    const lateral = dz * cos(b.angle) - dx * sin(b.angle) - b.bend * sin(PI * t);
+    if (dx * cos(b.angle) + dz * sin(b.angle) < (b.base ?? 8)) continue;
+    const t = 2.4 / (b.length - (b.base ?? 8));
+    const lateral = dz * cos(b.angle) - dx * sin(b.angle) - b.bend * sin(PI * t) ** (b.mother ? 2 : 1);
     const d = b.width * 0.5 + 0.52 - Math.abs(lateral);
     if (d < -0.95) continue;
     return (lateral < 0 ? 1 : -1) * Math.max(-1, Math.min(1, d * 3));
@@ -200,7 +253,7 @@ export function nearbyFork(trunk, p) {
   for (const arm of trunk.arms) {
     if (arm.y < p.y - 0.2 || arm.y > p.y + 1.12) continue;
     for (const side of [-0.86, 0.86]) {
-      const [x, y, z] = branchPoint(arm, 2.95 / (arm.length - 8), side);
+      const [x, y, z] = branchPoint(arm, 3.1 / (arm.length - (arm.base ?? 8)), side);
       if (Math.hypot(x - p.x, z - p.z) < 1.95) return { x, y, z };
     }
   }
@@ -217,7 +270,7 @@ export function beginRide(player, vine, reverse) {
   const p = player.pos;
   if (!player.grounded || player.down || player.mantle || player.tired || player.ride || !canReachVine(p, start))
     return false;
-  player.ride = { vine, reverse, t: 0, from: [p.x, p.y, p.z] };
+  player.ride = { vine, reverse, t: 0, swing: 0, angular: 0, from: [p.x, p.y, p.z] };
   player.vel.set(0, 0, 0);
   player.grounded = player.sliding = player.canGrab = false;
   player.jumpBuffer = player.airT = 0;
@@ -238,10 +291,21 @@ export function rideStep(player, dt, inp) {
   const u = Math.min(1, t / 0.09),
     blend = u * u * (3 - 2 * u);
   const end = Math.max(0, (t - 0.91) / 0.09);
+  // Поперечное движение маятника. В точках посадки амплитуда
+  // плавно сходит на нет. Без бокового ввода петля остаётся по центру.
+  const side = Math.max(-1, Math.min(1, inp.mx || 0));
+  const rope = 1.65;
+  ride.angular += (side * 5.4 - (9.81 / rope) * sin(ride.swing) - 1.45 * ride.angular) * dt;
+  ride.swing = Math.max(-1.04, Math.min(1.04, ride.swing + ride.angular * dt));
+  if (Math.abs(ride.swing) >= 1.04 && ride.angular * ride.swing > 0) ride.angular = 0;
+  const angle = ride.swing * sin(PI * t);
+  const sx = -(b[2] - a[2]) / length,
+    sz = (b[0] - a[0]) / length;
+  const shift = rope * sin(angle);
   player.pos.set(
-    from[0] + (x - from[0]) * blend,
-    from[1] + (y - from[1]) * blend - LIFT * end * end,
-    from[2] + (z - from[2]) * blend
+    from[0] + (x - from[0]) * blend + sx * shift,
+    from[1] + (y - from[1]) * blend - LIFT * end * end + rope * (1 - cos(angle)),
+    from[2] + (z - from[2]) * blend + sz * shift
   );
   player.facing = Math.atan2(b[0] - a[0], b[2] - a[2]);
   player.fallTop = player.pos.y;
@@ -257,6 +321,12 @@ export function rideStep(player, dt, inp) {
     player.climbCd = 0.3;
     player.jumpBuffer = 0;
     const k = speed / length;
-    player.vel.set((b[0] - a[0]) * k, inp.jump ? 6 : (b[1] - a[1] - 4 * sag * (1 - 2 * t)) * k, (b[2] - a[2]) * k);
+    const angular = ride.angular * sin(PI * t) + ride.swing * PI * k * cos(PI * t);
+    const lateral = rope * cos(angle) * angular;
+    player.vel.set(
+      (b[0] - a[0]) * k + sx * lateral,
+      (inp.jump ? 6 : (b[1] - a[1] - 4 * sag * (1 - 2 * t)) * k) + rope * sin(angle) * angular,
+      (b[2] - a[2]) * k + sz * lateral
+    );
   }
 }

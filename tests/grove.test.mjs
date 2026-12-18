@@ -258,3 +258,143 @@ test('Смола достаётся за три удара, полный рюк�
   assert.equal(n.resin, resinFor(17, shoot, 1234));
   assert.equal(n.hidden, false);
 });
+
+test('Материнское дерево — от входа до трёх цветов на одном запасе вещей, без переносов', async () => {
+  const { section } = await import('../game/src/mother-tree.js');
+  const tree = grove.trees[0],
+    a = tree.arms[0].angle - 0.5;
+  const data = new Map(),
+    store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
+  const inv = new Inventory(store);
+  const exp = Object.assign(Object.create(Expedition.prototype), {
+    player,
+    grove,
+    inv,
+    store,
+    stock: true,
+    state: { pending: {} },
+    toast() {},
+    travel(pos) {
+      reset(...pos);
+    },
+  });
+  exp.toGrove();
+  for (let f = 0; f < 120 && Math.hypot(p.x - tree.x, p.z - tree.z) >= 11.45; f++) tick({ my: 1 }, Math.PI / 2 - a);
+  let count = 0;
+  for (const tier of [0, 2, 5, 7, 10, 12, 14, 16, 18]) {
+    const b = tree.arms[tier];
+    for (let i = 0; i < 430; i++) {
+      const c = section(tree, p.y - tree.y);
+      tick({ my: 1, grab: i === 0 }, Math.atan2(p.x - c.x, p.z - c.z));
+      if (player.grounded && p.y > b.y - 0.3) break;
+    }
+    assert.ok(player.grounded && Math.abs(p.y - b.y) < 0.3 && player.st > 0, JSON.stringify([tier, p, player.st]));
+    assert.ok(exp.atValley());
+    for (let f = 0; f < 16; f++) tick();
+    walk(...branchPoint(b, 3.55 / (b.length - b.base)));
+    if ([2, 12, 18].includes(tier)) {
+      for (let i = 3; i <= 10; i++) walk(...branchPoint(b, i * 0.092));
+      exp.valley = exp.atValley();
+      exp.flower = exp.findBloom();
+      assert.equal(exp.flower, count++);
+      exp.act();
+      exp.state = JSON.parse(data.get('bezdna.expedition'));
+      assert.equal(exp.flowerCount(), count);
+      assert.equal(exp.findBloom(), -1);
+      exp.remember(count - 1);
+      for (let i = 9; i >= 3; i--) walk(...branchPoint(b, i * 0.092));
+    }
+    walk(...branchPoint(b, 3.32 / (b.length - b.base)));
+    for (let f = 0; f < 130; f++) tick();
+  }
+  assert.equal(inv.count('glub'), 12);
+  assert.equal(inv.count('sail'), 1);
+  assert.equal(player.landHurt, 0);
+});
+
+test('Материнское дерево — после третьего цветка награда ждёт в журнале, если рюкзак полон', () => {
+  const data = new Map(),
+    store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
+  const inv = new Inventory(store);
+  const exp = Object.assign(Object.create(Expedition.prototype), {
+    player,
+    grove,
+    inv,
+    store,
+    state: { pending: { log: 2 }, flowers: 3 },
+    toast() {},
+    valley: true,
+  });
+  reset(...grove.blooms[2]);
+  tick();
+  inv.slots.fill({ id: 'stone', n: 20 });
+  exp.remember(2);
+  exp.state = JSON.parse(data.get('bezdna.expedition'));
+  assert.deepEqual(exp.state.pending, { log: 2, glub: 12, sail: 1 });
+  inv.slots.fill(null);
+  exp.take();
+  exp.remember(2);
+  assert.equal(inv.count('glub'), 12);
+  assert.equal(inv.count('sail'), 1);
+  assert.equal(inv.count('log'), 2);
+});
+
+test('Поперечная раскачка передаёт импульс в прыжок с лианы', () => {
+  const v = grove.vines[0];
+  const [x, y, z] = v.a;
+  for (const sign of [-1, 1]) {
+    reset(x, groundAt(x, z, y), z);
+    assert.ok(beginRide(player, v, false));
+    for (let i = 0; i < 60; i++) tick({ my: 1 });
+    const before = p.clone();
+    for (let i = 0; i < 12; i++) tick({ mx: sign });
+    assert.ok(p.distanceTo(before) > 0.35);
+    tick({ mx: sign, jump: true });
+    const side = (player.vel.z * (v.b[0] - x) - player.vel.x * (v.b[2] - z)) / v.length;
+    assert.ok(!player.ride && side * sign > 1 && player.vel.y > 0);
+  }
+});
+
+test('Проходимые ветви и корни не входят в жилую зону, все находки имеют опору', async () => {
+  const { skin } = await import('../game/src/mother-tree.js');
+  const tree = grove.trees[0];
+  for (const limb of [...tree.roots, ...tree.arms, ...tree.forks]) {
+    skin(limb, (a, b, c, d) => {
+      for (const [x, , z] of [a, b, c, d]) assert.ok(!meadow(x, z));
+    });
+  }
+  for (const node of grove.nodes.filter((n) => n.tree === 0)) {
+    const [x, y, z] = node.pos;
+    assert.ok(Math.abs(groundAt(x, z, y) - y) < 0.6, JSON.stringify(node));
+  }
+});
+
+test('Через минуту на пеньке есть росток, но рубить можно лишь через две', () => {
+  let stage;
+  const shoot = grove.nodes[0];
+  const n = { shoot, pos: shoot.pos, key: 'shoot:0', groveIndex: 0, id: 'log', side: false };
+  const held = { until: Date.now() + REGROW.log, left: 0 };
+  const exp = Object.assign(Object.create(Expedition.prototype), {
+    player,
+    scene,
+    inside: false,
+    nodes: [n],
+    state: { picked: { [n.key]: held }, groveSeed: 17 },
+    canopy: {
+      setNode(i, visible, rich, sprouting) {
+        stage = [visible, sprouting];
+      },
+    },
+  });
+  reset(...n.pos);
+  exp.updateNodes(0);
+  assert.deepEqual(stage, [false, false]);
+  held.until = Date.now() + 59000;
+  exp.updateNodes(0);
+  assert.deepEqual(stage, [false, true]);
+  assert.ok(!exp.near);
+  held.until = Date.now() - 1;
+  exp.updateNodes(0);
+  assert.deepEqual(stage, [true, false]);
+  assert.equal(exp.near, n);
+});
