@@ -67,11 +67,7 @@ export class Expedition {
   }
   atValley() {
     const { x, y, z } = this.player.pos;
-    return (
-      uwInside(x, z, y) &&
-      (y < UW.Y0 + 118 || Math.hypot(x - UW.CX - 54, z - UW.CZ) < 64) &&
-      Math.hypot(x - UW.CX, z - UW.CZ) < 298
-    );
+    return uwInside(x, z, y) && Math.hypot(x - UW.CX, z - UW.CZ) < 435;
   }
   prepare() {
     if (this.model) return;
@@ -172,6 +168,7 @@ export class Expedition {
     }
     this.state.picked[n.key] = { until: now + REGROW.log, left: 0 };
     this.save();
+    if (n.shoot.solid) n.shoot.solid.off = true;
     this.canopy.setNode(n.groveIndex, false);
     n.hidden = true;
     n.hits = 0;
@@ -301,6 +298,7 @@ export class Expedition {
       }
       const sprouting = hidden && n.shoot?.tree === 0 && held.until - now <= REGROW.log / 2;
       if (n.groveIndex != null && (n.hidden !== hidden || n.sprouting !== sprouting)) {
+        if (n.shoot?.solid) n.shoot.solid.off = !!hidden;
         this.canopy.setNode(n.groveIndex, !hidden, !!n.resin, sprouting);
         n.sprouting = sprouting;
         n.hidden = hidden;
@@ -478,9 +476,9 @@ export class Expedition {
       this.actionHint = 'Коснуться цветка';
     }
     if (!show) return;
-    const inGrove = this.valley && this.grove?.trees.some((t) => Math.hypot(p.x - t.x, p.z - t.z) < 33);
+    const inGrove = this.valley && this.grove?.trees.some((t) => Math.hypot(p.x - t.x, p.z - t.z) < 44);
     const mother = this.grove?.trees[0];
-    const byMother = this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < 39;
+    const byMother = this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < 44;
     const rise = byMother ? Math.max(0, Math.round(p.y - mother.y)) : 0;
     const title = byMother
       ? 'Материнское дерево · ' + rise + ' м'
@@ -595,6 +593,10 @@ export class Expedition {
       line(
         'p',
         'Удерживай топор у основания золотолиста, даже если он растёт вниз. Три удара дают 6 брёвен. На Материнском дереве через минуту покажется росток. Через две минуты побег снова можно рубить. Звоногруша даёт 8 секунд бесплатного хвата.'
+      );
+      line(
+        'p',
+        'На крутой ветви нажми ладонь и веди стик вверх до пологого участка. Без хвата соскользнёшь. У парных ветвей прыгай с края на соседнюю ближе к концу.'
       );
       action('К роще у луча', () => this.toGrove());
       line('small', 'МАТЕРИНСКОЕ ДЕРЕВО · ' + this.flowerCount() + '/3');

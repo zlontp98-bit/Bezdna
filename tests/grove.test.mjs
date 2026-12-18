@@ -180,7 +180,7 @@ test('С нижней ветви до кроны хватает сил при о
   for (const tree of grove.trees) {
     let arm = tree.arms[0];
     for (let step = 0; step < 6 && arm.y - tree.y < 55; step++) {
-      reset(...branchPoint(arm, 3.32 / (arm.length - 8)));
+      reset(...branchPoint(arm, 3.32 / (arm.length - arm.base)));
       for (let i = 0; i < 460; i++) {
         tick({ my: 1, grab: i === 0 }, Math.atan2(p.x - tree.x, p.z - tree.z));
         if (player.grounded && p.y > arm.y + 2) break;
@@ -250,12 +250,14 @@ test('Смола достаётся за три удара, полный рюк�
   hit();
   assert.equal(inv.count('log'), 6);
   assert.equal(inv.count(resin), 1);
+  assert.equal(shoot.solid.off, true);
   exp.state = JSON.parse(data.get('bezdna.expedition'));
   assert.equal(exp.state.resins[resin], 1);
   assert.ok(exp.state.picked[n.key].until > Date.now());
   exp.state.picked[n.key].until = 1234;
   exp.updateNodes(0);
   assert.equal(n.resin, resinFor(17, shoot, 1234));
+  assert.equal(shoot.solid.off, false);
   assert.equal(n.hidden, false);
 });
 
@@ -357,15 +359,15 @@ test('Поперечная раскачка передаёт импульс в �
 
 test('Проходимые ветви и корни не входят в жилую зону, все находки имеют опору', async () => {
   const { skin } = await import('../game/src/mother-tree.js');
-  const tree = grove.trees[0];
-  for (const limb of [...tree.roots, ...tree.arms, ...tree.forks]) {
-    skin(limb, (a, b, c, d) => {
-      for (const [x, , z] of [a, b, c, d]) assert.ok(!meadow(x, z));
-    });
-  }
-  for (const node of grove.nodes.filter((n) => n.tree === 0)) {
+  for (const tree of grove.trees)
+    for (const limb of [...tree.roots, ...tree.arms, ...tree.forks]) {
+      skin(limb, (a, b, c, d) => {
+        for (const [x, , z] of [a, b, c, d]) assert.ok(!meadow(x, z));
+      });
+    }
+  for (const node of grove.nodes) {
     const [x, y, z] = node.pos;
-    assert.ok(Math.abs(groundAt(x, z, y) - y) < 0.6, JSON.stringify(node));
+    assert.ok(Math.abs(groundAt(x, z, y) - y) < 0.6, JSON.stringify([node.tree, node.pos]));
   }
 });
 
@@ -397,4 +399,69 @@ test('Через минуту на пеньке есть росток, но ру
   exp.updateNodes(0);
   assert.deepEqual(stage, [true, false]);
   assert.equal(exp.near, n);
+});
+
+test('Крутые развилки — без хвата скользим, с хватом доходим до конца каждой ветви', () => {
+  let jumps = 0;
+  for (const t of grove.trees) {
+    const forks = t.forks.filter((b) => b.steep && !b.split);
+    assert.ok(forks.length >= 3);
+    for (const b of forks) {
+      const span = b.length - b.base,
+        dir = -Math.PI / 2 - b.angle;
+      reset(...branchPoint(b, 7 / span));
+      const start = p.y;
+      let slid = false;
+      for (let f = 0; f < 25; f++) {
+        tick();
+        slid ||= player.sliding;
+      }
+      assert.ok(slid && p.y < start - 2 && !player.climbing);
+      reset(...branchPoint(b, 3.8 / span));
+      let climbed = false;
+      for (let i = 0; i < 240; i++) {
+        tick({ my: 1, grab: i === 0 }, dir);
+        climbed ||= player.climbing;
+        if (p.y > b.y + 5 && player.grounded && !player.sliding) break;
+      }
+      const run = Math.min(b.run, span * 0.42);
+      assert.ok(climbed && p.y > b.y + run * 1.3 - 0.55 && player.grounded);
+      for (let u = (4 + run) / span + 0.06; u < 0.96; u += 0.09) walk(...branchPoint(b, u));
+      walk(...branchPoint(b, 0.96));
+      if (!b.jumpTo) continue;
+      walk(...branchPoint(b, 0.98, 0.79));
+      const target = branchPoint(b.jumpTo, 0.98, -0.79);
+      const x = (p.x + target[0]) / 2,
+        z = (p.z + target[2]) / 2;
+      assert.ok(groundAt(x, z, p.y) < p.y - 2);
+      assert.ok(target[1] > p.y + 0.5);
+      walk(...target, true);
+      assert.equal(player.landHurt, 0);
+      jumps++;
+    }
+  }
+  assert.equal(jumps, 3);
+});
+
+test('На боковые деревья можно вылезти по стволу до самой верхушки', async () => {
+  const { section } = await import('../game/src/mother-tree.js');
+  for (const [id, t] of grove.trees.entries()) {
+    if (t.mother) continue;
+    const b = t.arms[id < 4 || id % 2 ? 7 : 8];
+    reset(...branchPoint(b, 3.32 / (b.length - b.base)));
+    for (let k = 0; k < 5 && p.y - t.y < t.height - 0.2; k++) {
+      const h = p.y;
+      for (let f = 0; f < 450; f++) {
+        const c = section(t, p.y - t.y);
+        tick({ my: 1, grab: f === 0 }, Math.atan2(p.x - c.x, p.z - c.z));
+        if (player.grounded && p.y > h + 1) break;
+      }
+      assert.ok(player.grounded && p.y > h + 1);
+      const next = t.arms.find((b) => Math.abs(p.y - b.y) < 0.2);
+      if (!next) break;
+      walk(...branchPoint(next, 3.32 / (next.length - next.base)));
+      for (let f = 0; f < 130; f++) tick();
+    }
+    assert.ok(Math.abs(p.y - t.y - t.height) < 0.3, JSON.stringify([id, t.height, p.y - t.y]));
+  }
 });

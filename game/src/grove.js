@@ -1,10 +1,10 @@
-import { SUMMIT, BLOOMS, section, shapeMother, limbPoint, spreadForks, skin } from './mother-tree.js';
+import { BLOOMS, section, shapeTree, limbPoint, spreadForks, skin } from './mother-tree.js';
 import { addColumn, addCyl, addMeshTop } from './solids.js';
 import { mulberry32 } from './noise.js';
 
 export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000 };
 export const GRIP_HEIGHT = 2.1;
-export const TRUNK = 10.7;
+
 export const RESINS = ['amber_shell', 'amber_wing', 'amber_beetle'];
 const LIFT = 0.48,
   RIDE_SPEED = 4.8;
@@ -24,16 +24,7 @@ export function resinFor(seed, node, generation = 0) {
 
 // Одна и та же кривая для верхней поверхности, коллизии и точек сбора.
 // t вдоль ветки, s поперёк от −1 до +1.
-export function branchPoint(b, t, s = 0, h = 0) {
-  if (b.mother) return limbPoint(b, t, s, h);
-  const r = 8 + (b.length - 8) * t;
-  const side = b.bend * sin(PI * t) + s * b.width * 0.5 * (1 - 0.4 * t * t);
-  return [
-    b.x + r * cos(b.angle) - side * sin(b.angle),
-    b.y + 1.6 * t * t + h,
-    b.z + r * sin(b.angle) + side * cos(b.angle),
-  ];
-}
+export const branchPoint = limbPoint;
 
 export function groveLayout(cx, cz, ground) {
   const trees = [],
@@ -60,26 +51,28 @@ export function groveLayout(cx, cz, ground) {
       b = plant(angle + PI / 8, 201);
     links.push([a, 0, b, 1], [a, 4, b, 6]);
   }
+  // Три дальние пары на свободных участках внешних террас.
+  for (const [angle, r] of [
+    [4.5, 366],
+    [18.4, 348],
+    [26.5, 369],
+  ]) {
+    const a = plant((angle * PI) / 16, r),
+      b = plant((angle * PI) / 16 + 81 / r, r);
+    links.push([a, 0, b, 1], [a, 4, b, 6]);
+  }
   for (const tree of trees) {
-    const rand = mulberry32(tree.seed);
     for (const [tier, h] of [12, 19, 25, 31, 38, 44, 51, 56, 62].entries()) {
-      const angle = tree.angle + 2.35 + tier * 2.4;
-      const b = {
-        x: tree.x,
-        z: tree.z,
-        y: tree.y + h,
-        angle,
-        length: 26 + rand() * 5,
-        bend: (rand() - 0.5) * 3,
-        width: 8.9 - tier * 0.28,
-        tier,
-      };
-      tree.arms.push(b);
-      branches.push(b);
+      tree.arms.push({ tier, y: tree.y + h, angle: tree.angle + 2.35 + tier * 2.4 });
     }
   }
-  shapeMother(trees[0], ground);
-  branches.push(...trees[0].arms.slice(9));
+  // Разрыв между корнями ориентируем к первому подъёму после привязки лиан.
+  for (const [left, i, right] of links)
+    if (i === 0) left.arms[0].angle = Math.atan2(right.z - left.z, right.x - left.x);
+  for (const tree of trees) {
+    shapeTree(tree, ground, tree === trees[0]);
+    branches.push(...tree.arms);
+  }
   for (const [left, i, right, j] of links) {
     const angle = Math.atan2(right.z - left.z, right.x - left.x);
     const start = left.arms[i],
@@ -106,6 +99,7 @@ export function groveLayout(cx, cz, ground) {
     // дальней пары этот маршрут проходит напротив креплений лиан.
     const route = id < 4 ? [0, 2, 5, 7] : id % 2 ? [0, 2, 4, 7] : [0, 2, 4, 6, 8];
     const bearing = tree.arms[0].angle;
+
     for (const [step, tier] of route.entries()) {
       const b = tree.arms[tier];
       if (!b.vine) b.angle = bearing + (step % 2 ? 0.28 : 0);
@@ -126,32 +120,37 @@ export function groveLayout(cx, cz, ground) {
           b.angle += 0.48;
         }
       }
-      if (id < 4 && !b.mother && !b.vine && Math.abs(cos(b.angle - tree.angle)) > 0.74) b.length = 21;
+      if (!b.vine) {
+        // Отводим длинные плечи внутрь поляны или в свободное пространство снаружи.
+        b.length = 34 + 6 * sin(2.31 * b.tier + tree.seed);
+        if (id < 4) {
+          while (
+            b.length > 19 &&
+            Math.hypot(b.x - cx + b.length * cos(b.angle), b.z - cz + b.length * sin(b.angle)) > 75
+          )
+            b.length--;
+        }
+      }
       if (b.tier >= 9) continue;
-      for (const [t, s, kind] of [
-        [0.28, 0.61, 'top'],
-        [0.53, -0.63, 'top'],
-        [0.78, 0.59, 'top'],
-        [0.42, 1, 'side'],
-        [0.65, 1, 'down'],
-        [0.83, -1, 'side'],
+      // Сохраняем старые ключи рубки, в том числе у первого дерева.
+      for (const [slot, t, s, kind] of [
+        [0, 0.42, 0.8, 'top'],
+        [3, 0.68, -0.84, 'side'],
+        [4, 0.81, 0.86, 'down'],
       ]) {
-        // У нижнего ответвления рубят видимую шейку на самом краю тропы.
-        const pos = tree.mother
-            ? branchPoint(b, t + 0.052 * sin(t * 16 + b.tier), s * (kind === 'top' ? 1.15 : 0.85))
-            : branchPoint(b, t, s),
-          height = pos[1] - tree.y;
+        const pos = branchPoint(b, t + 0.045 * sin(t * 16 + b.tier), s);
+        const serial = id < 12 ? (id * 9 + b.tier) * 7 + slot : 2000 + id * 100 + b.tier * 7 + slot;
         nodes.push({
           id: 'log',
           count: 6,
           tree: id,
           pos,
           kind,
-          height,
-          serial: nodes.length,
+          height: pos[1] - tree.y,
+          serial,
           angle: b.angle,
           sign: Math.sign(s),
-          size: 5.4 + rand() * 3.2,
+          size: 3.3 + rand() * 1.5,
         });
       }
       nodes.push({
@@ -162,9 +161,15 @@ export function groveLayout(cx, cz, ground) {
       });
     }
   }
-  // Добавляем после исходных 648 побегов, чтобы не сдвинуть ключи сохранений.
+  trees.forEach((tree, id) => {
+    spreadForks(tree, id);
+    for (const b of tree.forks)
+      if (b.jumpTo) {
+        nodes.push({ id: 'bellfruit', count: 1, tree: id, pos: branchPoint(b.jumpTo, 0.963, 0.48) });
+      }
+  });
   const mother = trees[0];
-  spreadForks(mother);
+
   for (const b of mother.arms.slice(9)) {
     for (const [t, s, kind] of [
       [0.33, -0.85, 'side'],
@@ -179,10 +184,10 @@ export function groveLayout(cx, cz, ground) {
         pos,
         kind,
         height: pos[1] - mother.y,
-        serial: nodes.length,
+        serial: 756 + (b.tier - 9) * 4 + ['side', 'top', 'down'].indexOf(kind),
         angle: b.angle,
         sign: Math.sign(s),
-        size: 5.8 + 1.5 * cos(b.tier + t),
+        size: 3.9 + 0.55 * cos(b.tier + t),
       });
     }
     nodes.push({ id: 'bellfruit', count: 1, tree: 0, pos: branchPoint(b, 0.25, 0.5) });
@@ -194,38 +199,84 @@ export function groveLayout(cx, cz, ground) {
   return { trees, branches, nodes, vines, blooms };
 }
 
-export function registerGrove(layout) {
-  for (const t of layout.trees) {
-    const trunk = t.mother
-      ? addColumn((y) => section(t, y - t.y), 15, t.x, t.z, t.y + SUMMIT, t.y + SUMMIT, t.y - 18)
-      : addCyl(t.x, t.z, TRUNK, t.y + 66, t.y - 18, true);
-    if (t.mother) {
-      const cap = section(t, SUMMIT);
-      addCyl(cap.x, cap.z, cap.r, t.y + SUMMIT, t.y + SUMMIT - 0.3, true);
+// Рубимые побеги тоже имеют тело. Кольца перпендикулярны оси побега,
+// поэтому верхние, боковые и свисающие побеги используют один меш.
+export function shootSkin(n, emit) {
+  const [x, y, z] = n.pos;
+  const angle = n.angle + (n.sign * PI) / 2;
+  const h = n.size;
+  const path =
+    n.kind === 'top'
+      ? [
+          [0.26, -0.44],
+          [0.55, 0.44],
+          [0.62, h * 0.5],
+          [1.32, h],
+        ]
+      : n.kind === 'side'
+        ? [
+            [0.18, -0.34],
+            [0.84, 0.22],
+            [h * 0.62, 0.43],
+            [h, 1.2],
+          ]
+        : [
+            [0.16, -0.32],
+            [0.78, 0.22],
+            [1.3, -0.48],
+            [1.7, -h * 0.83],
+          ];
+  const center = (r, v, w = 0) => [x + r * cos(angle) - w * sin(angle), y + v, z + r * sin(angle) + w * cos(angle)];
+  let prev;
+  for (let i = 0; i < path.length; i++) {
+    const [r, v] = path[i],
+      a = path[Math.max(0, i - 1)],
+      b = path[Math.min(i + 1, path.length - 1)];
+    const tilt = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const radius = [0.36, 0.34, 0.27, 0.15][i];
+    const row = [];
+    for (let j = 0; j < 8; j++) {
+      const d = radius * cos((j * PI) / 4);
+      row.push(center(r - d * sin(tilt), v + d * cos(tilt), radius * sin((j * PI) / 4)));
     }
-    trunk.arms = t.arms;
+    if (prev)
+      for (let j = 0; j < 8; j++) {
+        const k = (j + 1) % 8;
+        emit(prev[j], row[j], prev[k]);
+        emit(prev[k], row[j], row[k]);
+      }
+    prev = row;
   }
-  const mother = layout.trees[0];
-  for (const b of [...layout.branches, ...mother.roots, ...mother.forks]) {
-    if (b.mother || b.root) {
-      const top = [],
-        full = [];
-      skin(b, (a, c, d, e, j) => {
-        if (j < 4) top.push(...a, ...c, ...d, ...d, ...c, ...e);
+  for (let j = 1; j < 7; j++) emit(prev[0], prev[j], prev[j + 1]);
+  return path.map(([r, v]) => center(r, v));
+}
+
+export function registerGrove(layout) {
+  for (const n of layout.nodes) {
+    if (!n.kind) continue;
+    const full = [];
+    shootSkin(n, (a, b, c) => full.push(...a, ...b, ...c));
+    n.solid = addMeshTop([], 0.115, { climb: true, roof: true, full });
+  }
+  for (const t of layout.trees) {
+    const top = t.y + t.height;
+    const trunk = addColumn((y) => section(t, y - t.y), 15, t.x, t.z, top, top, t.y - 18);
+    const cap = section(t, t.height);
+    addCyl(cap.x, cap.z, cap.r, top, top - 0.3, true);
+    trunk.arms = t.arms;
+    for (const b of [...t.arms, ...t.roots, ...t.forks]) {
+      const full = [];
+      skin(b, (a, c, d, e) => {
         full.push(...a, ...c, ...d, ...d, ...c, ...e);
       });
-      addMeshTop(top, 0.18, { climb: true, roof: true, full });
-      continue;
+      const solid = addMeshTop([], b.root ? 0.32 : b.steep ? 0.2 : 0.22, {
+        climb: true,
+        roof: true,
+        slope: !!b.steep,
+        full,
+      });
+      solid.limb = b;
     }
-    const tris = [];
-    for (let i = 0; i < 10; i++) {
-      const a = branchPoint(b, i / 10, -1),
-        c = branchPoint(b, i / 10, 1);
-      const d = branchPoint(b, (i + 1) / 10, -1),
-        e = branchPoint(b, (i + 1) / 10, 1);
-      tris.push(...a, ...c, ...d, ...d, ...c, ...e);
-    }
-    addMeshTop(tris, 0.24, { under: b.y - 2.2, climb: true, roof: true });
   }
 }
 
@@ -239,7 +290,7 @@ export function forkGuide(trunk, p) {
       dz = p.z - b.z;
     if (dx * cos(b.angle) + dz * sin(b.angle) < (b.base ?? 8)) continue;
     const t = 2.4 / (b.length - (b.base ?? 8));
-    const lateral = dz * cos(b.angle) - dx * sin(b.angle) - b.bend * sin(PI * t) ** (b.mother ? 2 : 1);
+    const lateral = dz * cos(b.angle) - dx * sin(b.angle) - b.bend * sin(PI * t) ** 2;
     const d = b.width * 0.5 + 0.52 - Math.abs(lateral);
     if (d < -0.95) continue;
     return (lateral < 0 ? 1 : -1) * Math.max(-1, Math.min(1, d * 3));
