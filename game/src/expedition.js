@@ -478,7 +478,8 @@ export class Expedition {
     if (!show) return;
     const inGrove = this.valley && this.grove?.trees.some((t) => Math.hypot(p.x - t.x, p.z - t.z) < 44);
     const mother = this.grove?.trees[0];
-    const byMother = this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < 44;
+    const byMother =
+      this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < (p.y > mother.y + 85 ? 60 : 44);
     const rise = byMother ? Math.max(0, Math.round(p.y - mother.y)) : 0;
     const title = byMother
       ? 'Материнское дерево · ' + rise + ' м'

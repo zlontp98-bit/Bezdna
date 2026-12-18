@@ -1,4 +1,4 @@
-import { BLOOMS, section, shapeTree, limbPoint, spreadForks, skin } from './mother-tree.js';
+import { BLOOMS, insideBole, section, shapeTree, limbPoint, spreadForks, skin } from './mother-tree.js';
 import { addColumn, addCyl, addMeshTop } from './solids.js';
 import { mulberry32 } from './noise.js';
 
@@ -123,10 +123,19 @@ export function groveLayout(cx, cz, ground) {
       if (!b.vine) {
         // Отводим длинные плечи внутрь поляны или в свободное пространство снаружи.
         b.length = 34 + 6 * sin(2.31 * b.tier + tree.seed);
+        // Плавно раскрываем веер ветвей, сохраняя подход от ствола и лианы.
+        const turn = sin(1.87 * b.tier + 0.38 * tree.seed);
+        b.sweep = (tree.mother ? 12 : 7) * turn;
+        if (tree.mother && cos(b.angle) < 0) b.length += 7;
+        b.rise += Math.max(0, cos(b.tier * 2.34)) * (tree.mother ? 5 : 3);
         if (id < 4) {
+          if (cos(b.angle - tree.angle) > 0.15) b.sweep *= 0.34;
           while (
             b.length > 19 &&
-            Math.hypot(b.x - cx + b.length * cos(b.angle), b.z - cz + b.length * sin(b.angle)) > 75
+            Math.hypot(
+              b.x - cx + b.length * cos(b.angle) - b.sweep * sin(b.angle),
+              b.z - cz + b.length * sin(b.angle) + b.sweep * cos(b.angle)
+            ) > 75
           )
             b.length--;
         }
@@ -260,7 +269,17 @@ export function registerGrove(layout) {
   }
   for (const t of layout.trees) {
     const top = t.y + t.height;
-    const trunk = addColumn((y) => section(t, y - t.y), 15, t.x, t.z, top, top, t.y - 18);
+    const trunk = addColumn(
+      (y) => section(t, y - t.y),
+      26,
+      t.x,
+      t.z,
+      top,
+      top,
+      t.y - 18,
+      false,
+      (x, z, y) => insideBole(t, x, z, y)
+    );
     const cap = section(t, t.height);
     addCyl(cap.x, cap.z, cap.r, top, top - 0.3, true);
     trunk.arms = t.arms;

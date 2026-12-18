@@ -1,3 +1,4 @@
+import { boles } from '../assets/grove/boles.js';
 // Материнское дерево. Все высоты отсчитываются от его корней.
 const { sin, cos, PI } = Math;
 export const SUMMIT = 127;
@@ -6,28 +7,69 @@ export const BLOOMS = [25, 89, SUMMIT];
 // Сечение используется и для контакта с корой, и для видимой сетки.
 // Плавно смещаем ось, не создавая горизонтальных ступеней между кольцами.
 export function section(tree, h) {
-  h = Math.max(0, Math.min(h, tree.height));
-  const u = h / tree.height;
-  if (!tree.mother) {
-    // Полноразмерное основание, вытянутый изгиб у вершины. Ориентация
-    // меняется от дерева к дереву, а маршрут отдыха остаётся у ствола.
-    const lean = Math.max(0, u - 0.52);
-    return {
-      x: tree.x + lean * 5 * cos(tree.seed),
-      z: tree.z + lean * 5 * sin(tree.seed),
-      r: 10.7 - 1.6 * u - 3.1 * u * u + 0.18 * sin(h * 0.16),
-    };
-  }
-  const curve = Math.max(0, h - 11);
+  const rings = tree.bole;
+  const t = Math.max(0, Math.min(1, h / tree.height)) * (rings.length - 1);
+  const a = rings[Math.floor(t)],
+    b = rings[Math.ceil(t)],
+    f = t % 1;
   return {
-    x: tree.x + (cos(curve * 0.085) - 1) * 1.45 - u * 2.2,
-    z: tree.z + 1.65 * sin(curve * 0.076) - 0.55 * sin(curve * 0.16),
-    r: 10.7 - 5.85 * u + 0.36 * sin(h * 0.115),
+    x: tree.x + a[0] + (b[0] - a[0]) * f,
+    z: tree.z + a[1] + (b[1] - a[1]) * f,
+    r: a[2] + (b[2] - a[2]) * f,
+    a,
+    b,
+    f,
   };
+}
+
+// Радиусы Blender записаны по кольцам, отклонения от оси в сантиметрах.
+export function radiusAt(c, angle) {
+  const n = c.a.length - 3;
+  const t = ((((angle / (2 * PI)) % 1) + 1) % 1) * n;
+  const i = Math.floor(t) % n;
+  const j = (i + 1) % n;
+  const r0 = c.a[i + 3] + (c.b[i + 3] - c.a[i + 3]) * c.f;
+  const r1 = c.a[j + 3] + (c.b[j + 3] - c.a[j + 3]) * c.f;
+  return c.r + (r0 + (r1 - r0) * (t % 1)) * 0.01;
+}
+
+export function insideBole(tree, x, z, y) {
+  const c = section(tree, y - tree.y);
+  const dx = x - c.x,
+    dz = z - c.z;
+  if (dx * dx + dz * dz > (c.r + 1.4) ** 2) return false;
+  const r = radiusAt(c, Math.atan2(dz, dx));
+  return dx * dx + dz * dz <= r * r;
 }
 
 export function shapeTree(tree, ground, mother) {
   tree.mother = mother;
+  tree.bole = boles[mother ? 0 : 1 + (tree.seed % 2)];
+  if (!mother) {
+    // Приводим ось внутреннего изгиба и гладкую сторону к началу маршрута.
+    const facing = tree.arms[0].angle;
+    tree.bole = tree.bole.map(([x, z, r, ...folds], i) => {
+      const f = 0.52 * Math.min(1, Math.max(0, (i - 9) / 15));
+      return [
+        f * (x * cos(facing) - z * sin(facing)),
+        f * (x * sin(facing) + z * cos(facing)),
+        r,
+        ...folds.map((v, j) => v * Math.min(1, Math.max(0, 1.2 - 2 * cos((j * 2 * PI) / folds.length - facing)))),
+      ];
+    });
+  } else {
+    // Над последней развилкой чуть сглаживаем внутреннюю кромку для хвата.
+    const start = tree.bole.length - 9;
+    tree.bole = tree.bole.map(([x, z, r, ...folds], i) => [
+      x,
+      z,
+      r,
+      ...folds.map((v, j) => {
+        const facing = cos((j * 2 * PI) / folds.length - 2.36);
+        return v * Math.min(1, Math.max(0, 1.5 - 2 * facing, start - i));
+      }),
+    ]);
+  }
   tree.height = mother ? SUMMIT : 66 + (tree.seed % 3) * 12;
   tree.roots = [];
   tree.forks = [];
@@ -40,7 +82,7 @@ export function shapeTree(tree, ground, mother) {
       tree.arms.push({
         tier: 9 + i,
         y: tree.y + h,
-        angle: heading + (back ? PI : 0) + 0.18 * sin(i * 1.6),
+        angle: heading + (back ? PI : 0) + 0.18 * sin(i * 1.6) - (h === 102 ? 0.4 : 0),
         rest: true,
       });
     }
@@ -90,7 +132,7 @@ export function shapeTree(tree, ground, mother) {
   // Дальняя часть корня входит в землю. Под двумя дугами можно пройти.
   for (let i = 0; i < (mother ? 9 : 6); i++) {
     const angle = heading - 0.5 + ((i + 0.5) * 2 * PI) / (mother ? 9 : 6);
-    const length = !mother ? 20 + 2 * sin(i * 2.7) : cos(angle) > 0.4 ? 22 : 25 + 5 * sin(i * 2.7);
+    const length = cos(angle - tree.angle) > 0.25 ? 22 : (mother ? 32 : 25) + 4 * sin(i * 2.7);
     const root = {
       x: tree.x,
       z: tree.z,
@@ -118,13 +160,24 @@ export function limbPoint(b, t, s = 0, h = 0) {
   const r = b.base + span * t;
   const width = b.width * (1 - (b.root ? 0.82 : 0.54) * blend + 0.055 * sin(12 * u));
   const offset = b.split ? (4.62 + 3.1 * sin(PI * u) ** 2) * Math.max(0, Math.min(1, (u - 0.255) / 0.33)) : 0;
-  const side = offset + b.bend * (b.steep ? Math.max(0, (u - 0.55) / 0.45) ** 2 : sin(PI * u) ** 2) + width * 0.5 * s;
+  const flex = Math.max(0, Math.min(1, (r - b.base - 4) / (span - 4)));
+  const sweep = b.sweep || 0;
+  const side =
+    offset +
+    b.bend * (b.steep ? Math.max(0, (u - 0.46) / 0.54) ** 2 : sin(PI * u) ** 2) +
+    sweep * flex * flex * (3 - 2 * flex) +
+    width * 0.5 * s;
   const x = b.x + r * cos(b.angle) - side * sin(b.angle);
   const z = b.z + r * sin(b.angle) + side * cos(b.angle);
   let y;
   if (b.root) {
     const earth = b.ground(x, z) ?? b.y;
-    y = earth - 0.25 + 11.5 * (1 - u) ** 4 + (b.arch ? 5.4 * sin(PI * u) ** 2 : 1.1 * (1 - u)) - s * s * (1 - u) * 1.3;
+    y =
+      earth -
+      0.25 +
+      (b.arch ? 18 : 13.2) * (1 - u) ** 3 +
+      (b.arch ? 7.1 * sin(PI * u) ** 2 : 1.1 * (1 - u)) -
+      s * s * (1 - u) * 1.3;
   } else if (b.steep) {
     // Небольшой вход с площадки ствола, крутой участок и длинное
     // плечо для ходьбы. Уклон средней части 1.30 (около 52 градусов).
@@ -160,7 +213,7 @@ export function spreadForks(tree, id) {
   const cap = section(tree, tree.height);
   const a = tree.mother ? 3.84 : id < 4 ? tree.angle + 3.15 : tree.arms[0].angle + 1.16;
   const twin = tree.mother || id === 6 || id === 13;
-  const reach = tree.mother ? 36 : 32;
+  const reach = tree.mother ? 45 : 32;
   const limb = (angle, length, rise, bend) => ({
     x: cap.x,
     y: tree.y + tree.height,
@@ -175,12 +228,12 @@ export function spreadForks(tree, id) {
     steep: true,
     tier: tree.arms.length,
   });
-  const first = limb(a, reach, 1.3, 1.5);
+  const first = limb(a, reach, tree.mother ? 6.6 : 1.3, tree.mother ? 6 : 1.5);
   tree.forks.push(first);
   if (twin) {
     // Два плеча расходятся, затем сходятся. На концах остаётся
     // просвет около 1.8 м и перепад чуть меньше метра.
-    const last = limb(a, reach, 2.1, 1.5);
+    const last = { ...first, rise: first.rise + 0.8 };
     // На высоте прыжка ветви должны идти параллельно. Плавно
     // сводим их к заданному интервалу по поперечной координате.
     last.split = true;
@@ -189,7 +242,19 @@ export function spreadForks(tree, id) {
   }
   tree.forks.push({ ...limb(a + 1.52, id < 4 ? 28 : 37, 2.8, -4.1), run: 6.6 });
   tree.forks.push({ ...limb(a + (id < 4 ? 3.15 : 3.72), id < 4 ? 20 : 33, 0.9, 2.9), run: 7.8 });
-  if (tree.mother) tree.forks.push(limb(1.08, 30, 3.8, -3.4));
+  if (tree.mother) tree.forks.push(limb(1.08, 39, 5.8, -6.4));
+  // Две крупные кроны на разных высотах. Точки входа растут из
+  // уже проходимых плеч и не перекрывают подход к стволу.
+  if (tree.mother) {
+    for (const [tier, dir, len, bend, run] of [
+      [12, 3.69, 30, -5.7, 8],
+      [16, 1.56, 27, 5.6, 7],
+    ]) {
+      const arm = tree.arms[tier];
+      const [x, y, z] = limbPoint(arm, 0.69);
+      tree.forks.push({ ...limb(dir, len, 5, bend), x, y, z, base: 0, width: 6.7, run, leader: true });
+    }
+  }
   // Небольшое число боковых ответвлений, без сетки площадок.
   for (const arm of tree.arms) {
     if (arm.tier % 4 !== 1 || arm.vine || arm.tier > 18) continue;
@@ -241,7 +306,7 @@ export function skin(b, emit) {
   let prev;
   for (let i = b.split ? 11 : 0; i <= steps; i++) {
     const t = i / steps;
-    const depth = b.width * (0.48 - 0.28 * t);
+    const depth = b.width * (0.48 - 0.28 * t + 0.17 * sin(PI * t) ** 2);
     const pts = row.map(([s, d]) => limbPoint(b, t, s, -depth * d));
     if (prev) {
       for (let j = 0; j < row.length; j++) {

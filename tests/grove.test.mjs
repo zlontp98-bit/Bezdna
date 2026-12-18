@@ -465,3 +465,26 @@ test('На боковые деревья можно вылезти по ство
     assert.ok(Math.abs(p.y - t.y - t.height) < 0.3, JSON.stringify([id, t.height, p.y - t.y]));
   }
 });
+
+test('Складки коры из Blender задают границу хвата между кольцами ствола', async () => {
+  const { section, radiusAt, insideBole } = await import('../game/src/mother-tree.js');
+  for (const tree of grove.trees) {
+    for (const u of [0.173, 0.34, 0.583, 0.76, 0.9]) {
+      const h = u * tree.height,
+        c = section(tree, h);
+      const radii = [];
+      for (let j = 0; j < 64; j++) {
+        const a = (j * Math.PI) / 32,
+          r = radiusAt(c, a);
+        radii.push(r);
+        const touches = (d) => insideBole(tree, c.x + (r + d) * Math.cos(a), c.z + (r + d) * Math.sin(a), tree.y + h);
+        assert.ok(touches(-0.025));
+        assert.ok(!touches(0.025));
+      }
+      assert.ok(Math.max(...radii) - Math.min(...radii) > 0.35);
+    }
+  }
+  const t = grove.trees[0];
+  assert.ok(Math.abs(section(t, 115).x - t.x) > 10);
+  assert.equal(t.forks.filter((b) => b.leader).length, 2);
+});

@@ -1,4 +1,4 @@
-import { BLOOMS, section, limbPoint, skin } from './mother-tree.js';
+import { radiusAt, section, limbPoint, skin } from './mother-tree.js';
 import { loadGLB } from './glb.js';
 import * as T from '../vendor/three.min.js';
 import { GRIP_HEIGHT, shootSkin, branchPoint } from './grove.js';
@@ -17,14 +17,26 @@ const oak = rgb(0x935335),
   mint = rgb(0x53be8c);
 const lit = rgb(0xffe399);
 const BARK = 1,
-  GRASS = 2,
   LEAF = 3,
-  LIGHT = 4;
+  LIGHT = 4,
+  END_GRAIN = 5;
 
 // Мягкие тени и подсветка граней запечены в цвет вершин. Для каждой
 // поверхности достаточно одной выборки из уже загруженных текстур игры.
 function groveMaterial() {
+  const bark = { value: null },
+    ready = { value: 0 };
+  // Кора великанов загружается только при входе в долину.
+  if (typeof document !== 'undefined') {
+    new T.TextureLoader().load(new URL('../assets/grove/heartwood.jpg', import.meta.url).href, (texture) => {
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.anisotropy = 2;
+      bark.value = texture;
+      ready.value = 1;
+    });
+  }
   return mat({
+    uniforms: { uHeart: bark, uHasHeart: ready },
     side: T.DoubleSide,
     vertexShader: `
       attribute vec4 tint;
@@ -36,7 +48,6 @@ function groveMaterial() {
         float kind = floor(tint.a*255.+.5);
         vTex = vec3(uv,kind);
         eye = w-cameraPosition;
-        if (kind == 2.) vTex.xy = w.xz*.52;
         if (kind == 3.) {
           vTex.xy = (w.xz + vec2(.45,.32)*w.y)*.45;
 
@@ -48,7 +59,8 @@ function groveMaterial() {
         gl_Position = projectionMatrix*viewMatrix*vec4(w,1.);
       }`,
     fragmentShader: `
-      uniform sampler2D uGrass;
+      uniform sampler2D uHeart;
+      uniform float uHasHeart;
       varying vec3 vC;
       varying vec3 vTex;
       varying vec3 eye;
@@ -60,9 +72,17 @@ function groveMaterial() {
         }
         vec3 c = vC;
         if (vTex.z > .5 && vTex.z < 1.5)
-          c *= .48 + 1.31*dot(texture2D(uBark,vTex.xy).rgb,vec3(.30,.59,.11));
-        else if(vTex.z > 1.5 && vTex.z < 2.5)
-          c *= .62 + .76*texture2D(uGrass,vTex.xy).g;
+        {
+          vec3 plate=uHasHeart>.5 ? texture2D(uHeart,vTex.xy).rgb : texture2D(uBark,vTex.xy).rgb;
+          vec3 contrast=(plate-vec3(.51,.28,.19))*vec3(1.65,1.58,1.41);
+          c *= max(vec3(.32),1.+contrast* (1.-.73*smoothstep(32.,140.,length(eye))));
+        }
+        else if(vTex.z>4.5){
+          float r=length(vTex.xy);
+          float detail=texture2D(uHeart,vTex.xy*.11).r;
+          float rings=sin(r*17.+detail*4.+sin(vTex.x*2.+vTex.y)*.86);
+          c *= .71+.52*detail+.12*rings-.22*smoothstep(.72,1.,rings);
+        }
         else if (vTex.z > 2.5 && vTex.z < 3.5)
           c *= .56 + .87*texture2D(uLeaf,vTex.xy).g;
         gl_FragColor = vec4(c,1.);
@@ -180,8 +200,8 @@ function cluster(batch, ico, p, w, color) {
 }
 
 function treeMesh(batch, tree, rand) {
-  const wood = rgb(0x935045),
-    shade = rgb(0x432d3c),
+  const wood = rgb(0xbf784c),
+    shade = rgb(0x593145),
     lichen = rgb(0x87a951);
   const gold = rgb(0xffc15c),
     coral = rgb(0xf47959),
@@ -203,56 +223,62 @@ function treeMesh(batch, tree, rand) {
   }
   const ring = (h, a, offset = 0) => {
     const c = section(tree, h);
-    const groove = 0.085 * sin(17 * a + 0.23 * h) + 0.06 * cos(9 * a - 0.13 * h);
-    return new V(c.x + (c.r + offset + groove) * cos(a), bottom + h, c.z + (c.r + offset + groove) * sin(a));
+    const r = radiusAt(c, a) + offset;
+    return new V(c.x + r * cos(a), bottom + h, c.z + r * sin(a));
   };
-  const n = tree.mother ? 64 : 32;
+  const n = tree.bole[0].length - 3;
+  const rows = tree.bole.length - 1;
   let prev;
-  for (let i = -2; i <= Math.ceil(tree.height / 2); i++) {
-    const h = Math.min(tree.height, i * 2),
+  for (let i = -1; i <= rows; i++) {
+    const h = i < 0 ? -4 : (tree.height * i) / rows,
       row = [];
+    const c = section(tree, h);
     for (let j = 0; j <= n; j++) {
-      const a = (TAU * j) / n + 0.17 * sin(0.086 * h) + 0.012 * h;
-      const stripe = 0.5 + 0.3 * cos(11 * a - 0.18 * h) + 0.17 * sin(21 * a - 0.39 * h);
-      const c = shade.clone().lerp(wood, 0.23 + 0.69 * stripe + 0.12 * cos(a));
-      const p = ring(h, a);
+      const a = (TAU * j) / n;
+      const ridge = radiusAt(c, a) - c.r;
+      const relief = radiusAt(c, a - 0.085) - radiusAt(c, a + 0.085);
+      const warm = clamp(0.65 + 0.25 * cos(a + 0.8) + 0.2 * ridge + 0.13 * cos(a * 3 + h * 0.13), 0, 1);
+      const tint = shade.clone().lerp(wood, warm);
+      const mossPatch = clamp(
+        0.34 - 0.39 * ridge + 0.2 * sin(a * 7 + h * 0.31) + 0.17 * cos(3 * a - h * 0.53) - 0.017 * Math.max(0, h),
+        0,
+        0.76
+      );
+      tint.lerp(jade, mossPatch);
+      const k = clamp(0.93 + 0.3 * relief + 0.19 * ridge + 0.16 * sin(a * 2 + h * 0.14), 0.41, 1.38);
+      const u = j / n;
       row.push(
-        batch.vertex(p, c, 0.86 + 0.18 * sin(a - 1) + 0.14 * cos(0.48 * h + 4 * a), BARK, (14 * j) / n, h * 0.14)
+        batch.vertex(
+          ring(h, a),
+          tint,
+          k,
+          BARK,
+          u * 7 + 0.16 * sin(h * 0.16 + 2 * a) - h * 0.012,
+          h * 0.096 + 0.12 * sin(5 * a + h * 0.09)
+        )
       );
     }
     batch.strip(prev, row);
     prev = row;
   }
   const cap = section(tree, tree.height);
-  const middle = batch.vertex(new V(cap.x, bottom + tree.height + 0.035, cap.z), lichen, 1, GRASS);
-  const rim = prev.map((index, i) =>
-    batch.vertex(
-      new V().fromArray(batch.pos, index * 3),
-      wood.clone().lerp(lichen, 0.55 + 0.23 * cos(i * 1.7)),
-      0.92,
-      GRASS
-    )
-  );
+  // Годовые кольца на срезе. Свободный центр нужен для выхода с любой стороны.
+  const core = new V(cap.x, bottom + tree.height + 0.035, cap.z);
+  const endgrain = rgb(0xd0995c);
+  const middle = batch.vertex(core, endgrain, 0.84, END_GRAIN);
+  const rim = prev.map((index, i) => {
+    const p = new V().fromArray(batch.pos, index * 3);
+    const edge = endgrain.clone().lerp(lichen, 0.56 + 0.24 * cos(i * 1.7));
+    return batch.vertex(p, edge, 0.76, END_GRAIN, p.x - cap.x, p.z - cap.z);
+  });
   for (let i = 0; i < n; i++) batch.indices.push(rim[i], middle, rim[i + 1]);
-
-  // Извилистые жилки и группы эпифитов показывают масштаб ствола.
-  const strands = tree.mother ? 16 : 6;
-  for (let j = 0; j < strands; j++) {
-    const a = (TAU * j) / strands;
-    const strand = [],
-      sizes = [];
-    for (let i = 0; i <= Math.ceil(tree.height / 2); i++) {
-      const h = Math.min(tree.height, i * 2);
-      const p = ring(h, a + 0.14 * sin(0.11 * h + j) + 0.008 * h, -0.09);
-      strand.push(p);
-      sizes.push(0.14 + 0.1 * (1 + sin(h * 0.31 + j)));
-      if (i % 4 === 0 && rand() < 0.48) {
-        const q = at(p, a, 0.29, 0);
-        batch.tuft(q, 0.5 + 0.74 * rand(), a, rand() < 0.35 ? mint : fern);
-        batch.ivy(q, 4 + Math.floor(rand() * 9), a);
-      }
-    }
-    batch.tube(strand, sizes, j % 3 === 0 ? rgb(0x794039) : rgb(0x693936), 5);
+  // Островки листвы вдоль настоящих складок, без накладных трубок.
+  for (let j = 0; j < (tree.mother ? 105 : 26); j++) {
+    const h = rand() * tree.height;
+    const a = rand() * TAU;
+    const q = ring(h, a, 0.05);
+    batch.tuft(q, 0.52 + 1.06 * rand(), a, rand() < 0.4 ? mint : fern);
+    if (j % 3 === 0) batch.ivy(q, 6 + Math.floor(rand() * 11), a);
   }
   function tassel(p, a, len) {
     const q = at(p, a, 0.49, -len * 0.49),
@@ -270,44 +296,59 @@ function treeMesh(batch, tree, rand) {
   }
   for (const b of [...tree.roots, ...tree.arms, ...tree.forks]) {
     const point = (t, s, h = 0) => new V(...limbPoint(b, t, s, h));
+    // Продольная координата следует дуге ветви даже на крутом склоне.
+    let distance = 0,
+      previous = 0;
     skin(b, (a, c, d, e, j, t, dt) => {
+      if (j === 0) {
+        previous = distance;
+        distance += point(t, 0).distanceTo(point(t - dt, 0));
+      }
       const ids = [a, c, d, e].map(([x, y, z], i) => {
         const v = t - (i % 2 === 0 ? dt : 0);
         const u = (j + (i >= 2 ? 1 : 0)) * 0.25;
         const patch =
           0.44 + 0.28 * cos(x * 1.14 + z * 0.41) + 0.22 * sin(z * 1.9 + y) + 0.12 * sin(x * 0.72 - z * 0.97);
         const incline = b.steep && v * (b.length - b.base) > 3.8 && v * (b.length - b.base) < 4 + b.run;
-        const green = j < 4 ? (incline ? 0.22 : 1) * clamp((patch - 0.03) * 1.57, 0, 1) : 0;
-        const tint = wood.clone().lerp(lichen, green);
+        const green = j < 4 ? (incline ? 0.14 : 0.88) * clamp((patch - 0.24) * 2, 0, 1) : 0;
+        const tint = wood
+          .clone()
+          .lerp(jade, 0.24 * green)
+          .lerp(lichen, green * 0.86);
         const k =
-          (j < 4 ? 0.93 + 0.12 * sin(PI * u) : 0.72 + 0.29 * cos(u * TAU * 0.4)) * (0.64 + 0.36 * Math.min(1, v * 3));
+          (j < 4 ? 0.98 + 0.11 * sin(PI * u) : 0.66 + 0.32 * cos(u * TAU * 0.4)) * (0.62 + 0.38 * Math.min(1, v * 3));
+        if (dt === 0)
+          return batch.vertex(new V(x, y, z), wood, 0.78, END_GRAIN, x * sin(b.angle) - z * cos(b.angle), y);
         return batch.vertex(
           new V(x, y, z),
           tint,
           k,
-          j < 4 && !incline ? GRASS : BARK,
-          u * 1.8,
-          v * (b.length - b.base) * 0.21
+          BARK,
+          u * 0.8 + 0.06 * sin(v * 6 + b.angle),
+          (i % 2 === 0 ? previous : distance) * 0.082
         );
       });
       batch.indices.push(ids[0], ids[1], ids[2], ids[2], ids[1], ids[3]);
     });
     for (const sign of [-1, 1]) {
-      const points = [],
-        radii = [];
       for (let i = 0; i <= 12; i++) {
         const t = b.split ? 0.31 + (0.69 * i) / 12 : i / 12;
-        points.push(point(t, sign * (0.88 + 0.09 * cos(t * 9)), b.root ? -0.06 : -0.18));
-        radii.push((0.29 + 0.12 * sin(i * 1.5)) * (1 - 0.82 * t));
         if (i < 3 || i === 12 || (!tree.mother && i % 3 !== 0)) continue;
         const p = point(t, sign * 0.91, 0.02);
         batch.tuft(p, 0.44 + 0.85 * rand(), b.angle + sign * 1.57, rand() < 0.35 ? mint : fern);
         if (i % (tree.mother ? 3 : 6) === 0 && !b.root)
           batch.ivy(point(t, sign * 1.03, -0.12), Math.floor((8 + rand() * 11) * (LITE ? 0.48 : 1)), b.angle);
-        if (i === 9 && !b.root && (b.steep || tree.mother))
-          tassel(point(t, sign * 1.04, -0.14), b.angle, 4 + 2 * rand());
+        if ((i === 9 || (b.steep && (i === 6 || i === 11))) && !b.root && (b.steep || tree.mother))
+          tassel(point(t, sign * 1.04, -0.14), b.angle, 3 + (b.steep ? 6 : 2) * rand());
       }
-      batch.tube(points, radii, wood, 5);
+    }
+  }
+  // Светлые кисти растут с нижней стороны и не заслоняют траекторию прыжка.
+  for (const b of tree.forks.filter((b) => b.steep)) {
+    const sign = b.jumpTo ? -1 : 1;
+    for (let i = 0; i < (tree.mother ? 7 : 3); i++) {
+      const anchor = new V(...limbPoint(b, 0.66 + rand() * 0.32, sign * 0.91, -0.44));
+      tassel(anchor, b.angle + rand(), 4 + rand() * 8);
     }
   }
   // Золотые бутоны на коре отмечают сторону подъёма.
@@ -452,13 +493,24 @@ function crowns(tree) {
   for (const b of [...tree.arms, ...tree.forks]) {
     if (b.vine) continue;
     const c = b.steep ? (b.split ? 0xff8974 : 0xffcc79) : b.tier % 2 ? 0x94dc88 : 0x50c4a0;
-    const size = b.steep ? 9.4 : b.fork ? 3.5 : 6.4;
+    const size = (b.steep ? (tree.mother ? 14 : 10) : b.fork ? 4.5 : 7.5) * (1 + 0.18 * sin(b.angle * 3 + b.tier));
+    const side = b.jumpTo ? -1 : 1;
+    if (b.steep || (b.tier % 3 === 1 && !b.fork)) {
+      const mid = new V(...limbPoint(b, 0.8, side * 0.74, -0.7));
+      const dir = b.angle + side * 1.57;
+      list.push({
+        pos: at(mid, dir, size * 0.58, -size * 0.19),
+        size: size * 0.66,
+        angle: dir,
+        c: b.steep ? 0xf9a555 : 0x68b97c,
+      });
+    }
     const p = new V(...limbPoint(b, 0.985, 0, -0.7));
     list.push({ pos: at(p, b.angle, size * 0.61, -size * 0.31), size, angle: b.angle, c });
     if (b.steep) {
       const dir = b.angle + (b.jumpTo ? -1.35 : 1.35);
       list.push({ pos: at(p, dir, size * 0.93, 0.54), size: size * 0.58, angle: dir, c: 0xffab79 });
-      list.push({ pos: at(p, b.angle, size * 0.88, 0.8), size: size * 0.47, angle: dir, c: 0xffe684 });
+      list.push({ pos: at(p, b.angle, size * 0.88, size * 0.16), size: size * 0.47, angle: dir, c: 0xffe684 });
     }
     if (b.steep || b.tier % 3 === 0) {
       const dir = b.angle + (b.jumpTo ? -1.57 : 1.57);
