@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.min.js';
-import { GRIP_HEIGHT } from './grove.js';
+import { GRIP_HEIGHT, branchPoint, TRUNK } from './grove.js';
 import { LITE, mat } from './shaders.js';
 import { VALLEY_LAYER, uwGround } from './underworld.js';
 import { mulberry32, lerp, clamp } from './noise.js';
@@ -152,22 +152,24 @@ function leafCluster() {
   return { points, indices };
 }
 
-function crown(batch, base, rand, ico) {
-  function cloud(p, w, color) {
-    const offset = batch.pos.length / 3;
-    const c = cos(p.z),
-      s = sin(p.z);
-    for (const { x, y, z } of ico.points) {
-      const r = w * (1 + 0.13 * sin(x * 12 + p.x) * cos(y * 8 + z * 6));
-      batch.vertex(
-        new V(p.x + (x * c - z * s) * r, p.y + y * r * 0.76, p.z + (x * s + z * c) * r),
-        color,
-        0.86 + 0.37 * y + 0.11 * x,
-        LEAF
-      );
-    }
-    for (const index of ico.indices) batch.indices.push(offset + index);
+function cluster(batch, ico, p, w, color) {
+  const offset = batch.pos.length / 3;
+  const c = cos(p.z),
+    s = sin(p.z);
+  for (const { x, y, z } of ico.points) {
+    const r = w * (1 + 0.13 * sin(x * 12 + p.x) * cos(y * 8 + z * 6));
+    batch.vertex(
+      new V(p.x + (x * c - z * s) * r, p.y + y * r * 0.76, p.z + (x * s + z * c) * r),
+      color,
+      0.86 + 0.37 * y + 0.11 * x,
+      LEAF
+    );
   }
+  for (const index of ico.indices) batch.indices.push(offset + index);
+}
+
+function crown(batch, base, rand, ico) {
+  const cloud = (p, w, color) => cluster(batch, ico, p, w, color);
   function tuft(p, w, color) {
     cloud(p, w, color);
     for (let j = 0; j < 5; j++) {
@@ -206,52 +208,58 @@ function tree(batch, { x, y, z, seed }, ico) {
   const rand = mulberry32(seed),
     phase = rand() * TAU,
     base = new V(x, y, z);
-  const flutes = LITE ? 28 : 40;
+  const flutes = LITE ? 48 : 72;
   let prev;
-  // До 15 м радиус совпадает с цилиндром лазания, выше крона сужается.
-  for (const h of [-0.6, 0, 0.7, 1.6, 3, 5, 7, 9, 11, 13, 15, 17, 20, 24]) {
+  // До верхней развилки радиус совпадает с цилиндром лазания, выше крона сужается.
+  for (const h of [-18, -5, 0, 2, 5, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 66, 69, 72, 74]) {
     const row = [],
-      r = 2.65 - Math.max(0, h - 15) * 0.27;
+      r = TRUNK - Math.max(0, h - 66) * 1.32;
     for (let i = 0; i <= flutes; i++) {
       const a = (TAU * i) / flutes,
         fold = 0.55 * sin(11 * a + 0.27 * sin(h * 0.72)) + 0.45 * sin(7 * a + phase);
       const angle = a + 0.018 * h + 0.025 * sin(h * 0.57 + a * 5);
-      const p = at(base, angle, r * (1 + 0.034 * fold), h);
+      const p = at(base, angle, r * (1 + 0.019 * fold), h);
       const k = 0.85 + 0.15 * cos(angle - 1.6) + 0.21 * fold;
-      row.push(batch.vertex(p, oak, k, BARK, (i / flutes) * 6, h * 0.169));
+      row.push(batch.vertex(p, oak, k, BARK, (i / flutes) * 13, h * 0.169));
     }
     batch.strip(prev, row);
     prev = row;
   }
-  for (let i = 0; i < 8; i++) {
-    const angle = phase + (i * TAU) / 8,
-      reach = 4.2 + 1.37 * rand();
+  for (let i = 0; i < 15; i++) {
+    const angle = phase + (i * TAU) / 15,
+      reach = 16 + 6 * rand();
     let last;
     for (let j = 0; j <= 6; j++) {
       const t = j / 6,
         a = angle + 0.42 * t * t * sin(i),
-        p = at(base, a, lerp(2.24, reach, t), 0);
+        p = at(base, a, lerp(9.9, reach, t), 0);
       p.y = (uwGround(p.x, p.z) ?? y) - 0.07;
       const row = [],
-        high = 2.94 * (1 - t) ** 3 * Math.exp(-1.3 * (reach - 2.24) * t) + 0.29 * (1 - t);
+        high = 6.2 * (1 - t) ** 9 + 0.32 * (1 - t);
       for (let k = -3; k <= 3; k++) {
         const f = Math.abs(k / 3);
-        const q = at(p, a + PI / 2, (k / 3) * (0.82 - 0.62 * t), high * (1 - f * f) - 0.27 * f);
+        const q = at(p, a + PI / 2, (k / 3) * (2.1 - 1.85 * t), high * (1 - f * f) - 0.27 * f);
         row.push(batch.vertex(q, f < 0.4 && j > 1 ? moss : oak, 1.05 - 0.55 * f));
       }
       batch.strip(last, row);
       last = row;
       if (j > 2 && j < 6) batch.tuft(at(p, a, 0, high), 0.29 + rand() * 0.37, a);
     }
-    const p = at(base, angle + 0.19, 5.2 + rand() * 2.2, 0);
+    const p = at(base, angle + 0.19, 14 + rand() * 8, 0);
     p.y = uwGround(p.x, p.z) ?? y;
     batch.tuft(p, 0.7 + rand() * 0.34, angle);
   }
+  const start = batch.pos.length;
   crown(batch, base, rand, ico);
+  for (let k = start; k < batch.pos.length; k += 3) {
+    batch.pos[k] = x + (batch.pos[k] - x) * 2.12;
+    batch.pos[k + 1] = y + 61 + (batch.pos[k + 1] - y - 14) * 1.39;
+    batch.pos[k + 2] = z + (batch.pos[k + 2] - z) * 2.12;
+  }
   // Мелкие светящиеся цветы между корнями оставляют подход к стволу открытым.
   for (let i = 0; i < 18; i++) {
     const a = phase + i * 2.4,
-      p = at(base, a, 4 + rand() * 5.6, 0);
+      p = at(base, a, 12 + rand() * 8, 0);
     p.y = (uwGround(p.x, p.z) ?? y) - 0.04;
     const h = 0.29 + rand() * 0.41;
     batch.tuft(p, h, a);
@@ -265,72 +273,9 @@ function tree(batch, { x, y, z, seed }, ico) {
   }
 }
 
-function shelf(batch, { x, y, z, r, deck, tree }) {
-  const center = new V(x, y, z),
-    n = deck ? 36 : 16;
-  if (!deck) {
-    // Гриб прорастает из коры. Черешок скрывается под округлой шляпкой.
-    const inward = Math.atan2(tree.z - z, tree.x - x);
-    const base = at(center, inward, 2.52, -0.65),
-      neck = at(center, inward, 1.51, -0.39);
-    batch.tube([base, neck, at(center, inward, 0.64, -0.25)], [0.41, 0.29, 0.135], rgb(0xc1804d), 8);
-    batch.tuft(at(neck, inward, 0.29, 0.26), 0.37, inward);
-  } else {
-    for (let i = 0; i < 14; i++) {
-      const a = (i * TAU) / 14 + sin(x),
-        collar = at(center, a, r * 0.93, -0.33);
-      batch.tube([at(center, a, 2.4, -1.69), at(center, a + 0.03, 3.18, -0.93), collar], [0.62, 0.45, 0.12], oak, 5);
-      if (i % 3 === 0) batch.ivy(at(center, a, r, -0.12), 4, a);
-    }
-  }
-  const rings = deck
-    ? [
-        [0.001, 0, moss],
-        [0.76, 0, fern],
-        [1, 0, moss],
-        [1, -0.17, moss],
-        [0.96, -0.24, oak],
-        [0.81, -0.96, oak],
-        [0.01, -1.15, oak],
-      ]
-    : [
-        [0.001, 0, rgb(0xbc5f3d)],
-        [0.8, 0, rgb(0xee8f38)],
-        [1, 0, lit],
-        [1, -0.08, lit],
-        [0.87, -0.16, rgb(0xf7a452)],
-        [0.01, -0.28, oak],
-      ];
-  let prev;
-  for (const [radius, dy, color] of rings) {
-    const row = [];
-    for (let j = 0; j < n; j++) {
-      const t = (TAU * j) / n,
-        p = at(center, t, radius * r * (1 + 0.018 * cos(7 * t)), dy);
-      if (deck && dy < 0) p.y += sin(7 * t) * 0.12 * dy;
-      row.push(
-        batch.vertex(
-          p,
-          color,
-          1 + 0.11 * sin(t * 3) + dy * 0.39 + (dy < 0 ? 0.08 * cos(j * PI) : 0),
-          deck && dy >= 0 ? GRASS : 0
-        )
-      );
-    }
-    batch.strip(prev, row, true);
-    prev = row;
-  }
-}
-
-// Верхняя сторона повторяет плоскость коллизии. Сужается только нижняя
-// часть ветки, а бахрома и ростки вынесены за край тропы.
-function branch(batch, { a, b, width }, rand) {
-  const p = new V(...a),
-    end = new V(...b),
-    angle = Math.atan2(b[2] - a[2], b[0] - a[0]);
-  const perp = angle + PI / 2,
-    half = width / 2;
-  const pos = (t, s, h) => at(p.clone().lerp(end, t), perp, half * s, h);
+function branch(batch, arm, rand, ico) {
+  const { angle } = arm;
+  const pos = (t, s, h) => new V(...branchPoint(arm, t, s, h * (2.7 - t)));
   const section = [
     [-1, 0],
     [-1.02, -0.16],
@@ -345,25 +290,30 @@ function branch(batch, { a, b, width }, rand) {
     [1, 0],
   ];
   let top, side;
-  for (let i = 0; i <= 9; i++) {
-    const t = i / 9;
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
     // Начало ветки скрыто внутри ствола/площадки.
-    const inset = lerp(0.036, 0.004, clamp((t - 0.42) / 0.14, 0, 1));
+    const inset = 0.004;
     const row = section.map(([s, h], j) => {
       const c = h > -0.2 ? moss : oak;
       return batch.vertex(
-        pos(t, s * (1 + 0.024 * sin(t * 9)), h * (1.15 - 0.3 * t) - inset),
+        pos(t, s * (1 + 0.004 * sin(t * 9)), h - inset),
         c,
         0.87 + 0.32 * h + 0.08 * cos(j * 4),
         BARK,
         j * 0.12,
-        t * 1.6
+        t * 4.2
       );
     });
     batch.strip(side, row);
     side = row;
     const cap = [-1, 0, 1].map((s) =>
-      batch.vertex(pos(t, s * (1 + 0.024 * sin(t * 9)), -inset), moss, 1.08 - 0.11 * Math.abs(s) + 0.05 * sin(t * 7), GRASS)
+      batch.vertex(
+        pos(t, s * (1 + 0.004 * sin(t * 9)), -inset),
+        moss,
+        1.08 - 0.11 * Math.abs(s) + 0.05 * sin(t * 7),
+        GRASS
+      )
     );
     batch.strip(top, cap);
     top = cap;
@@ -376,6 +326,12 @@ function branch(batch, { a, b, width }, rand) {
     batch.tube(line, [0.39, 0.34, 0.3, 0.28, 0.24, 0.18, 0.11, 0.015], oak, 6);
     batch.ivy(pos(0.95, 0.94 * sign, -0.13), 7, angle + 0.3 * sign);
     batch.tuft(pos(0.975, 0.85 * sign, -0.03), 0.65, angle);
+  }
+  if (!arm.vine) {
+    const u = pos(1.14, 0.28, 1.9);
+    batch.tube([pos(0.82, 0, -0.7), pos(1, 0, -0.4), pos(1.09, 0.12, 0.36), u], [1.65, 1.3, 0.79, 0.19], oak, 8);
+    for (let i = 0; i < 7; i++)
+      cluster(batch, ico, at(u, i * 2.39, rand() * 3.5, 2 + rand() * 2), 3.7 + rand(), i % 2 ? fern : moss);
   }
   const tip = batch.vertex(pos(1.035, 0, -0.52), oak);
   for (let j = 0; j < side.length; j++) batch.indices.push(side[j], side[(j + 1) % side.length], tip);
@@ -419,7 +375,12 @@ function vine(batch, { a, b, sag }, rand) {
     const base = at(at(p, angle, -0.48 * s, 0), angle + PI / 2, 1.24 * s, -2.98);
     const fork = at(p, angle + PI / 2, 1.29 * s, -0.65);
     const knee = at(p, angle + PI / 2, 1.46 * s, -1.7);
-    batch.tube([base, knee, fork, at(p, angle + PI / 2, 0.58 * s, -0.08), p], [0.29, 0.21, 0.17, 0.14, 0.09], oak, 7);
+    batch.tube(
+      [base, knee, fork, at(p, angle + PI / 2, 0.58 * s, -0.08), p],
+      [0.29, 0.21, 0.17, 0.14, 0.09],
+      oak,
+      7
+    );
     const bud = at(fork, angle + PI / 2, 0.32 * s, 0.89);
     batch.tube([knee, fork, bud], [0.13, 0.09, 0.028], fern);
     batch.tuft(fork, 0.56, angle);
@@ -438,7 +399,9 @@ function twig(batch, p) {
 }
 
 function fruit(batch, p, trees) {
-  const nearest = trees.reduce((a, b) => (Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(p.x - b.x, p.z - b.z) ? a : b));
+  const nearest = trees.reduce((a, b) =>
+    Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(p.x - b.x, p.z - b.z) ? a : b
+  );
   const a = Math.atan2(nearest.z - p.z, nearest.x - p.x);
   const v = (x, y, z) => at(at(p, a, x, y), a + PI / 2, z, 0);
   const stalk = v(0.08, 1.55, 0);
@@ -468,7 +431,12 @@ function fruit(batch, p, trees) {
     for (let i = 0; i < 18; i++) {
       const a = (i * TAU) / 18;
       row.push(
-        batch.vertex(at(center, a, r, y + (r > 0.32 ? 0.042 * sin(6 * a) : 0)), color, 0.96 + 0.086 * cos(6 * a), LIGHT)
+        batch.vertex(
+          at(center, a, r, y + (r > 0.32 ? 0.042 * sin(6 * a) : 0)),
+          color,
+          0.96 + 0.086 * cos(6 * a),
+          LIGHT
+        )
       );
     }
     batch.strip(prev, row, true);
@@ -484,30 +452,98 @@ function fruit(batch, p, trees) {
   }
 }
 
+function shoot(batch, n, ico) {
+  const base = new V(...n.pos),
+    a = n.angle + (PI / 2) * n.sign;
+  const rand = mulberry32(781 + n.serial),
+    h = n.size;
+  const top = n.kind === 'top',
+    down = n.kind === 'down';
+  const point = (t, off = 0, rise = 0) => {
+    const y = top ? t : down ? -t : 0.06 * t + 0.24 * t * t;
+    const spread = top ? 0.075 * t : down ? 0.12 * t + 0.23 * sin(t * PI) : t;
+    return at(at(base, a, h * spread, rise + h * y), n.angle, off + h * 0.22 * t * t, 0);
+  };
+  // Шейка у кромки остаётся доступной топору даже у нижнего побега.
+  const path = down
+    ? [point(0, -0.2, -0.68), point(0.03, 0, 0.26), point(0.23), point(0.52), point(0.9)]
+    : [point(-0.12), point(0.07), point(0.28), point(0.58), point(0.9)];
+  batch.tube(path, [0.53, 0.39, 0.28, 0.19, 0.076], oak, 7);
+  const c = rgb([0xd7a137, 0x88af36, 0xd78d2b, 0x61aa58][n.serial % 4]);
+  for (let i = 0; i < 3; i++) {
+    const t = 0.52 + i * 0.18,
+      w = (i === 2 ? 0 : i === 0 ? -1 : 1) * 1.41;
+    const end = point(t, w, i === 2 ? 0 : rand() * 0.65);
+    batch.tube([point(t - 0.27), point(t - 0.12, w * 0.42), end], [0.19, 0.13, 0.048], oak, 5);
+    cluster(batch, ico, end, 1.64, c);
+    cluster(batch, ico, at(end, a + 0.3, 1, 0.4), 1.25, c.clone().lerp(moss, 0.3));
+  }
+  batch.tuft(path[1], 0.58, a);
+  return top ? at(base, a, 0.31, 1.33) : at(base, a, 0.33, 0.32);
+}
+
+function showRange(range, show) {
+  if (!range || range.visible === show) return;
+  range.visible = show;
+  const { start, end, indices, original } = range;
+  if (show) indices.array.set(original.subarray(start, end), start);
+  else indices.array.fill(0, start, end);
+  indices.addUpdateRange(start, end - start);
+  indices.needsUpdate = true;
+}
+
 export function buildGroveView(scene, layout) {
   const root = new T.Group(),
     material = groveMaterial(),
-    rand = mulberry32(2813);
-  const geometry = new Batch(),
     ico = leafCluster();
-  for (const treeData of layout.trees) tree(geometry, treeData, ico);
-
-  for (const s of layout.shelves) shelf(geometry, s);
-  for (const b of layout.branches) branch(geometry, b, rand);
-  for (const v of layout.vines) vine(geometry, v, rand);
-  root.add(geometry.mesh(material));
-
-  // Общий буфер узлов. После сбора обновляется только диапазон индексов.
-  const nodes = new Batch();
-  const ranges = layout.nodes.map(({ id, pos }) => {
-    const start = nodes.indices.length;
-    (id === 'twig' ? twig : fruit)(nodes, new V(...pos), layout.trees);
-    return { start, end: nodes.indices.length, visible: true };
+  const ranges = [],
+    resin = [],
+    groups = [];
+  // Геометрию каждой кроны и все её ресурсы отсекаем целиком по расстоянию.
+  for (const [id, t] of layout.trees.entries()) {
+    const geometry = new Batch(),
+      nodes = new Batch(),
+      rand = mulberry32(t.seed);
+    tree(geometry, t, ico);
+    for (const arm of t.arms) branch(geometry, arm, rand, ico);
+    const group = new T.Group();
+    group.add(geometry.mesh(material));
+    const spans = [];
+    function record(list, i, start) {
+      list[i] = { start, end: nodes.indices.length, visible: true };
+      spans.push(list[i]);
+    }
+    layout.nodes.forEach((n, i) => {
+      if (n.tree !== id) return;
+      const start = nodes.indices.length;
+      let drip;
+      if (n.kind) drip = shoot(nodes, n, ico);
+      else (n.id === 'twig' ? twig : fruit)(nodes, new V(...n.pos), layout.trees);
+      record(ranges, i, start);
+      if (drip) {
+        const k = nodes.indices.length;
+        const c = rgb(0xffad25);
+        cluster(nodes, ico, drip, 0.28, c);
+        cluster(nodes, ico, at(drip, 0, 0.015, -0.19), 0.17, lit);
+        record(resin, i, k);
+      }
+    });
+    const pickups = nodes.mesh(material),
+      indices = pickups.geometry.index,
+      original = indices.array.slice();
+    for (const span of spans) Object.assign(span, { indices, original });
+    group.add(pickups);
+    root.add(group);
+    groups.push(group);
+  }
+  const rand = mulberry32(2813);
+  const links = layout.vines.map((v) => {
+    const lines = new Batch();
+    vine(lines, v, rand);
+    const mesh = lines.mesh(material);
+    root.add(mesh);
+    return mesh;
   });
-  const pickups = nodes.mesh(material),
-    indices = pickups.geometry.index,
-    original = indices.array.slice();
-  root.add(pickups);
 
   const handle = new Batch(),
     points = [
@@ -539,15 +575,18 @@ export function buildGroveView(scene, layout) {
   scene.add(root);
   return {
     root,
-    setNode(index, visible) {
-      const range = ranges[index];
-      if (range.visible === visible) return;
-      range.visible = visible;
-      const { start, end } = range;
-      if (visible) indices.array.set(original.subarray(start, end), start);
-      else indices.array.fill(0, start, end);
-      indices.addUpdateRange(start, end - start);
-      indices.needsUpdate = true;
+    updateRange(p) {
+      const limit = LITE ? 148 : 215;
+      layout.trees.forEach((t, i) => {
+        groups[i].visible = (p.x - t.x) ** 2 + (p.z - t.z) ** 2 < limit * limit;
+      });
+      layout.vines.forEach((v, i) => {
+        links[i].visible = groups[v.startTree].visible && groups[v.endTree].visible;
+      });
+    },
+    setNode(index, visible, rich = false) {
+      showRange(ranges[index], visible);
+      showRange(resin[index], visible && rich);
     },
     setRide(x, y, z, yaw, ride) {
       // На старте и при посадке ноги героя плавно сходят с параболы.

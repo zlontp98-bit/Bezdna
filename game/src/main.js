@@ -784,6 +784,7 @@ function frame(now) {
     town.update(dt);
     salvage.update(dt, act === 'salvage' && inp.chop, !actHeld);
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
+    if (inp.chop && actHeld && act==='expedition' && expedition.near?.shoot && inv.held?.id==='axe' && !expedition.vine && !expedition.chopDelay) expedition.act();
     if (inp.chop && !actHeld) {
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'workshop' && town.station) {

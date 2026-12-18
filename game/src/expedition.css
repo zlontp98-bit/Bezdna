@@ -277,3 +277,15 @@
     bottom: 292px;
   }
 }
+
+#journal:has(.resinCase) { width: min(610px,94vw); }
+#journal .resinCase { display:grid; grid-template-columns: 44% 1fr; align-items:center; column-gap:12px; }
+#journal .resinCase canvas { width:100%; grid-row:1/5; touch-action:none; }
+#journal .resinCase div { grid-column:1/-1; display:flex; gap:9px; }
+#journal .resinCase button:last-child {width:35%}
+#journal .resinCase h2 { font-size:clamp(20px,4vw,25px); }
+#journal .resinCase p { margin:6px 0; font-size:14px; }
+@media(max-width:510px) {
+  #journal .resinCase {display:block}
+  #journal .resinCase canvas {max-height:30vh;object-fit:contain}
+}

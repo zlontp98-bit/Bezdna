@@ -39,7 +39,9 @@ export function removeSolid(s) {
     }
 }
 export function addCyl(x, z, r, top, bottom = -1e9, climb = false, soft = false) {
-  insert({ x, z, r, top, bottom, box: false, climb, soft }, r);
+  const trunk = { x, z, r, top, bottom, box: false, climb, soft };
+  insert(trunk, r);
+  return trunk;
 }
 // Колонна с меняющимся по высоте радиусом и осью (острова, столбы): одна запись вместо стопки цилиндров —
 // иначе на каждую точку опоры приходились десятки проверок. fn(y) → {x, z, r}; тело — от bottom до bodyTop,

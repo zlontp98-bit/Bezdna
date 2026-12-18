@@ -1,4 +1,4 @@
-import { rideStep } from './grove.js';
+import { rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0 } from './solids.js';
@@ -680,7 +680,8 @@ export class Player {
     // Куда хотим: вбок вдоль грани и вверх/вниз. Граница камня ищется заново (грань изогнута, скалы
     // переходят одна в другую). Точку принимаем, только если там есть за что держаться и тело не
     // оказывается внутри породы стены или под чужой скалой: тогда просто упираемся, без «телепорта».
-    const ml = inp.mx * CLIMB * dt, dy = inp.my * CLIMBV * dt;
+    const guide = f.s?.arms && inp.my > .3 && Math.abs(inp.mx)<.12 ? forkGuide(f.s,p) : 0;
+    const ml = (guide || inp.mx) * CLIMB * dt, dy = inp.my * CLIMBV * dt * (1 - .5*Math.abs(guide));
     // Грань ищем на уровне ног, груди и рук и прижимаемся к самой близкой её части: на неровной глыбе
     // герой не висит в воздухе, когда камень на уровне ног отступил, а у груди — рядом.
     // stay — остаёмся на месте: тут держимся всегда, даже если рядом нависает чужая глыба
@@ -740,6 +741,14 @@ export class Player {
     let topIn = fieldTop(s, b[0] - f.nx * 0.35, b[1] - f.nz * 0.35);
     if (topIn < -1e8) topIn = p.y + 5;
     p.y = ny;
+    if (s.arms && inp.my > .2) {
+      const fork = nearbyFork(s,p);
+      if (fork && Math.abs(groundAt(fork.x,fork.z,fork.y)-fork.y)<.2) {
+        this.mantle = { sx:p.x, sy:p.y, sz:p.z, tx:fork.x, ty:fork.y, tz:fork.z, t:0, dur:.5 };
+        this.mantleCd=.5; this.climbCd=.5; this.face=null; this.climbing=false; this.speed=0;
+        return;
+      }
+    }
     // руки достали до верха — вылезаем наверх
     if (inp.my > 0.2 && p.y + 1.25 >= topIn) {
       // у стены шахты верх грани — пол следующей пустоты: пол ищем на его высоте, а не на уровне ног

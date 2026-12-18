@@ -1,62 +1,213 @@
-// Восточная дуга долины, между руинами (26 м) и жилыми полянами (80 м).
-// И графика, и коллизии, и петли лиан используют одни мировые координаты.
 import { addCyl, addMeshTop } from './solids.js';
+import { mulberry32 } from './noise.js';
 
-export const REGROW = { twig: 120000, bellfruit: 300000 };
+export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000 };
 export const GRIP_HEIGHT = 2.1;
-const BRANCH_LENGTH = 9, LIFT = .48, RIDE_SPEED = 4.8;
+export const TRUNK = 10.7;
+export const RESINS = ['amber_shell', 'amber_wing', 'amber_beetle'];
+const LIFT = 0.48,
+  RIDE_SPEED = 4.8;
+const { sin, cos, PI } = Math;
+
+// Одна проба на весь срок жизни побега. Срок предыдущей рубки сохраняется
+// в picked и служит номером поколения, в том числе после перезапуска.
+export function resinChance(height) {
+  return 0.01 + 0.05 * Math.max(0, Math.min(1, (height - 10) / 50));
+}
+export function resinFor(seed, node, generation = 0) {
+  const rand = mulberry32(seed ^ Math.imul(node.serial + 1, 0x9e3779b1) ^ generation);
+  if (rand() >= resinChance(node.height)) return null;
+  const r = rand();
+  return RESINS[r < 0.62 ? 0 : r < 0.91 ? 1 : 2];
+}
+
+// Одна и та же кривая для верхней поверхности, коллизии и точек сбора.
+// t вдоль ветки, s поперёк от −1 до +1.
+export function branchPoint(b, t, s = 0, h = 0) {
+  const r = 8 + (b.length - 8) * t;
+  const side = b.bend * sin(PI * t) + s * b.width * 0.5 * (1 - 0.4 * t * t);
+  return [
+    b.x + r * cos(b.angle) - side * sin(b.angle),
+    b.y + 1.6 * t * t + h,
+    b.z + r * sin(b.angle) + side * cos(b.angle),
+  ];
+}
 
 export function groveLayout(cx, cz, ground) {
-  const trees = [], branches = [], shelves = [], vines = [], nodes = [];
-  for (let i = 0; i < 5; i++) {
-    const angle = (i - 2) * .54;
-    const x = cx + 57 * Math.cos(angle), z = cz + 57 * Math.sin(angle);
-    const y = ground(x,z), tree = { x, y, z, seed: 7 + 47*i };
+  const trees = [],
+    branches = [],
+    vines = [],
+    nodes = [];
+  function plant(angle, r) {
+    const x = cx + r * cos(angle),
+      z = cz + r * sin(angle);
+    const tree = { x, z, y: ground(x, z), angle, seed: 7 + 47 * trees.length, arms: [] };
     trees.push(tree);
-    // Внешняя сторона свободна от ветвей. Грибные полки ведут к мшистой
-    // развилке, позволяя обойти ствол и выбрать любую из двух лиан.
-    // На склоне первая ступень считается от земли перед грибом.
-    const bottom = ground(x+6.1*Math.cos(angle-1.22), z+6.1*Math.sin(angle-1.22));
-    const rise = (y + 6.6 - bottom) / 6;
-    for (let j = 0; j < 5; j++) {
-      const a = angle + (j-2) * .61;
-      shelves.push({ x:x+4.65*Math.cos(a), y:bottom+rise*(j+1), z:z+4.65*Math.sin(a), r:1.32, tree });
+    return tree;
+  }
+  const links = [];
+  // Луч и кольцо застройки (80–145 м) оставляем свободными.
+  for (let i = 0; i < 4; i++) plant((i * PI) / 2, 54);
+  for (let i = 0; i < 4; i++) {
+    const a = trees[i],
+      b = trees[(i + 1) % 4];
+    links.push([a, 0, b, 1], [a, 5, b, 3]);
+  }
+  for (const angle of [0.2, 1.77, 3.73, 5.5]) {
+    const a = plant(angle, 201),
+      b = plant(angle + PI / 8, 201);
+    links.push([a, 0, b, 1], [a, 4, b, 6]);
+  }
+  for (const tree of trees) {
+    const rand = mulberry32(tree.seed);
+    for (const [tier, h] of [12, 19, 25, 31, 38, 44, 51, 56, 62].entries()) {
+      const angle = tree.angle + 2.35 + tier * 2.4;
+      const b = {
+        x: tree.x,
+        z: tree.z,
+        y: tree.y + h,
+        angle,
+        length: 26 + rand() * 5,
+        bend: (rand() - 0.5) * 3,
+        width: 8.9 - tier * 0.28,
+        tier,
+      };
+      tree.arms.push(b);
+      branches.push(b);
     }
-    shelves.push({ x, y:y+6.6, z, r:4.15, deck:true, tree });
   }
-  function arm(tree, dx, dz, id) {
-    const {x,y,z} = tree;
-    const point = (r,side=0) => [x+dx*r-dz*side, y+6.6, z+dz*r+dx*side];
-    branches.push({ a:point(0), b:point(BRANCH_LENGTH), width:2.9 });
-    nodes.push({ id, pos:point(5.35,.93), count:id==='twig'?3:1 });
-    const grip = point(7.85);
-    grip[1] += GRIP_HEIGHT + LIFT;
-    return grip;
+  for (const [left, i, right, j] of links) {
+    const angle = Math.atan2(right.z - left.z, right.x - left.x);
+    const start = left.arms[i],
+      end = right.arms[j];
+    start.angle = angle;
+    end.angle = angle + PI;
+    start.length = end.length = 30;
+    start.vine = end.vine = true;
+    const a = branchPoint(start, 0.96, 0, GRIP_HEIGHT + LIFT),
+      b = branchPoint(end, 0.96, 0, GRIP_HEIGHT + LIFT);
+    const length = Math.hypot(a[0] - b[0], a[2] - b[2]);
+    vines.push({
+      a,
+      b,
+      startTree: trees.indexOf(left),
+      endTree: trees.indexOf(right),
+      sag: 2.5 + sin(vines.length * 7) * 0.8,
+      length,
+    });
   }
-  for (let i = 1; i < trees.length; i++) {
-    const t = trees[i-1], u = trees[i];
-    const d = Math.hypot(u.x-t.x, u.z-t.z), dx = (u.x-t.x)/d, dz = (u.z-t.z)/d;
-    const a = arm(t, dx, dz, i<=2?'bellfruit':'twig');
-    const b = arm(u,-dx,-dz, i<=2?'twig':'bellfruit');
-    vines.push({a,b,dir:[dx,dz],sag:1.24, length:d-2*7.85});
+  for (const [id, tree] of trees.entries()) {
+    const rand = mulberry32(tree.seed + 542);
+    // Подъём с местами для отдыха каждые 11–19 м. У второй стороны
+    // дальней пары этот маршрут проходит напротив креплений лиан.
+    const route = id < 4 ? [0, 2, 5, 7] : id % 2 ? [0, 2, 4, 7] : [0, 2, 4, 6, 8];
+    const bearing = tree.arms[0].angle;
+    for (const [step, tier] of route.entries()) {
+      const b = tree.arms[tier];
+      if (!b.vine) b.angle = bearing + (step % 2 ? 0.28 : 0);
+      b.rest = true;
+    }
+    for (const b of tree.arms) {
+      // Разводим последовательные развилки. Закреплённые концы лиан не поворачиваем.
+      if (!b.vine && !b.rest) {
+        for (let k = 0; k < 16; k++) {
+          const close = tree.arms.some(
+            (q) =>
+              q !== b &&
+              (q.tier < b.tier || q.vine || q.rest) &&
+              Math.abs(q.tier - b.tier) <= 1 &&
+              cos(q.angle - b.angle) > 0.48
+          );
+          if (!close) break;
+          b.angle += 0.48;
+        }
+      }
+      if (id < 4 && !b.vine && Math.abs(cos(b.angle - tree.angle)) > 0.74) b.length = 21;
+      for (const [t, s, kind] of [
+        [0.28, 0.61, 'top'],
+        [0.53, -0.63, 'top'],
+        [0.78, 0.59, 'top'],
+        [0.42, 1, 'side'],
+        [0.65, 1, 'down'],
+        [0.83, -1, 'side'],
+      ]) {
+        // У нижнего ответвления рубят видимую шейку на самом краю тропы.
+        const pos = branchPoint(b, t, s),
+          height = pos[1] - tree.y;
+        nodes.push({
+          id: 'log',
+          count: 6,
+          tree: id,
+          pos,
+          kind,
+          height,
+          serial: nodes.length,
+          angle: b.angle,
+          sign: Math.sign(s),
+          size: 5.4 + rand() * 3.2,
+        });
+      }
+      nodes.push({
+        id: b.tier % 2 ? 'twig' : 'bellfruit',
+        count: b.tier % 2 ? 3 : 1,
+        pos: branchPoint(b, 0.34, -0.53),
+        tree: id,
+      });
+    }
   }
-  return {trees, branches, shelves, nodes, vines};
+  return { trees, branches, nodes, vines };
 }
 
 export function registerGrove(layout) {
-  for (const t of layout.trees) addCyl(t.x,t.z,2.65,t.y+15,t.y-1,true);
-  for (const {x,y,z,r,deck} of layout.shelves) addCyl(x,z,r,y,y-(deck?1.15:.28),true,!deck);
-  for (const {a,b,width} of layout.branches) {
-    const nx = (a[2]-b[2])/BRANCH_LENGTH * width/2, nz = (b[0]-a[0])/BRANCH_LENGTH * width/2;
-    const edge = (p,s) => [p[0]+s*nx,p[1],p[2]+s*nz];
-    const p = edge(a,-1), q = edge(a,1), r = edge(b,1), s = edge(b,-1);
-    addMeshTop([...p,...q,...r,...p,...r,...s], .14, {under:a[1]-1.15,climb:true,roof:true});
+  for (const t of layout.trees) {
+    const trunk = addCyl(t.x, t.z, TRUNK, t.y + 66, t.y - 18, true);
+    trunk.arms = t.arms;
+  }
+  for (const b of layout.branches) {
+    const tris = [];
+    for (let i = 0; i < 10; i++) {
+      const a = branchPoint(b, i / 10, -1),
+        c = branchPoint(b, i / 10, 1);
+      const d = branchPoint(b, (i + 1) / 10, -1),
+        e = branchPoint(b, (i + 1) / 10, 1);
+      tris.push(...a, ...c, ...d, ...d, ...c, ...e);
+    }
+    addMeshTop(tris, 0.24, { under: b.y - 2.2, climb: true, roof: true });
+  }
+}
+
+// При движении строго вверх под навесом следуем вдоль коры к ближнему краю.
+// Боковое движение игрока всегда имеет приоритет.
+export function forkGuide(trunk, p) {
+  for (const b of trunk.arms) {
+    const dh = b.y - p.y;
+    if (dh < 1 || dh > 9) continue;
+    const dx = p.x - b.x,
+      dz = p.z - b.z;
+    if (dx * cos(b.angle) + dz * sin(b.angle) < 8) continue;
+    const t = 2.4 / (b.length - 8);
+    const lateral = dz * cos(b.angle) - dx * sin(b.angle) - b.bend * sin(PI * t);
+    const d = b.width * 0.5 + 0.52 - Math.abs(lateral);
+    if (d < -0.95) continue;
+    return (lateral < 0 ? 1 : -1) * Math.max(-1, Math.min(1, d * 3));
+  }
+  return 0;
+}
+
+// Когда руки на уровне соседней развилки, подтягиваемся через её край.
+// Ограничиваем вылет и проверяем фактическую высоту опоры в Player.
+export function nearbyFork(trunk, p) {
+  for (const arm of trunk.arms) {
+    if (arm.y < p.y - 0.2 || arm.y > p.y + 1.12) continue;
+    for (const side of [-0.86, 0.86]) {
+      const [x, y, z] = branchPoint(arm, 2.95 / (arm.length - 8), side);
+      if (Math.hypot(x - p.x, z - p.z) < 1.95) return { x, y, z };
+    }
   }
 }
 
 export function canReachVine(p, end) {
-  return Math.abs(end[1] - GRIP_HEIGHT - LIFT - p.y) <= .6 &&
-    Math.hypot(end[0] - p.x, end[2] - p.z) <= 1.65;
+  return Math.abs(end[1] - GRIP_HEIGHT - LIFT - p.y) <= 0.6 && Math.hypot(end[0] - p.x, end[2] - p.z) <= 1.65;
 }
 
 // В точке старта и финиша ноги над веткой. В середине они ниже неё.
@@ -64,39 +215,48 @@ export function canReachVine(p, end) {
 export function beginRide(player, vine, reverse) {
   const start = reverse ? vine.b : vine.a;
   const p = player.pos;
-  if (!player.grounded || player.down || player.mantle || player.tired || player.ride ||
-      !canReachVine(p, start)) return false;
-  player.ride = { vine, reverse, t:0, from:[p.x,p.y,p.z] };
-  player.vel.set(0,0,0);
+  if (!player.grounded || player.down || player.mantle || player.tired || player.ride || !canReachVine(p, start))
+    return false;
+  player.ride = { vine, reverse, t: 0, from: [p.x, p.y, p.z] };
+  player.vel.set(0, 0, 0);
   player.grounded = player.sliding = player.canGrab = false;
   player.jumpBuffer = player.airT = 0;
   return true;
 }
 
-export function rideStep(player,dt,inp) {
+export function rideStep(player, dt, inp) {
   const ride = player.ride;
-  const {vine, reverse, from} = ride, {sag,length} = vine;
-  const a = reverse ? vine.b : vine.a, b = reverse ? vine.a : vine.b;
-  const t = ride.t = Math.min(1,ride.t + RIDE_SPEED*dt/length);
-  const x = a[0]+(b[0]-a[0])*t, z = a[2]+(b[2]-a[2])*t;
-  const y = a[1]+(b[1]-a[1])*t - 4*sag*t*(1-t) - GRIP_HEIGHT;
-  const u = Math.min(1,t/.09), blend = u*u*(3-2*u);
-  const end = Math.max(0,(t-.91)/.09);
-  player.pos.set(from[0]+(x-from[0])*blend, from[1]+(y-from[1])*blend-LIFT*end*end, from[2]+(z-from[2])*blend);
-  player.facing = Math.atan2(b[0]-a[0], b[2]-a[2]);
+  const { vine, reverse, from } = ride,
+    { sag, length } = vine;
+  const a = reverse ? vine.b : vine.a,
+    b = reverse ? vine.a : vine.b;
+  const speed = RIDE_SPEED * Math.max(-1, Math.min(1, inp.my || 0));
+  const t = (ride.t = Math.max(0, Math.min(1, ride.t + (speed * dt) / length)));
+  const x = a[0] + (b[0] - a[0]) * t,
+    z = a[2] + (b[2] - a[2]) * t;
+  const y = a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t) - GRIP_HEIGHT;
+  const u = Math.min(1, t / 0.09),
+    blend = u * u * (3 - 2 * u);
+  const end = Math.max(0, (t - 0.91) / 0.09);
+  player.pos.set(
+    from[0] + (x - from[0]) * blend,
+    from[1] + (y - from[1]) * blend - LIFT * end * end,
+    from[2] + (z - from[2]) * blend
+  );
+  player.facing = Math.atan2(b[0] - a[0], b[2] - a[2]);
   player.fallTop = player.pos.y;
-  if (!player.bellGrip) player.spend(6*dt);
-  if (t===1) {
+  if (!player.bellGrip) player.spend(6 * dt);
+  if (t === 1 || (t === 0 && inp.my < 0)) {
     player.ride = null;
     player.grounded = true;
-    player.vel.set(0,0,0);
-    player.climbCd = .25;
-  } else if (ride.release || inp.grab || inp.jump || player.st<=0) {
+    player.vel.set(0, 0, 0);
+    player.climbCd = 0.25;
+  } else if (ride.release || inp.grab || inp.jump || player.st <= 0) {
     player.ride = null;
     player.airT = 1;
-    player.climbCd = .3;
+    player.climbCd = 0.3;
     player.jumpBuffer = 0;
-    const k = RIDE_SPEED / length;
-    player.vel.set((b[0]-a[0])*k, inp.jump ? 6 : (b[1]-a[1]-4*sag*(1-2*t))*k, (b[2]-a[2])*k);
+    const k = speed / length;
+    player.vel.set((b[0] - a[0]) * k, inp.jump ? 6 : (b[1] - a[1] - 4 * sag * (1 - 2 * t)) * k, (b[2] - a[2]) * k);
   }
 }
