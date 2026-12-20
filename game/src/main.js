@@ -43,13 +43,14 @@ import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
 import { Base } from './base.js';
+import { GameMap } from './map.js';
 import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map();
-let expedition, salvage, workshop, survival, campView, campUI;
+let expedition, salvage, workshop, survival, campView, campUI, gameMap;
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
@@ -273,6 +274,8 @@ async function build() {
   survival = new Survival(inv);
   campView = new CampView(travelers, survival, base, player);
   campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
+  // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
+  gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
   setQuality(Q.mode);
   addEventListener('resize', onResize);
   onResize();
@@ -348,6 +351,7 @@ function updateHud(dt) {
   if (SOURCES.some((s) => Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 30 && y > s.base - 4)) z = 'Исток ручья';
   // названия зон на экране пока не показываем; zone считается дальше для будущих заданий
   zoneName = z;
+  gameMap.update(dt, yaw, !creative.on);
 }
 
 // разговор с жителем: текст и кнопка зависят от того, что сейчас с домом
@@ -392,6 +396,7 @@ function toggleCraft(on = !campUI.open) {
 
 function showDeath() {
   setPanelOpen(false);
+  if (gameMap?.open) gameMap.toggle(false);
   closeTalk();
   inv.open = false;
   inv.pick = -1;
@@ -941,7 +946,7 @@ $('newgame').addEventListener('click', () => $('confirm').classList.add('show'))
 $('wipeNo').addEventListener('click', () => $('confirm').classList.remove('show'));
 $('wipe').addEventListener('click', () => {
   store.flush();
-  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition']) store.del(k);
+  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map']) store.del(k);
   location.reload();
 });
 $('tomenu').addEventListener('click', () => {
@@ -1047,6 +1052,7 @@ addEventListener('keydown', (e) => {
   if (!running || campUI.open || expedition.ledger.open || workshop.dialog.open) return;
   if (e.code === 'KeyJ' && !expedition.badge.hidden && $('panel').hidden) expedition.open();
   if (e.code === 'KeyV') $('view').click();
+  if (e.code === 'KeyM' && gameMap) gameMap.toggle();
   if (e.code === 'KeyC' && craft) toggleCraft();
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); $('bagBtn').click(); }
   if (e.code >= 'Digit1' && e.code <= 'Digit' + HOT && inv) inv.tap(+e.code.slice(5) - 1);
@@ -1100,7 +1106,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     $('loading').classList.add('hide');
     if (location.hash === '#play') start();
-    window.__game = { survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
+    window.__game = { survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap };
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
