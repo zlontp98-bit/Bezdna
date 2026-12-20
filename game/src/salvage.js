@@ -27,7 +27,7 @@ export class Salvage {
       restore(s, ev.state, world.now());
       if (ev.action === 'break') {
         s.brokenTime = this.t;
-        sfx('chest');
+        sfx('barrelBreak');
       } else {
         const got = Object.entries(ev.got).map(([id, n]) => '+' + n + ' ' + ITEMS[id].icon).join('  ');
         toast(got ? got + (ev.state.left ? ' · Остаток в мешке' : '  ·  Добыча') : 'Рюкзак полон · Мешок останется здесь');
@@ -82,7 +82,7 @@ export class Salvage {
         pl.swingT = SWING;
         s.hitTime = this.t;
         this.next = this.t + SWING;
-        sfx('chop');
+        sfx('barrel', .83);
         if (--s.hp === 0) this.world.send({ type:'salvage', action:'break', site:s.index });
       }
     }

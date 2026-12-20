@@ -3,6 +3,7 @@
 // Выбросить: выбрать предмет в открытом рюкзаке — вместо заголовка появятся его название и кнопки «−1» и «Выбросить».
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
+import { sfx } from './audio-engine.js';
 export const ITEMS = {
   bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
   stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
@@ -284,7 +285,7 @@ export function bindInventoryUI(inv, ui) {
     b.className = 'cell';
     b.innerHTML = '<span class="ic"></span><span class="n"></span>';
     b._ic = b.querySelector('.ic'); b._nn = b.querySelector('.n');
-    onTap(b, () => inv.tap(i));
+    onTap(b, () => { sfx('equip', .73); inv.tap(i); });
     parent.appendChild(b);
     cells[i] = b;
   };
@@ -347,7 +348,7 @@ export function bindInventoryUI(inv, ui) {
     }
   };
   inv.onChange = render;
-  onTap(bagBtn, () => { inv.open = !inv.open; inv.pick = -1; render(); });
+  onTap(bagBtn, () => { sfx('bag'); inv.open = !inv.open; inv.pick = -1; render(); });
   render();
   return render;
 }

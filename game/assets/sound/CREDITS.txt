@@ -1,0 +1,33 @@
+БЕЗДНА / Звук
+
+«Когда просыпается луч» (dawn.mp3) — оригинальная тема главного меню.
+Партия фортепиано использует сэмплы Salamander Grand Piano, Alexander Holm,
+CC BY 3.0. Сэмплы транспонированы, отфильтрованы и сведены с синтезированными
+струнными и челестой, добавлена реверберация.
+https://sfzinstruments.github.io/pianos/salamander/
+https://tonejs.github.io/audio/salamander/C4.mp3
+
+Шаги и звуковые эффекты (foley.mp3, world.mp3)
+Записи обрезаны, изменены по высоте и длительности, отфильтрованы, наложены
+друг на друга и на синтезированные звуки, зациклены либо упакованы в MP3.
+
+Footsteps on different surfaces — подборка и мастеринг congusbongus, CC BY 3.0
+https://opengameart.org/content/footsteps-on-different-surfaces
+swuing — footstep-grass.wav, footstep-wood.wav, footstep-concrete.wav, CC BY 3.0
+https://freesound.org/people/swuing/sounds/38874/
+https://freesound.org/people/swuing/sounds/38876/
+https://freesound.org/people/swuing/sounds/38873/
+EminYILDIRIM — Water Footsteps, CC BY 3.0
+https://freesound.org/people/EminYILDIRIM/sounds/608663/
+Ali_6868 — Gravel Footsteps, CC0
+https://freesound.org/people/Ali_6868/packs/21608/
+
+Kenney Vleugels (www.kenney.nl) — RPG Sound Effects, Interface Sounds, CC0
+https://opengameart.org/content/50-rpg-sound-effects
+https://opengameart.org/content/interface-sounds
+rubberduck — 100 CC0 SFX и 100 CC0 SFX 2, CC0
+https://opengameart.org/content/100-cc0-sfx
+https://opengameart.org/content/100-cc0-sfx-2
+
+CC BY 3.0 — https://creativecommons.org/licenses/by/3.0/
+CC0 — https://creativecommons.org/publicdomain/zero/1.0/

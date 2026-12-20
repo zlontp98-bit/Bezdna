@@ -43,7 +43,7 @@ import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
 import { Base } from './base.js';
-import { initSound, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
+import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -423,6 +423,7 @@ function reviveAt(id) {
   if (!survival.revive(id)) return;
   campUI.dialog.close();
   vitals.revive();
+  sfx('bellfruit', .5);
   if (id === 'beam') expedition.home();
   else if (bed) travel([bed.x,bed.y,bed.z],bed.yaw,.24);
   else travel(player.home.toArray(),Math.PI/2,.2);
@@ -750,7 +751,7 @@ function frame(now) {
   U.uTime.value = now / 1000;
   // Даже при открытом меню можно подключать порции уже рассчитанной геометрии.
   const caveReady = caveTick(waitingForCave ? 5 : 2);
-  if (!running) { if (!starting) titleStage?.draw(now); updateSound(dt, player, camera, false); return; }
+  if (!running) { if (!starting) titleStage?.draw(now); return; }
   adaptQuality(dtMs);
 
   if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
@@ -867,7 +868,7 @@ function frame(now) {
   renderer.info.reset(); // общая статистика мира и рук
   renderer.render(scene, camera);
   hands.render(renderer, camera);
-  updateSound(dt, player, camera, !falling && !creative.on); // руки от первого лица — поверх всего
+  updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);
 
   frames++; fpsT += frameMs;
@@ -919,6 +920,7 @@ async function start() {
   $('hud').classList.add('show');
   frames = fpsT = 0;
   running = true;
+  setTitleMusic(false);
   if (survival.state.death) showDeath();
   starting = false;
   L.classList.add('hide');
@@ -945,6 +947,7 @@ $('wipe').addEventListener('click', () => {
 $('tomenu').addEventListener('click', () => {
   if (creative) creative.toggle(false);
   running = false;
+  setTitleMusic(true);
   setPanelOpen(false);
   $('hud').classList.remove('show');
   $('menu').classList.remove('hide');
@@ -988,7 +991,37 @@ $('showfps').addEventListener('click', () => {
 });
 // звук: включён по умолчанию, выбор запоминается
 initSound(store);
+const mixers = document.querySelectorAll('.levels');
+for (const [key, label] of Object.entries({music:'Музыка', world:'Окружение', effects:'Действия'})) {
+  const inputs = [];
+  for (const box of mixers) {
+    const row = document.createElement('label');
+    row.innerHTML = label + '<input type="range" min="0" max="100" aria-label="'+label+'"><output></output>';
+    const input = row.querySelector('input');
+    inputs.push(input);
+    input.value = soundState.levels[key];
+    input.nextElementSibling.textContent = input.value + '%';
+    input.oninput = () => {
+      setVolume(key, input.valueAsNumber);
+      for (const slider of inputs) {
+        slider.value = input.value;
+        slider.nextElementSibling.textContent = input.value + '%';
+      }
+    };
+    input.onchange = () => {
+      if (key === 'effects') sfx('equip');
+      if (key === 'world') sfx('bird', .45);
+    };
+    box.append(row);
+  }
+}
+// Интерфейс звучит один раз за нажатие. Игровые кнопки озвучиваются по результату действия.
+document.addEventListener('click', e => {
+  if (e.target.closest('#menu button, #panel button, .cards button, .exit, #gear') &&
+      !e.target.closest('#menuSound, #sound, .make')) sfx('click', .75);
+}, true);
 const sndLabel = () => {
+  for (const mixer of mixers) mixer.classList.toggle('muted', !soundOn());
   $('menuSound').setAttribute('aria-pressed', String(soundOn()));
   $('sound').setAttribute('aria-pressed', String(soundOn()));
 };

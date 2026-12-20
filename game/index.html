@@ -85,6 +85,13 @@
   #panel .seg button {min-height:40px;padding:4px;border-radius:6px;background:transparent;}
   #panel .seg .on {box-shadow:inset 0 1px #ffe8b8,inset 0 -2px #c68d49;background:linear-gradient(#ffdb91,#f2bb62);color:#202530;}
   #panel .settingLine {display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;background:transparent;border-top:1px solid #304757;border-radius:0;text-align:left;padding:5px 0;}
+  .levels {display:grid;gap:2px;margin:6px 0;}
+  .levels label {display:grid;grid-template-columns:92px minmax(64px,1fr) 40px;align-items:center;gap:8px;
+    color:#f1f5ee;font:600 14px/1.2 system-ui,sans-serif;min-height:40px;}
+  .levels input {width:100%;margin:0;accent-color:#ffd783;touch-action:pan-y;height:38px;cursor:pointer;}
+  .levels output {color:#ffd783;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;}
+  .levels.muted {opacity:.62;}
+  #settingsDialog small {font:13px/1.4 system-ui,sans-serif;color:#c6dfdd;}
   #panel .settingLine strong {color:#acdcd9;font-weight:600;}
   .switchTrack {width:36px;height:20px;border-radius:12px;background:#576979;padding:3px;box-sizing:border-box;}
   .switchTrack::before {content:'';display:block;width:14px;height:14px;border-radius:50%;background:#f1f6f5;}
@@ -264,6 +271,7 @@
       <h3>Камера и звук</h3>
       <button id="view" class="settingLine"><span>Камера</span><strong id="panelCamera">От третьего лица</strong></button>
       <button id="sound" class="settingLine"><span>Звук</span><span class="switchTrack" aria-hidden="true"></span></button>
+      <div class="levels"></div>
     </div>
     <footer><button id="creaBtn">Творчество</button><button id="tomenu">Главное меню</button></footer>
   </section>
@@ -342,6 +350,9 @@
     <div class="sep"></div>
     <div><h3>ГРАФИКА</h3><div class="seg"><button data-q="low">Лёгкая</button><button data-q="auto">Авто</button><button data-q="high">Чёткая</button></div></div>
   </div>
+  <h3>ЗВУК</h3>
+  <div class="levels"></div>
+  <small>Тема меню «Когда просыпается луч»</small>
   </dialog><div id="ver" hidden></div>
 </div>
 <div id="confirm">

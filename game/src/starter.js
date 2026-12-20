@@ -405,7 +405,7 @@ export class Starter {
     let st = this.S.rem[r.id];
     if (st?.ready) return this.toast(this.remHint);
     if (!st) { st = this.S.rem[r.id] = { opened: true, left: this.roll(r.id) }; this.save(); }
-    if (!r.opened) { r.opening = true; r.t = 0; r.opened = true; sfx('chest', 0.6); }
+    if (!r.opened) { r.opening = true; r.t = 0; r.opened = true; sfx('bag', 0.95); }
     const got = [], left = [];
     for (const id of Object.keys(st.left)) {
       const n = st.left[id], over = this.inv.add(id, n);

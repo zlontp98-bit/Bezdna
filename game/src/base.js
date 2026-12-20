@@ -177,6 +177,7 @@ function pieceSolids(p, ground) {
     const c = [[-s / 2, 0.1, -s / 2], [s / 2, 0.1, -s / 2], [s / 2, B.RH + 0.1, s / 2], [-s / 2, B.RH + 0.1, s / 2]].map(([x, y, z]) => { const [dx, dz] = B.rot(x, z, p.r); return [p.x + dx, p.y + y, p.z + dz]; });
     out.push(addMeshTop([...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], 0.25, { under: p.y - 0.02 }));
   } else if (p.t === 'heart') box(0, 0, 0.4, 0.4, p.y + 1.1, p.y);
+  for (const solid of out) solid.surface = p.g === 2 ? 'stone' : 'wood';
   return out;
 }
 
@@ -259,9 +260,9 @@ export class Base {
       this.addSolids(ev.piece);
       this.dirty = true;
       if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
-      if (mine && ev.type === 'bPlaced') { sfx('chop', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
+      if (mine && ev.type === 'bPlaced') { sfx('build', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g === 2 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
-      if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx('swing');
+      if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
       for (const id of ev.ids) { this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id); }

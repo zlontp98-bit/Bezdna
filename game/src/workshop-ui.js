@@ -23,11 +23,11 @@ export class Workshop {
         apply(ev.known);
         const study = STUDIES[ev.what];
         this.render(study.recipe ? 'Рецепт добавлен в крафт · ' + study.name : 'Улучшение действует · ' + study.name);
-        sfx('get');
+        sfx('study');
       }
       if (ev.type === 'recycled') {
         this.render('Получено  ' + Object.entries(ev.reward).map(([id,n]) => ITEMS[id].name + ' × ' + n).join('   ·   '));
-        sfx('pick');
+        sfx('craft');
       }
     });
     this.list = dialog.querySelector('section');

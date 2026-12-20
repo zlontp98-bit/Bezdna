@@ -1,3 +1,4 @@
+import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
@@ -24,6 +25,7 @@ export class Crafting {
       }
       if (ev.type === 'crafted') {
         if (!inv.craft(ev.what, ev.cost)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
+        sfx('craft');
         toast(`${RULES.recipes[ev.what].name} — готово! Коснись слота, чтобы взять в руку`);
         if (this.onChange) this.onChange();
       }
