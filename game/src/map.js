@@ -308,10 +308,10 @@ export class GameMap {
     const add = (x, y, z, ic, name) => { if (levelOf(x, y, z) === lvl) out.push({ x, z, ic, name }); };
     add(CAMP.x, 1, CAMP.z, '🏕️', 'Лагерь');
     for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
-    for (const o of this.survival?.objects || []) {
-      if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
-      if (o.kind === 'lostpack') add(o.x, o.y, o.z, '🎒', 'Твой рюкзак');
-    }
+    const objs = this.survival?.objects || [];
+    for (const o of objs) if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
+    // рюкзаки после смерти: на карте только три последних; подобранный рюкзак пропадает сам
+    for (const o of objs.filter((q) => q.kind === 'lostpack').sort((a, b) => b.id - a.id).slice(0, 3)) add(o.x, o.y, o.z, '🎒', 'Твой рюкзак');
     return out;
   }
   places(lvl) {
@@ -413,7 +413,7 @@ export class GameMap {
     if (changed) { this.dirty = true; this.imgDirty[lvl] = true; }
   }
 
-  // компас сверху: тонкая шкала (метка «С» — север) и круглые значки меток, под значком — метры;
+  // компас сверху: тонкая шкала (метка «С» — север) и круглые значки только своих меток, под значком — метры;
   // ↓/↑ — метка ниже/выше героя. Названий нет: подписи меток видно на карте.
   compass(yaw, show) {
     if (this.comp.hidden === show) this.comp.hidden = !show;
@@ -432,7 +432,6 @@ export class GameMap {
       items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
     };
     for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
-    for (const o of this.survival?.objects || []) if (o.kind === 'lostpack') near(o.x, o.y, o.z, '🎒', 'pack' + o.id, '#8a6136');
     const html = [], pos = [];
     for (const it of items) {
       let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
