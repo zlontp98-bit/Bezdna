@@ -236,6 +236,7 @@
 <link rel="stylesheet" href="./src/expedition.css">
 <link rel="stylesheet" href="./src/workshop.css">
 <link rel="stylesheet" href="./src/camp-ui.css">
+<link rel="stylesheet" href="./src/coop.css">
 <link rel="stylesheet" href="./src/map.css">
 </head>
 <body>
@@ -256,6 +257,8 @@
     <span><b></b><small></small></span>
   </button>
   <div id="fps" class="hide"></div>
+  <div id="peerNames" aria-hidden="true"></div>
+  <div id="coopPill" class="glass" hidden></div>
   <button id="panelShade" aria-label="Закрыть настройки" hidden></button>
   <section hidden id="panel" aria-labelledby="panelTitle">
     <header class="panelHead"><h2 id="panelTitle">Настройки</h2><button id="panelClose" aria-label="Закрыть настройки">×</button></header>
@@ -339,6 +342,7 @@
     <div class="lobbyActions">
       <button id="play" disabled><svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M2 4Q2 1 5 3L18 11Q20 12 18 14L5 22Q2 24 2 20Z"/></svg><span id="playText">Загрузка…</span></button>
       <button id="newgame"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3M19 0Q20 5 24 6Q20 7 19 12Q18 7 14 6Q18 5 19 0"/></svg>Новая игра</button>
+      <button id="coopOpen"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="8" cy="7" r="3.6"/><circle cx="17" cy="8.5" r="2.9"/><path d="M1 21Q1 12.5 8 12.5T15 21ZM14.5 13.6Q16 12.8 17 12.8Q23 12.8 23 20H16.4Q16.2 16 14.5 13.6Z"/></svg>Вместе</button>
     </div>
   </div>
   <nav class="lobbyTools" aria-label="Настройки игры">
@@ -356,6 +360,32 @@
   <small>Тема меню «Когда просыпается луч»</small>
   </dialog><div id="ver" hidden></div>
 </div>
+<dialog id="coopDialog" aria-labelledby="coopTitle"><header><h2 id="coopTitle">Играть вместе</h2><button aria-label="Закрыть" class="dismiss">×</button></header>
+  <div id="coopNoApp" hidden><p>Для игры вместе один раз поставь новый APK. Кнопка «Обновить» меняет только саму игру, а связь между телефонами живёт в приложении.</p></div>
+  <div id="coopStart">
+    <label class="coopNick"><span>Твоё имя</span><input id="coopNick" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
+    <p class="coopHint">Телефоны должны быть в одной Wi-Fi сети. Без роутера один телефон включает точку доступа, а остальные к ней подключаются. Интернет не нужен.</p>
+    <div class="mrow"><button id="coopHost" class="mbtn">Создать игру</button><button id="coopFind" class="mbtn ghost">Найти игру</button></div>
+  </div>
+  <div id="coopHosting" hidden>
+    <p class="coopHint">Игра открыта. Друзья жмут «Вместе» → «Найти игру».</p>
+    <p class="coopAddr">Если не находит, введите адрес вручную: <b id="coopAddr"></b></p>
+    <h3>В ИГРЕ</h3><ul id="coopRoster" class="coopList"></ul>
+    <div class="mrow"><button id="coopClose" class="mbtn ghost">Закрыть игру</button><button id="coopGo" class="mbtn">Играть</button></div>
+  </div>
+  <div id="coopFinding" hidden>
+    <p class="coopHint" id="coopFindText">Ищем игры рядом…</p>
+    <ul id="coopFound" class="coopList"></ul>
+    <div class="coopManual"><input id="coopIp" inputmode="decimal" placeholder="Адрес: 192.168.43.1" autocomplete="off"><button id="coopJoinIp" class="mbtn">Войти</button></div>
+    <div class="mrow"><button id="coopBack" class="mbtn ghost">Назад</button></div>
+  </div>
+  <div id="coopGuest" hidden>
+    <p class="coopHint">Ты в игре у <b id="coopHostName"></b>. Вещи из рюкзака останутся у тебя.</p>
+    <h3>В ИГРЕ</h3><ul id="coopRoster2" class="coopList"></ul>
+    <div class="mrow"><button id="coopLeave" class="mbtn ghost">Выйти в свой мир</button><button id="coopGo2" class="mbtn">Играть</button></div>
+  </div>
+  <p id="coopErr" role="alert" hidden></p>
+</dialog>
 <div id="confirm">
   <div class="box">
     <h2>Начать заново?</h2>

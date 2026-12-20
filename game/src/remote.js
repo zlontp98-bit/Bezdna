@@ -1,0 +1,86 @@
+// Другие игроки в игре вместе: их герои и имена над головой.
+// Позу (руки, ноги, наклон) присылает сам игрок — здесь её только плавно догоняем.
+import * as THREE from '../vendor/three.min.js';
+import { buildModel } from './player.js';
+
+const _v = new THREE.Vector3();
+const NAME_FAR = 70; // дальше имя не показываем — не засоряет экран
+
+function lerpAngle(a, b, k) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * k;
+}
+
+export class RemotePlayers {
+  constructor(scene, labelsEl) {
+    this.scene = scene; this.labelsEl = labelsEl;
+    this.list = new Map(); // id → { m, color, label, pose }
+  }
+
+  ensure(p) {
+    let r = this.list.get(p.id);
+    if (r && r.color !== p.color) { this.drop(p.id); r = null; }
+    if (!r) {
+      const m = buildModel({ color: p.color || 0xff7a52 });
+      m.root.visible = false;
+      this.scene.add(m.root);
+      const label = document.createElement('div');
+      label.className = 'peerName';
+      const dot = document.createElement('i');
+      dot.style.background = '#' + (p.color || 0xff7a52).toString(16).padStart(6, '0');
+      label.append(dot, document.createTextNode(p.name));
+      this.labelsEl.appendChild(label);
+      r = { m, color: p.color, label, cur: null, shown: false, name: p.name };
+      this.list.set(p.id, r);
+    }
+    if (r.name !== p.name) { r.name = p.name; r.label.lastChild.textContent = p.name; }
+    return r;
+  }
+
+  drop(id) {
+    const r = this.list.get(id);
+    if (!r) return;
+    this.scene.remove(r.m.root);
+    r.m.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    r.label.remove();
+    this.list.delete(id);
+  }
+
+  // peers — Coop.peers; inside — мы сами в экспедиции (там отдельное место)
+  update(dt, peers, camera, inside) {
+    for (const id of [...this.list.keys()]) if (!peers.has(id)) this.drop(id);
+    const k = Math.min(1, dt * 12), W = innerWidth, H = innerHeight;
+    for (const p of peers.values()) {
+      const r = this.ensure(p), P = p.pose, m = r.m;
+      const here = !!P && P[17] !== 0 && !!p.e === !!inside;
+      m.root.visible = here;
+      if (!here) { if (r.shown) { r.label.style.display = 'none'; r.shown = false; } continue; }
+      // далеко прыгнул (телепорт, возрождение) — сразу на место
+      if (!r.cur || Math.hypot(r.cur[0] - P[0], r.cur[1] - P[1], r.cur[2] - P[2]) > 12) r.cur = P.slice();
+      const c = r.cur;
+      for (let i = 0; i < 17; i++) c[i] = (i >= 3 && i <= 5) ? lerpAngle(c[i], P[i], k) : c[i] + (P[i] - c[i]) * k;
+      m.root.position.set(c[0], c[1], c[2]);
+      m.root.rotation.set(c[3], c[4], c[5]);
+      m.rig.rotation.x = c[6]; m.rig.rotation.z = c[7]; m.rig.position.y = c[8];
+      m.armL.rotation.x = c[9]; m.armL.rotation.z = c[10];
+      m.armR.rotation.x = c[11]; m.armR.rotation.z = c[12];
+      m.legL.rotation.x = c[13]; m.legR.rotation.x = c[14];
+      m.head.rotation.x = c[15]; m.head.rotation.z = c[16];
+      for (const t in m.tools) m.tools[t].visible = p.held === t;
+
+      // имя над головой: аккуратная плашка, только когда герой виден и не слишком далеко
+      _v.set(c[0], c[1] + 1.75, c[2]);
+      const dist = _v.distanceTo(camera.position);
+      _v.project(camera);
+      const vis = dist < NAME_FAR && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
+      if (vis !== r.shown) { r.label.style.display = vis ? '' : 'none'; r.shown = vis; }
+      if (vis) {
+        const x = (_v.x * 0.5 + 0.5) * W, y = (-_v.y * 0.5 + 0.5) * H;
+        r.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+        r.label.style.opacity = dist > NAME_FAR * 0.7 ? String(Math.max(0, (NAME_FAR - dist) / (NAME_FAR * 0.3))) : '';
+      }
+    }
+  }
+}

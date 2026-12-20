@@ -1,0 +1,46 @@
+/* Игра вместе: окно в меню, имена над героями, значок «сколько нас» */
+#coopOpen svg { color:#ffdc95; width:1.1em; }
+#coopDialog { width:min(420px,94vw); max-height:90vh; overflow:auto; touch-action:pan-y; user-select:text;
+  border-radius:19px; padding:21px; color:#fff2cf; border:1px solid #efc890; background:linear-gradient(145deg,#453657,#211e39);
+  box-shadow:0 12px 40px #1b112cc9; font:15px/1.4 system-ui,sans-serif; }
+#coopDialog::backdrop { background:#15102895; }
+#coopDialog header { display:flex; align-items:center; justify-content:space-between; }
+#coopDialog h2 { margin:0; font:700 26px Georgia,serif; }
+#coopDialog h3 { margin:14px 0 8px; font-size:12px; letter-spacing:.14em; opacity:.8; }
+#coopDialog .dismiss { font-size:25px; width:40px; height:40px; background:#ffffff19; border-radius:50%; }
+#coopDialog p { margin:12px 0; opacity:.9; }
+#coopDialog .mrow { display:flex; gap:8px; margin-top:14px; }
+#coopDialog .mbtn { flex:1; height:46px; border-radius:10px; font-weight:700; color:#452419;
+  background:linear-gradient(176deg,#fff1b1,#ffda83 42%,#eda547); }
+#coopDialog .mbtn.ghost { color:#fff1d2; background:#ffffff1c; border:1px solid #e6bf7888; }
+#coopDialog .mbtn:disabled { filter:grayscale(.6) brightness(.8); }
+.coopNick { display:flex; flex-direction:column; gap:6px; margin-top:14px; font-size:12px; letter-spacing:.1em; }
+#coopDialog input { width:100%; height:44px; padding:0 12px; border-radius:10px; border:1px solid #e6bf7888;
+  background:#140f26aa; color:#fff2cf; font:600 17px system-ui,sans-serif; user-select:text; touch-action:auto; }
+#coopDialog input:focus { outline:2px solid #ffda83; outline-offset:1px; }
+.coopHint { font-size:14px; }
+.coopAddr { font-size:13px; opacity:.75 !important; }
+.coopAddr b { font-family:ui-monospace,monospace; color:#ffe6a6; }
+.coopList { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.coopList li { display:flex; align-items:center; gap:10px; min-height:40px; padding:4px 12px; border-radius:10px; background:#ffffff12; }
+.coopList li i { width:14px; height:14px; border-radius:50%; flex:none; box-shadow:0 0 0 2px #ffffff30; }
+.coopList li small { margin-left:auto; opacity:.6; }
+.coopList button { width:100%; display:flex; align-items:center; gap:10px; min-height:48px; padding:4px 12px; border-radius:10px;
+  background:#ffda8326; border:1px solid #ffda8388; font-weight:700; text-align:left; }
+.coopList button small { margin-left:auto; font-weight:400; opacity:.75; }
+.coopList:has(button) li { padding:0; background:none; }
+.coopManual { display:flex; gap:8px; margin-top:12px; }
+.coopManual .mbtn { flex:0 0 96px !important; height:44px !important; }
+#coopErr { margin:12px 0 0; padding:8px 12px; border-radius:10px; background:#ff6b5b2e; border:1px solid #ff8b7b66; color:#ffd9d2; }
+
+/* имя над головой другого игрока: маленькая тёмная плашка с точкой его цвета */
+#peerNames { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.peerName { position:absolute; left:0; top:0; display:flex; align-items:center; gap:5px; padding:2px 8px 2px 6px;
+  border-radius:9px; background:#0f1d27a6; color:#f3f7f8; font:600 12px/1.25 system-ui,sans-serif; white-space:nowrap;
+  will-change:transform; }
+.peerName i { width:8px; height:8px; border-radius:50%; flex:none; }
+/* сколько нас: слева от кнопки настроек */
+#coopPill { position:absolute; top:max(25px,calc(env(safe-area-inset-top) + 11px)); right:max(70px,calc(env(safe-area-inset-right) + 56px));
+  padding:4px 9px; border-radius:9px; font:600 13px system-ui,sans-serif; color:#eef6f6;
+  background:linear-gradient(145deg,#334653ee,#162b38ee); pointer-events:none; }
+#coopPill[hidden] { display:none; }

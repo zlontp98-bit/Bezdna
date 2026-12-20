@@ -365,20 +365,88 @@ class LocalAuthority {
   }
 }
 
+// Свои дела игрока: чертежи, изучение, крафт, продажа. В игре вместе их решает его же телефон
+// (кошелёк и изученное — его, он уносит их к себе), а всё остальное — хозяин игры.
+export const PERSONAL = new Set(['workshop', 'craft', 'learn', 'buyBlueprint', 'sell', 'deposit']);
+
+// Хозяин отвечает за событие гостя, но рюкзак гостя — у гостя: «кладём» всё, а гость
+// сам положит добычу к себе, получив ответ (World.fromHost)
+const GUEST_INV = { collect: (loot) => ({ got: { ...loot }, left: {} }), exchange: () => true };
+
 export class World {
   constructor(store, inv) {
     // кто я: постоянный номер игрока на этом устройстве (сервер потом выдаст свой)
     let me = store.get('bezdna.me', '');
     if (!me) { me = 'p' + Math.random().toString(36).slice(2, 10); store.set('bezdna.me', me); }
     this.me = me;
+    this.inv = inv;
     this.offset = 0; // поправка к часам телефона; сервер пришлёт свою
     this.listeners = [];
     this.auth = new LocalAuthority(store, me, inv);
+    this.link = null;   // игра вместе, мы гость: куда слать общие события (хозяину)
+    this.shared = null; // мы гость: общий мир хозяина (то, что он прислал, и все изменения после)
+    this.onOut = null;  // игра вместе, мы хозяин: каждое решение мира — ещё и гостям
   }
   // общие часы мира (мс)
   now() { return Date.now() + this.offset; }
   // состояние мира на момент входа
-  snapshot() { return this.auth.snapshot(this.now()); }
+  snapshot() {
+    const own = this.auth.snapshot(this.now());
+    if (!this.shared) return own;
+    return { ...JSON.parse(JSON.stringify(this.shared)), wallet: own.wallet, known: own.known };
+  }
   on(fn) { this.listeners.push(fn); }
-  send(ev) { this.auth.handle(ev, this.now(), (out) => this.listeners.forEach((fn) => fn(out))); }
+  emit(out) { this.listeners.forEach((fn) => fn(out)); }
+  send(ev) {
+    if (this.link && !PERSONAL.has(ev.type)) { this.link(ev); return; }
+    const a = this.auth, own = a.built;
+    // мастерская гостя работает по уровню дома хозяина
+    if (this.shared && ev.type === 'workshop') a.built = this.shared.built || {};
+    try { a.handle(ev, this.now(), (out) => { this.emit(out); this.onOut?.(out); }); } finally { a.built = own; }
+    if (this.shared && ev.type === 'workshop') a.save();
+  }
+
+  // ---- игра вместе ----
+  // Хозяин: событие от гостя. Мир решает его так же, как своё, только «кто» — гость
+  fromGuest(by, ev) {
+    if (!ev || typeof ev.type !== 'string' || PERSONAL.has(ev.type)) return;
+    const a = this.auth, me = a.me, inv = a.inv;
+    a.me = by; a.inv = GUEST_INV;
+    try { a.handle(ev, this.now(), (out) => { this.emit(out); this.onOut?.(out); }); } finally { a.me = me; a.inv = inv; }
+  }
+  // Гость: входим в мир хозяина. snap — его мир, now — его часы
+  joinShared(snap, hostNow, link) {
+    this.shared = JSON.parse(JSON.stringify(snap));
+    this.offset = hostNow - Date.now();
+    this.link = link;
+  }
+  // Гость: решение мира пришло от хозяина
+  fromHost(out) {
+    const S = this.shared;
+    if (!S || !out) return;
+    const at = out.at;
+    switch (out.type) {
+      case 'chopped': S.cut[out.id] = at; break;
+      case 'mined': S.mined[out.id] = at; break;
+      case 'picked': S.picked[out.id] = at; break;
+      case 'harvested': S.dug[out.id] = at; break;
+      case 'hunted': S.killed[out.id] = at; break;
+      case 'built': S.built[out.what] = at; break;
+      case 'chestSpawned': S.chest = { ...out.chest }; break;
+      case 'chestOpened': if (S.chest && S.chest.id === out.id) { S.chest.left = out.left; if (out.empty) S.chest.opened = at; } break;
+      case 'salvaged': S.salvage.sites[out.site] = { ...out.state }; break;
+      case 'contractPaid': S.salvage.paid = true; break;
+      case 'contributed': S.project = { ...out.project }; break;
+      case 'bPlaced': S.base.push(out.piece); break;
+      case 'bChanged': S.base = S.base.map((p) => (p.id === out.piece.id ? out.piece : p)); break;
+      case 'bRemoved': S.base = S.base.filter((p) => !out.ids.includes(p.id)); break;
+    }
+    // добыча гостя: хозяин её только разрешил, в рюкзак кладём сами
+    if (out.by === this.me && this.inv) {
+      if (out.type === 'chestOpened' && out.loot) { const r = this.inv.collect(out.loot); out.loot = r.got; out.left = { ...out.left, ...r.left }; }
+      if (out.type === 'salvaged' && out.got) { const r = this.inv.collect(out.got); out.got = r.got; }
+      if (out.type === 'contractPaid') this.inv.exchange({}, CONTRACT);
+    }
+    this.emit(out);
+  }
 }

@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
     WebView web;
     File gameDir;
     volatile boolean busy;
+    LanNet net;
+    android.net.wifi.WifiManager.MulticastLock wifiLock;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -83,6 +85,33 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         web.loadUrl(START);
+
+        // игра вместе по Wi-Fi: сеть сообщает игре о событиях через window.onBezdnaNet
+        net = new LanNet(new LanNet.Listener() {
+            public void event(final String kind, final int cid, final String data) {
+                final String js = "window.onBezdnaNet&&window.onBezdnaNet('" + kind + "'," + cid + "," + JSONObject.quote(data) + ")";
+                runOnUiThread(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (net != null) { net.stopHost(); net.leave(); net.scan(false); }
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        super.onDestroy();
+    }
+
+    /** Без этого многие телефоны не принимают широковещательные пакеты по Wi-Fi (поиск игры). */
+    void wifiLock(boolean on) {
+        try {
+            if (wifiLock == null) {
+                android.net.wifi.WifiManager w = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                wifiLock = w.createMulticastLock("bezdna");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (on) wifiLock.acquire(); else if (wifiLock.isHeld()) wifiLock.release();
+        } catch (Exception ignored) { }
     }
 
     static String mime(String p) {
@@ -204,6 +233,30 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface
         public String version() { return currentVersion(); }
+
+        // ---- игра вместе (LanNet) ----
+        @JavascriptInterface
+        public String netHost(String name) {
+            try { wifiLock(true); return net.host(name); } catch (Exception e) { return "error:" + e.getMessage(); }
+        }
+        @JavascriptInterface
+        public void netStopHost() { net.stopHost(); }
+        @JavascriptInterface
+        public void netSendTo(int cid, String m) { net.sendTo(cid, m); }
+        @JavascriptInterface
+        public void netKick(int cid) { net.kick(cid); }
+        @JavascriptInterface
+        public void netScan(boolean on) { if (on) wifiLock(true); net.scan(on); }
+        @JavascriptInterface
+        public void netJoin(String address) { net.join(address); }
+        @JavascriptInterface
+        public void netSend(String m) { net.send(m); }
+        @JavascriptInterface
+        public void netLeave() { net.leave(); }
+        @JavascriptInterface
+        public boolean netConnected() { return net.connected(); }
+        @JavascriptInterface
+        public String netAddresses() { return LanNet.addresses(); }
 
         /** Только проверить, вышло ли обновление. */
         @JavascriptInterface
