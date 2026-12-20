@@ -2,17 +2,25 @@
 #hud #mapBtn { position:absolute; top:max(70px, calc(env(safe-area-inset-top) + 56px)); right:max(14px, env(safe-area-inset-right));
   width:44px; height:44px; border-radius:12px; font-size:22px; background:linear-gradient(145deg,#334653ee,#162b38ee); }
 #hud #mapBtn.on { background:#ffc247; }
-#hud #compass { position:absolute; top:max(12px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
-  width:min(380px, 44vw); height:34px; border-radius:12px; overflow:hidden; pointer-events:none;
-  background:rgba(16,26,38,.55); }
+#hud #compass { position:absolute; top:max(10px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  width:min(340px, 42vw); height:46px; pointer-events:none; overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image:linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
 #hud #compass[hidden] { display:none; }
 #hud:has(#trail:not([hidden])) #compass { top:max(62px, calc(env(safe-area-inset-top) + 50px)); }
-#hud:has(#compass:not([hidden])) #packGuide { top:max(54px, calc(env(safe-area-inset-top) + 42px)); }
-#hud:has(#trail:not([hidden])):has(#compass:not([hidden])) #packGuide { top:max(104px, calc(env(safe-area-inset-top) + 92px)); }
-#compass .cIn > span { position:absolute; left:0; top:50%; margin-top:-9px; white-space:nowrap; line-height:18px; font-weight:800; }
-#compass .cDir { font-size:11px; opacity:.7; }
-#compass .cMark { font-size:11px; padding:0 6px; border-radius:9px; text-shadow:0 1px 2px #0008; }
-#compass .cMid { position:absolute; left:50%; bottom:0; margin-left:-5px; border:5px solid transparent; border-bottom:6px solid #ffc247; border-top:0; }
+/* подпись «→ Рюкзак · 70 м» больше не нужна: рюкзак виден значком на компасе */
+#hud:has(#compass:not([hidden])) #packGuide { display:none; }
+#compass::before { content:''; position:absolute; left:0; right:0; top:9px; height:1px; background:#ffffff59; }
+#compass .cIn > span { position:absolute; left:0; top:0; }
+#compass .cT { top:5px !important; width:1px; height:5px; background:#ffffffa0; }
+#compass .cT.big { top:3px !important; height:9px; width:2px; background:#ffffffd0; }
+#compass .cN { top:0 !important; font:800 11px/18px system-ui, sans-serif; color:#ffd36b; text-shadow:0 1px 3px #000c; }
+#compass .cMark { top:14px !important; display:flex; flex-direction:column; align-items:center; }
+#compass .cMark i { font-style:normal; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:11px;
+  border:1.5px solid #fff; box-shadow:0 1px 4px #0008; }
+#compass .cMark small { margin-top:1px; font:700 10px/12px system-ui, sans-serif; color:#fff; text-shadow:0 1px 3px #000, 0 0 2px #000; white-space:nowrap; }
+#compass .cEdge { opacity:.85; }
+#compass .cEdge i { width:16px; height:16px; font-size:9px; }
+#compass .cMid { position:absolute; left:50%; top:10px; margin-left:-4px; border:4px solid transparent; border-top:5px solid #ffd36b; border-bottom:0; }
 
 #hud #mapView { position:fixed; inset:0; z-index:12; display:flex; gap:10px; align-items:stretch;
   padding:max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
@@ -51,4 +59,3 @@
 #mapView .mapList small { margin-left:auto; opacity:.6; font-size:10px; }
 #mapView .mapClose { position:absolute; right:max(10px, env(safe-area-inset-right)); top:max(10px, env(safe-area-inset-top)); width:44px; height:44px; border-radius:50%;
   background:rgba(16,26,38,.9); border:1px solid #ffffff44; font-size:18px; }
-#compass .cEdge { opacity:.8; }
