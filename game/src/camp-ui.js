@@ -1,3 +1,4 @@
+import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline, BAG, HOT, ITEMS, durability, PICK_MAX, REPAIR } from './inventory.js';
 import { RULES } from './world.js';
 import { remaining } from './survival.js';
@@ -119,6 +120,7 @@ export class CampUI {
     d.querySelector('.make').onclick = () => {
       if (fixing) {
         if (!this.inv.repair(repair)) return;
+        sfx('craft');
         this.toast('Кирка починена · ' + PICK_MAX + '/' + PICK_MAX);
         d.close();
         return;
@@ -143,6 +145,7 @@ export class CampUI {
     };
   }
   openCraft() {
+    sfx('page');
     this.recipes(this.inv.wornPick >= 0 ? 'repair' : this.selected);
   }
   interact() {
@@ -152,11 +155,12 @@ export class CampUI {
       if (t.why) return this.toast(t.why);
       const obj = this.survival.place(t, t.kind);
       if (!obj) return;
+      sfx('build', .73);
       this.view.sync();
       if (obj.kind === 'bedroll') this.rename(obj);
       else this.toast('Сундук установлен · 12 ячеек');
     } else if (t.kind === 'bedroll') this.rename(t);
-    else this.contents(t);
+    else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
   }
   remove(obj) {
     if (!this.survival.packUp(obj)) {

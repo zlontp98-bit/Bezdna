@@ -1,3 +1,4 @@
+import { sfx } from './audio-engine.js';
 import { UW } from './underworld.js';
 import { TEMPLE_FLOOR } from './valley-plan.js';
 import { buildTemple } from './temple-view.js';
@@ -63,8 +64,10 @@ export class Temple {
     const { toast, inv } = this.exp;
     if (t.bit) {
       s.bits |= t.bit;
+      sfx(s.bits === 3 ? 'gate' : 'seal', .84);
       toast(s.bits === 3 ? 'Врата сокровищницы открылись!' : 'Печать зажжена · 1/2');
     } else if (t.chest) {
+      if (!s.left) sfx('chest');
       const { left } = inv.collect(s.left ?? { glub: 12, gear: 2, rope_coil: 1, grip_resin: 1 });
       if (Object.keys(left).length) {
         s.left = left;

@@ -194,6 +194,7 @@ export class Expedition {
       if (n.id === 'twig') this.player.swingT = 0.35;
       sfx(n.id === 'twig' ? 'chop' : 'bellfruit');
     }
+    if (n.patch) sfx(n.id === 'stone' ? 'pebble' : n.id === 'shroom' ? 'shroom' : 'pick');
     this.toast(`+${got} ${ITEMS[n.id].icon} ${ITEMS[n.id].name}`);
   }
   tool() {
@@ -552,6 +553,7 @@ export class Expedition {
     this.ledger.close();
   }
   open() {
+    sfx('page');
     const log = this.ledger,
       s = this.state,
       step = s.step;
