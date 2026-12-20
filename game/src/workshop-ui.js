@@ -76,7 +76,7 @@ export class Workshop {
           rope_coil: 'Распусти лишнюю верёвку на волокна.'
         }[id], costLine(reward), plan.full ? 'Нет места' : 'Разобрать 1', !plan.slots);
       }
-      message ||= level === 1 ? 'Ищи бочки с ромбом у троп и на островах.' : 'Бонус зала · +1 Глуб за металлическую деталь';
+      message ||= level === 1 ? 'Ищи бочки с ромбом в храме и горах долины луча.' : 'Бонус зала · +1 Глуб за металлическую деталь';
     } else {
       for (const [id,s] of Object.entries(STUDIES)) {
         const done = this.known.includes(id), locked = s.level > level;

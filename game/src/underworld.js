@@ -10,6 +10,7 @@
 // Устройство: пол и стены — одна карта высот (сетка 3 м), свод — вторая. Плиты гор — отдельные сетки; их верх
 // «впечатан» в карту столкновений (сетка 1 м), так что по ним ходят и лезут по бокам как по стенам шахт
 // (terrainAt → uwSpace; лазание — solids.js mineRockIn). Свет свой: тёплый от луча, бирюзовый туман.
+import { RIDGES, ridgePoint } from './valley-plan.js';
 import * as THREE from '../vendor/three.min.js';
 import { fbm as fbm2 } from './noise.js';
 import { rng, n3 } from './minegen/fused.js';
@@ -93,7 +94,7 @@ function floorL(x, z, raw = false) {
   // карниз: полоса у стены на своей высоте
   const cy = raw ? null : cornY(th);
   if (cy !== null) { const rc = cornR(th, cy); if (r > rc - CORN.w && r < rc + 2) h = Math.max(h, cy); }
-  return h;
+  return 12 + (h-12)*sm(27,39,r);
 }
 // где стена поднимается до высоты y (для карниза) — по таблице углов
 const CR = new Map();
@@ -131,19 +132,18 @@ function gridH(A, x, z) {
 }
 
 // ---- горы как в PEAK: плиты кидаются в груду ----
-function slabGeo(Rn, ex, ey, ez, det) {
+function slabGeo(Rn, ex, ey, ez, det, ledge = false) {
   const g = new THREE.IcosahedronGeometry(1, det), p = g.attributes.position, n = 3.2 + Rn() * 1.6, sd = Rn() * 100;
-  const tx = (Rn() - 0.5) * 0.25, tz = (Rn() - 0.5) * 0.25;
+  const tx = (Rn() - 0.5) * (ledge ? .034 : .25), tz = (Rn() - 0.5) * (ledge ? .034 : .25);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const k = Math.pow(Math.abs(x) ** n + Math.abs(y) ** n + Math.abs(z) ** n, -1 / n);
     let X = x * k * ex, Y = y * k * ey, Z = z * k * ez;
-    if (Y > 0.6 * ey) Y = 0.6 * ey + (Y - 0.6 * ey) * 0.3;     // плоский верх с кромкой
+    if (Y > 0.6 * ey) Y = 0.6 * ey + (Y - 0.6 * ey) * (ledge ? .045 : .3);     // плоский верх с кромкой
     const w = 1 + 0.07 * (n3(x * 1.6 + sd, y * 1.6, z * 1.6, 3) - 0.5) * 2;
     X *= w; Z *= w; Y = Y * (Y > 0 ? 1 : w) + (Y > 0 ? X * tx + Z * tz : 0);
     p.setXYZ(i, X, Y, Z);
   }
-  smoothNormals(g);
   return g;
 }
 function smoothNormals(g) {
@@ -190,9 +190,31 @@ function pileMountains(Rn, det) {
   const C = 4, N = Math.ceil(EXT * 2 / C), hp = new Float32Array(N * N).fill(-1e9), geos = [], rocks = [];
   const gi = (x, z) => { const i = Math.floor((x + EXT) / C), j = Math.floor((z + EXT) / C); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
   const top = (x, z) => { const i = gi(x, z), g = gridH(FL, x, z) ?? 0; return Math.max(g, i < 0 ? -1e9 : hp[i]); };
-  const place = (x, z, ex, ey, ez, y, tilt) => {
-    const g = slabGeo(Rn, ex, ey, ez, det), ry = Rn() * TAU;
+  const place = (x, z, ex, ey, ez, y, tilt, { bearing, spire, scatter } = {}) => {
+    // Проходимые рёбра сохраняют один профиль на телефоне и на компьютере.
+    const g = slabGeo(Rn, ex, ey, ez, bearing == null ? det : 3, bearing != null);
+    const ry = bearing ?? Rn() * TAU;
+    if (spire) {
+      // Скальный зуб между двумя путями. Разломы наклонены в разные стороны.
+      const v = g.attributes.position;
+      for (let i=0; i<v.count; i++) {
+        const h = Math.max(0, v.getY(i) / ey);
+        const u = v.getX(i) / ex;
+        v.setXYZ(i, v.getX(i)*(1-h*.47), v.getY(i)+spire*u*h*13, v.getZ(i)*(1-h*.62)+spire*h*5);
+      }
+    }
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((Rn() - 0.5) * tilt, ry, (Rn() - 0.5) * tilt)));
+    // Подошва скал уходит в склон. Не оставляем зазоров под висящими осыпями.
+    if (scatter) {
+      const v = g.attributes.position;
+      for (let i = 0; i < v.count; i++) {
+        const f = sm(0.06, 0.68, -v.getY(i) / ey);
+        if (!f) continue;
+        const foot = gridH(FL, x + v.getX(i), z + v.getZ(i)) - y - 3;
+        v.setY(i, v.getY(i) + Math.min(0, foot - v.getY(i)) * f);
+      }
+    }
+    smoothNormals(g);
     g.translate(x, y, z); geos.push(g); rocks.push({ x, y, z, ex, ey, ez });
     const c = Math.cos(ry), s = Math.sin(ry);
     for (let dz = -ex; dz <= ex; dz += C) for (let dx = -ex; dx <= ex; dx += C) {
@@ -201,18 +223,43 @@ function pileMountains(Rn, det) {
       const i = gi(x + dx, z + dz); if (i >= 0) hp[i] = Math.max(hp[i], y + ey * 0.92);
     }
   };
-  for (const M of MTN) {
+  for (const [index,M] of MTN.entries()) {
+    // Несущие рёбра задают силуэт до расстановки осыпей. Камень уходит
+    // в склон до основания. Верхние полки плоские, бока остаются крутыми.
+    const axis=RIDGES[index];
+    const scale=[1,.9,.82][index], flip=index===1?-1:1;
+    const rib=(r,d,length,width,h,turn=0,spire=0)=>{
+      const [x,z]=ridgePoint(index,r,d*flip);
+      const summit=27+(h-27)*scale;
+      const halfHeight=Math.max(9,(summit-gridH(FL,x,z)+12)/1.52);
+      place(x,z,length,halfHeight,width,summit-.618*halfHeight,0,{bearing:-axis+turn*flip,spire});
+    };
+    rib(250,0,19,21,32);
+    rib(274,1,18,26,43,-.22);
+    rib(310,1,21,11,[101,88,117][index],.05,[1,-1.2,.72][index]);
+    for(const side of [-1,1]){
+      const hard=side===1;
+      rib(296,side*24,16,hard?10:15,hard?62:55,-side*.27);
+      rib(318,side*26,16,hard?9:14,hard?77:68,side*.18);
+      rib(340,side*17,15,14,83,side*.44);
+    }
+    rib(362,0,17,26,98,.12);
+    rib(381,0,14,17,113,-.24);
+    rib(398,0,14,21,127);
+    rib(414,0,12,16,139);
     const target = (x, z) => { let t = 0; for (const [da, rr, hh, w] of M.peaks) { const px = Math.cos(M.th + da) * rr, pz = Math.sin(M.th + da) * rr, q = Math.hypot(x - px, z - pz) / (w * 1.25); t = Math.max(t, hh * 1.1 * Math.exp(-q * q)); } return t; };
     let placed = 0;
-    for (let tries = 0; tries < 60000 && placed < 230; tries++) {
+    for (let tries = 0; tries < 60000 && placed < 165; tries++) {
       const a = M.th + (Rn() * 2 - 1) * M.w * 0.9, r = 250 + Rn() * (R - 250), x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (r > wallR(a) - 8) continue;
       const tg = target(x, z), cur = top(x, z);
       if (tg < 12 || cur > tg - 6 || Rn() > Math.pow((tg - cur) / tg, 0.5)) continue;
       const u = Rn(), L = u < 0.2 ? 70 + Rn() * 20 : u < 0.65 ? 38 + Rn() * 22 : 20 + Rn() * 14;
       const ex = L * (0.42 + Rn() * 0.16), ez = L * (0.32 + Rn() * 0.16), ey = Math.max(8, Math.min(tg - cur + 10, L * (0.3 + Rn() * 0.25)));
+      // Случайные массы не заслоняют обе стороны прохода.
+      if (Math.abs(Math.sin(a-axis)*r)<46+Math.max(ex,ez)*1.21) continue;
       let base = 1e9; for (const [ox, oz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) base = Math.min(base, top(x + ox * ex, z + oz * ez));
-      place(x, z, ex, ey, ez, Math.max(base, cur - ey * 0.4) + ey * (0.15 + Rn() * 0.3), 0.45);
+      place(x, z, ex, ey, ez, Math.max(base, cur - ey * 0.4) + ey * (0.15 + Rn() * 0.3), 0.45, { scatter: true });
       placed++;
     }
   }
@@ -223,7 +270,7 @@ function pileMountains(Rn, det) {
   }
   for (let n = 0, t = 0; n < 60 && t < 4000; t++) {
     const x = (Rn() * 2 - 1) * R, z = (Rn() * 2 - 1) * R, r = Math.hypot(x, z), th = Math.atan2(z, x);
-    if (r < 70 || r > 330 || MTN.some((M) => Math.abs(angD(th, M.th)) < M.w)) continue;
+    if (r < 158 || r > 330 || MTN.some((M) => Math.abs(angD(th, M.th)) < M.w)) continue;
     const s = 3 + Rn() * 7, y = Math.min(gridH(FL, x, z), gridH(FL, x + s, z), gridH(FL, x - s, z), gridH(FL, x, z + s), gridH(FL, x, z - s));
     place(x, z, s * 1.3, s * 0.7, s, y - s * 0.25, 0.4); n++;
   }
@@ -252,11 +299,25 @@ function uwMaterial(kind) {
         alb *= mix(mix(1.0, rk, ${kind === 'rock' ? '0.25' : '0.45'}), gr, up * ${kind === 'rock' ? '0.5' : '0.8'}) * 0.9 + 0.1;`}
         // свет луча: ближайшая точка на столбе луча
         vec3 bp = vec3(uBeamP.x, clamp(vW.y, uBeamP.y, uBeamP.y + 300.0), uBeamP.z);
-        vec3 L = bp - vW; float dl = length(L); L /= dl;
+        vec3 L = bp - vW; float dl = length(L); L /= max(.01,dl);
         float nd = smoothstep(-0.15, 0.6, dot(n, L));
         float fall = 1.0 / (1.0 + dl * dl / (380.0 * 380.0));
-        vec3 amb = mix(vec3(0.10, 0.17, 0.17), vec3(0.32, 0.44, 0.42), n.y * 0.5 + 0.5);
-        vec3 col = alb * (amb + vec3(1.0, 0.86, 0.62) * nd * fall * 1.5) * 1.15;
+        vec3 amb = mix(vec3(.21,.22,.35),vec3(.62,.67,.79),n.y*.5+.5);
+        float sun=max(0.,dot(n,normalize(vec3(.54,.77,-.34))));
+        amb+=vec3(.75,.51,.26)*sun*(.68+.32*sin(vW.x*.084+vW.z*.067));
+        // Боковой свет показывает кромки, на которых можно восстановить силы.
+        vec3 col = alb * (amb + vec3(1.0, 0.78, 0.52) * nd * fall * .85);
+        ${kind === 'rock' ? `
+        float band = vnoise(vW.xz*.033 + vW.y*.13);
+        float strata = fract(vW.y*.11+vW.x*.016+vW.z*.009+.28*band);
+        float seam = smoothstep(.62,.95,strata)*(1.-smoothstep(.95,1.,strata));
+        float ledge = smoothstep(.5,.83,n.y);
+        vec3 side = vec3(.90,.77,.71) * (.78+band*.58);
+        side += vec3(.98,.64,.28)*max(0.,dot(n,normalize(vec3(-.72,.43,.65))));
+        col += alb * mix(side, vec3(.71,.64,.31),ledge)*.59;
+        col *= mix(.78,1.24,rk) * (1.-.2*seam*(1.-ledge));
+        col *= mix(vec3(.77,.85,.98),vec3(1.,.94,.76),band);
+        ` : ''}
         gl_FragColor = vec4(applyFog(col, vW), 1.0);
       }`,
   });
@@ -300,7 +361,7 @@ function gridGeo(A, down, trim) {
     let c;
     if (down) { const q = 0.07 + 0.04 * v; c = [q * 0.8, q * 1.1, q * 1.15]; }
     else {
-      const grass = [0.12 + 0.06 * v, 0.36 + 0.1 * v, 0.12], rock = [0.11 + 0.04 * v, 0.15 + 0.04 * v, 0.16 + 0.04 * v];
+      const grass = [0.17 + 0.12 * v, 0.35 + 0.18 * v, 0.12 + .04*v], rock = [0.11 + 0.04 * v, 0.15 + 0.04 * v, 0.16 + 0.04 * v];
       const gk = sm(0.72, 0.86, ny) * (1 - sm(110, 150, y));
       c = rock.map((q, i) => q + (grass[i] - q) * gk);
       const cap = sm(0.8, 0.9, ny) * sm(60, 90, y);
@@ -380,7 +441,7 @@ export function generateUnderworld() {
     const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], ny = nor[i * 3 + 1], mn = n3(x * 0.08, y * 0.08, z * 0.08, 9);
     const up = sm(0.5 + 0.2 * mn, 0.6 + 0.2 * mn, ny), v = 0.9 + 0.2 * n3(x * 0.03, y * 0.03, z * 0.03, 5), under = 0.55 + 0.45 * sm(-0.6, 0.1, ny);
     const dim = 1 - 0.3 * sm(250, R, Math.hypot(x, z));
-    const side = [0.1 * v * under, 0.15 * v * under, 0.16 * v * under], cap = [0.17 * v, 0.42 * v, 0.14 * v];
+    const side = [0.24 * v * under, 0.21 * v * under, 0.255 * v * under], cap = [0.17 * v, 0.42 * v, 0.14 * v];
     col.set(side.map((q, k) => (q + (cap[k] - q) * up) * dim), i * 3);
   }
   const rg = new THREE.BufferGeometry();
@@ -395,7 +456,7 @@ export function generateUnderworld() {
   }
   for (let k = 0; k < (LITE ? 700 : 1500); k++) {
     const x = (Rn() * 2 - 1) * R, z = (Rn() * 2 - 1) * R, y = gridH(FL, x, z);
-    if (y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
+    if (Math.hypot(x,z)<29 || y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
     fern(Rn, x, y - 0.1, z, 1 + Rn() * 1.6, lv);
   }
   { const g = new THREE.BufferGeometry(), lp = new Float32Array(lv), nn = new Float32Array(lv.length), lc = new Float32Array(lv.length);
@@ -403,15 +464,6 @@ export function generateUnderworld() {
     for (let i = 0; i < lv.length / 3; i++) { const t = (i % 15) / 15, v = 0.8 + 0.4 * (((i / 30 | 0) * 2654435761 >>> 0) % 997) / 997; lc.set([(0.09 + 0.08 * t) * v, (0.27 + 0.14 * t) * v, (0.07 + 0.04 * t) * v], i * 3); }
     g.setAttribute('position', new THREE.BufferAttribute(lp, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(lc, 3));
     pack('leaf', toWorld(g)); }
-  // руины под лучом: кольцо столбов (их верх — тоже в карту столкновений)
-  { const gs = [];
-    for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, x = Math.cos(a) * 26, z = Math.sin(a) * 26, h = 6 + Rn() * 12, g = new THREE.BoxGeometry(2.4, h, 2.4).toNonIndexed(); g.rotateY(a); g.translate(x, gridH(FL, x, z) + h / 2 - 0.5, z); gs.push(g); }
-    let m = 0; for (const g of gs) m += g.attributes.position.count;
-    const p2 = new Float32Array(m * 3); o = 0; for (const g of gs) { p2.set(g.attributes.position.array, o * 3); o += g.attributes.position.count; }
-    stampTris(p2);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p2, 3)); g.computeVertexNormals();
-    const c2 = new Float32Array(m * 3); for (let i = 0; i < m; i++) c2.set([0.42, 0.4, 0.34], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c2, 3));
-    pack('rock', toWorld(g)); }
   // подъёмы: светящийся мох по краю щели (подсказка, как в пещере)
   { const gs = [];
     for (const E of EXITS) {
@@ -466,11 +518,11 @@ function buildBeam() {
       fragmentShader: 'uniform vec3 uC; uniform float uO; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(uC * f * uO * (0.55 + 0.45 * vU.y), 1.0); }' });
     const me = new THREE.Mesh(g, m); me.position.set(UW.CX + BEAM.x, UW.Y0 + bot + h / 2, UW.CZ + BEAM.z); me.renderOrder = 5; g0.add(me);
   };
-  mk(16, 13, 1.1, 0xfff2d0); mk(34, 26, 0.32, 0xffe6b0); mk(70, 52, 0.1, 0xffdca0);
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(90, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  mk(1.8, 2.8, .27, 0xfff8d1); mk(4, 8, .115, 0xffdf8f); mk(10, 16, .052, 0xffce88);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(16, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'varying vec2 vU; void main(){ float d = length(vU - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * pow(max(0.0, 1.0 - d), 3.0) * 0.45, 1.0); }' }));
-  pool.rotation.x = -Math.PI / 2; pool.position.set(UW.CX + BEAM.x, UW.Y0 + bot + 3.2, UW.CZ + BEAM.z); g0.add(pool);
+  pool.rotation.x = -Math.PI / 2; pool.position.set(UW.CX + BEAM.x, UW.Y0 + bot + 3.88, UW.CZ + BEAM.z); g0.add(pool);
   return g0;
 }
 

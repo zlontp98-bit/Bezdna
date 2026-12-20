@@ -3,7 +3,7 @@ import { loadGLB } from './glb.js';
 import * as T from '../vendor/three.min.js';
 import { GRIP_HEIGHT, shootSkin, branchPoint } from './grove.js';
 import { LITE, mat } from './shaders.js';
-import { VALLEY_LAYER, uwGround } from './underworld.js';
+import { VALLEY_LAYER, uwGround, UW } from './underworld.js';
 import { mulberry32, lerp, clamp } from './noise.js';
 
 const { sin, cos, PI } = Math,
@@ -599,7 +599,10 @@ export function buildGroveView(scene, layout) {
   const root = new T.Group(),
     material = groveMaterial(),
     ico = leafCluster();
-  const leaves = layout.trees.map(crowns);
+  // Прореживаем низкие кроны над лестницей, сохраняя физические ветви.
+  const leaves = layout.trees.map(tree => crowns(tree).filter(({ pos, size }) =>
+    pos.y - UW.Y0 > 34 || pos.x < UW.CX || pos.x > UW.CX + 64 || Math.abs(pos.z - UW.CZ) > size + 8
+  ));
   const far = layout.trees.map((tree, i) => distantTree(tree, material, ico, leaves[i]));
   root.add(...far);
   const ranges = [],

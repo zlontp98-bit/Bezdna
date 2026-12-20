@@ -224,7 +224,7 @@ async function build() {
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
   // Выбираем места до загрузки срубленных деревьев и построек, чтобы мешок оставался на месте.
-  salvage = new Salvage(scene, player, world, toast, STACKS, flora.colliders.concat(camp.colliders));
+  salvage = new Salvage(travelers, player, world, toast);
   wood = new Woodcutter(scene, flora.trees, player, inv, toast, world);
   // облик героя: цвет и пробная броня, выбор запоминается
   const look = { color: +store.get('bezdna.color', SKIN_COLORS[0]) };
@@ -255,7 +255,7 @@ async function build() {
   workshop = new Workshop($('workshop'), inv, world, player);
   picks = new Pickups(scene, 'pebble', flora.pebbles, flora.rockGeo, player, inv, world, toast);
   berries = new Pickups(scene, 'bush', flora.berryBushes, flora.berryGeo, player, inv, world, toast);
-  chest = new Chests(scene, STACKS, flora.trees.concat(salvage.sites), player, world, toast);
+  chest = new Chests(scene, STACKS, flora.trees, player, world, toast);
   mine = new Miner(scene, flora.boulders, flora.rockGeo, player, inv, world, toast);
   deep = new Deep(scene, deepPlan, player, inv, world, toast);
   player.slickAt = caveSlick;   // гладкие скаты в пещере (05.12)
@@ -319,11 +319,11 @@ function updateHud(dt) {
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
   const broken = inv.held?.id === 'pickaxe' && !durability(inv.held);
   act = player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' :
-    campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : starter.remTarget ? 'remains' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
+    campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : wood.target ? 'chop' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : '';
   setCls('chop', 'show', !!act);
   setCls('chop', 'bad', (act === 'build' && !!base.why) || (act === 'camp' && !!campView.target.why));
   const loot = salvage.target?.stage === 'loot';
-  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'repair' ? 'Починить кирку' : act === 'expedition' ? expedition.actionHint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
+  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
   if (el('contextHint').hidden !== !hint) el('contextHint').hidden = !hint;
   setText('contextHint', hint);

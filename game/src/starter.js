@@ -1,3 +1,6 @@
+import { CAMPS } from './valley-plan.js';
+import { valleySite } from './valley-sites.js';
+import { UW, uwInside } from './underworld.js';
 import * as THREE from '../vendor/three.min.js';
 import { propMaterial } from './flora.js';
 import { groundAt, rockAt, climbRockAt, addCyl, addBox, removeSolid } from './solids.js';
@@ -9,6 +12,7 @@ import { U, GLOW_N } from './shaders.js';
 import { loadGLB } from './glb.js';
 import { sfx } from './sound.js';
 import { createGlowPebbleLight } from './glow-pebble-light.js';
+const PACK_WAIT = 5 * 60000;
 
 // СТАРТОВЫЕ НАХОДКИ (05.12, набор Андрюхи): семь вещей в рюкзаках у останков прошлых искателей
 // у озера и в первых ходах после него. Рюкзак — у скелета из его модели «Last Camp» (глубже — мшистый).
@@ -276,6 +280,15 @@ export class Starter {
   // ---------- останки ----------
   placeRemains() {
     if (!this.models) return;
+    const { x, y, z } = this.player.pos;
+    if (!this.valleyCamps && uwInside(x,z,y)) {
+      this.valleyCamps = true;
+      CAMPS.forEach((site, i) => {
+        const spot = valleySite(site);
+        if (spot) this.addRemains({ id: 'valley-' + i, moss: true },
+          { ...spot, face: Math.atan2(UW.CX-spot.x, UW.CZ-spot.z) });
+      });
+    }
     const caveOk = caveProgress() >= 1;
     for (const sp of SPOTS) {
       if (sp.placed || (sp.cave && !caveOk)) continue;
@@ -336,7 +349,7 @@ export class Starter {
     // рюкзак (справа от скелета) — точка, к которой подходим
     const bp = new THREE.Vector3(0.5, 0.25, 0.04).applyMatrix4(root.matrixWorld); r.bx = bp.x; r.bz = bp.z;
     const st = this.S.rem[sp.id];
-    if (st && st.opened) this.setFlap(r, 1);
+    if (st?.opened) { r.opened = true; this.setFlap(r, 1); }
     // огонёк фонаря у скелета: тусклый тёплый свет
     const lp = new THREE.Vector3(-0.84, 0.3, 0.17).applyMatrix4(root.matrixWorld);
     const e = { x: lp.x, y: lp.y, z: lp.z, r: 4.5, k: 0.5, col: [1.0, 0.55, 0.22] }, gl = this.deep._gl;
@@ -372,12 +385,25 @@ export class Starter {
     };
     const a = pick(-1), out = { [STARTER_IDS[a]]: 1 };
     if (Math.random() < SECOND) out[STARTER_IDS[pick(a)]] = 1;
+    if (id.startsWith('valley-')) out.glub = 2;
     return out;
+  }
+  refreshPack(r, now) {
+    const st = this.S.rem[r.id];
+    if (!st || Object.keys(st.left).length) return;
+    if (!st.ready) { st.ready = now + PACK_WAIT; this.save(); } // старые сохранения
+    if (now < st.ready) return;
+    delete this.S.rem[r.id];
+    r.opened = r.opening = false;
+    this.setFlap(r, 0);
+    this.save();
   }
   open() {
     const r = this.remTarget;
     if (!r) return;
+    this.refreshPack(r, Date.now());
     let st = this.S.rem[r.id];
+    if (st?.ready) return this.toast(this.remHint);
     if (!st) { st = this.S.rem[r.id] = { opened: true, left: this.roll(r.id) }; this.save(); }
     if (!r.opened) { r.opening = true; r.t = 0; r.opened = true; sfx('chest', 0.6); }
     const got = [], left = [];
@@ -386,6 +412,7 @@ export class Starter {
       if (n - over > 0) got.push(`${ITEMS[id].icon} ${ITEMS[id].name}${n - over > 1 ? ' ×' + (n - over) : ''}`);
       if (over > 0) { st.left[id] = over; left.push(ITEMS[id].name); } else delete st.left[id];
     }
+    if (!left.length) st.ready = Date.now() + PACK_WAIT;
     this.save();
     if (got.length) this.toast(`+ В рюкзаке: ${got.join(', ')}${left.length ? ' · не влезло, осталось в рюкзаке' : ''}`);
     else if (left.length) this.toast('Инвентарь полон — вещи остались в рюкзаке');
@@ -656,7 +683,11 @@ export class Starter {
     const pl = this.player, p = pl.pos;
     // У деталей рюкзаков отключён frustumCulled. Отсекаем всю группу
     // за пределами видимости, особенно при переходе в боковой зал.
-    for (const r of this.rems) r.root.visible = Math.hypot(p.x-r.x, p.y-r.y, p.z-r.z) < 100;
+    const now = Date.now();
+    for (const r of this.rems) {
+      r.root.visible = Math.hypot(p.x-r.x, p.y-r.y, p.z-r.z) < 100;
+      if (r.root.visible && r.opened) this.refreshPack(r, now);
+    }
     // ближайший рюкзак
     let best = null, bd = 1.7;
     if (pl.grounded && !pl.climbing && !pl.swimming) for (const r of this.rems) {
@@ -664,6 +695,8 @@ export class Starter {
       if (d < bd && Math.abs(r.y - p.y) < 1.5) { bd = d; best = r; }
     }
     this.remTarget = best;
+    const ready = best && this.S.rem[best.id]?.ready;
+    this.remHint = ready ? 'Пусто · ещё ' + Math.ceil((ready-now)/1000) + ' с' : 'Обыскать рюкзак';
     for (const r of this.rems) if (r.opening) { r.t += dt; const k = Math.min(1, r.t / 0.8); this.setFlap(r, 1 - (1 - k) ** 3); if (k >= 1) r.opening = false; }
     this.aim(camera);
     this.stepProj(dt);

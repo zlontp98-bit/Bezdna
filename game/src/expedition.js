@@ -1,3 +1,5 @@
+import { valleyFlora } from './valley-flora.js';
+import { Temple } from './temple.js';
 import { groveLayout, registerGrove, beginRide, canReachVine, REGROW, resinFor, RESINS } from './grove.js';
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
@@ -97,6 +99,8 @@ export class Expedition {
     this.stock = true;
     const grove = (this.grove = groveLayout(UW.CX, UW.CZ, uwGround));
     registerGrove(grove);
+    this.temple = new Temple(this);
+    this.plants = valleyFlora(this);
     this.canopy = buildGroveView(this.scene, grove);
     if (this.state.groveSeed == null) {
       this.state.groveSeed = Math.floor(Math.random() * 4294967296);
@@ -243,6 +247,7 @@ export class Expedition {
     return (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1);
   }
   act() {
+    if (this.temple?.target) return this.temple.act();
     const { player: p } = this;
     if (p.ride) {
       p.ride.release = true;
@@ -326,7 +331,7 @@ export class Expedition {
       const col = (n.color ??= new T.Color(hues[n.id])),
         leaf = n.id === 'fiber' || n.id === 'pollen';
       const size = distance < 2.65 ? 1.12 : 1;
-      if (n.groveIndex == null)
+      if (n.groveIndex == null && !n.patch)
         for (let j = -2; j <= 2; j++) {
           const a = j * 2.39 + z;
           const h = leaf ? 0.64 : 0.44;
@@ -471,9 +476,16 @@ export class Expedition {
               : !this.near && id === 'bellfruit'
                 ? 'Съесть'
                 : '';
+    if (this.near?.patch) this.actionHint = 'Собрать · ' + ITEMS[this.near.id].name;
     if (this.flower >= 0) {
       this.icon = '🌺';
       this.actionHint = 'Коснуться цветка';
+    }
+    this.plants?.(p, this.valley, Date.now());
+    const target = this.temple?.update();
+    if (target) {
+      this.icon = target.icon;
+      this.actionHint = target.hint;
     }
     if (!show) return;
     const inGrove = this.valley && this.grove?.trees.some((t) => Math.hypot(p.x - t.x, p.z - t.z) < 44);
@@ -481,7 +493,7 @@ export class Expedition {
     const byMother =
       this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < (p.y > mother.y + 85 ? 60 : 44);
     const rise = byMother ? Math.max(0, Math.round(p.y - mother.y)) : 0;
-    const title = byMother
+    const title = this.temple?.near ? 'Храм двух печатей' : byMother
       ? 'Материнское дерево · ' + rise + ' м'
       : inGrove
         ? 'Роща у луча'
@@ -496,7 +508,7 @@ export class Expedition {
               ? 'Жилая поляна'
               : 'Долина луча'
             : 'Журнал';
-    const hint =
+    const hint = this.temple?.near ? this.temple.guide :
       this.flower >= 0
         ? 'Цветок памяти · ' + this.flowerCount() + '/3'
         : this.player.ride
@@ -583,6 +595,11 @@ export class Expedition {
         'Для подъёма направь стик в стену и нажми ладонь. Для спуска остановись у края и нажми ладонь. На клавиатуре хват — E, действие — F.'
       );
     } else if (this.valley) {
+      line('p', 'Зажги печати во дворе и на галерее. За воротами ждёт сундук. Бочки ищи в храме и на трёх горных гребнях. Пустые рюкзаки у скелетов пополняются за 5 минут.');
+      action('К воротам храма', () => {
+        const x = UW.CX + 31;
+        this.travel([x, uwGround(x, UW.CZ), UW.CZ], Math.PI / 2, -0.07);
+      });
       line(
         'p',
         'Дома можно ставить в 80–145 м от луча. Выбери в крафте спальник или сундук и поставь на ровное место. Вход в разлом — с поляны.'

@@ -61,11 +61,14 @@ export function shapeTree(tree, ground, mother) {
     // Над последней развилкой чуть сглаживаем внутреннюю кромку для хвата.
     const start = tree.bole.length - 9;
     tree.bole = tree.bole.map(([x, z, r, ...folds], i) => [
-      x,
-      z,
+      x * cos(tree.angle) - z * sin(tree.angle),
+      x * sin(tree.angle) + z * cos(tree.angle),
       r,
-      ...folds.map((v, j) => {
-        const facing = cos((j * 2 * PI) / folds.length - 2.36);
+      ...folds.map((_, j) => {
+        // Поворот рощи кратен одному сектору коры, сохраняем выступы под хват.
+        const k = Math.round(folds.length * tree.angle / (2 * PI));
+        const v = folds[(j + folds.length - k) % folds.length];
+        const facing = cos((j * 2 * PI) / folds.length - tree.angle - 2.36);
         return v * Math.min(1, Math.max(0, 1.5 - 2 * facing, start - i));
       }),
     ]);
@@ -75,7 +78,7 @@ export function shapeTree(tree, ground, mother) {
   tree.forks = [];
   // Две цепочки развилок над старыми маршрутами. Основной путь идёт
   // вдоль обращённой к лучу стороны, второй обходит дерево сзади.
-  const heading = mother ? PI * 0.75 : tree.arms[0].angle;
+  const heading = tree.arms[0].angle;
   if (mother)
     for (const [i, h] of [69, 76, 82, 89, 95, 102, 109, 115, 121, SUMMIT].entries()) {
       const back = i % 2 === 0;
@@ -118,7 +121,7 @@ export function shapeTree(tree, ground, mother) {
         x: c.x,
         z: c.z,
         y: tree.y + h,
-        angle: 0.64 + 0.22 * cos(i * 1.6),
+        angle: tree.angle + 0.64 + 0.22 * cos(i * 1.6),
         base: c.r - 2.7,
         tier: 19 + i,
         width: 7 - h * 0.016,
@@ -211,7 +214,7 @@ export function limbPoint(b, t, s = 0, h = 0) {
 // попадают в skin до создания меша и карты столкновений.
 export function spreadForks(tree, id) {
   const cap = section(tree, tree.height);
-  const a = tree.mother ? 3.84 : id < 4 ? tree.angle + 3.15 : tree.arms[0].angle + 1.16;
+  const a = tree.mother ? tree.angle + 3.84 : id < 4 ? tree.angle + 3.15 : tree.arms[0].angle + 1.16;
   const twin = tree.mother || id === 6 || id === 13;
   const reach = tree.mother ? 45 : 32;
   const limb = (angle, length, rise, bend) => ({
@@ -242,7 +245,7 @@ export function spreadForks(tree, id) {
   }
   tree.forks.push({ ...limb(a + 1.52, id < 4 ? 28 : 37, 2.8, -4.1), run: 6.6 });
   tree.forks.push({ ...limb(a + (id < 4 ? 3.15 : 3.72), id < 4 ? 20 : 33, 0.9, 2.9), run: 7.8 });
-  if (tree.mother) tree.forks.push(limb(1.08, 39, 5.8, -6.4));
+  if (tree.mother) tree.forks.push(limb(tree.angle + 1.08, 39, 5.8, -6.4));
   // Две крупные кроны на разных высотах. Точки входа растут из
   // уже проходимых плеч и не перекрывают подход к стволу.
   if (tree.mother) {
@@ -252,7 +255,7 @@ export function spreadForks(tree, id) {
     ]) {
       const arm = tree.arms[tier];
       const [x, y, z] = limbPoint(arm, 0.69);
-      tree.forks.push({ ...limb(dir, len, 5, bend), x, y, z, base: 0, width: 6.7, run, leader: true });
+      tree.forks.push({ ...limb(dir + tree.angle, len, 5, bend), x, y, z, base: 0, width: 6.7, run, leader: true });
     }
   }
   // Небольшое число боковых ответвлений, без сетки площадок.

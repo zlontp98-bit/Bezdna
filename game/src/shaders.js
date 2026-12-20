@@ -233,6 +233,13 @@ vec3 applyFog(vec3 c, vec3 w){
   if (uUW.w > 0.5) {
     float ld0 = distance(w, uLure.xyz);
     c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * 0.4;
+    if(distance(w.xz,uUW.xy)<uUW.z){
+      float glow=exp(-length(w.xz-uUW.xy)*.018);
+      vec3 haze=mix(vec3(.42,.51,.72),vec3(.97,.73,.51),glow*.84);
+      c=(c-vec3(.16)) * vec3(1.07,1.02,1.04)+vec3(.18,.155,.18);
+      c+=glow*vec3(.07,.034,.006);
+      return grade(mix(max(c,vec3(.018)), haze, 1.-exp(-d*.0039)));
+    }
     return grade(mix(c, vec3(0.31, 0.54, 0.52), 1.0 - exp(-d * 0.0021)));
   }
 #ifdef WET

@@ -40,7 +40,7 @@ export function groveLayout(cx, cz, ground) {
   }
   const links = [];
   // Луч и кольцо застройки (80–145 м) оставляем свободными.
-  for (let i = 0; i < 4; i++) plant((i * PI) / 2, 54);
+  for (let i = 0; i < 4; i++) plant((i * PI) / 2 + (6 * PI) / 32, 54);
   for (let i = 0; i < 4; i++) {
     const a = trees[i],
       b = trees[(i + 1) % 4];
@@ -126,7 +126,7 @@ export function groveLayout(cx, cz, ground) {
         // Плавно раскрываем веер ветвей, сохраняя подход от ствола и лианы.
         const turn = sin(1.87 * b.tier + 0.38 * tree.seed);
         b.sweep = (tree.mother ? 12 : 7) * turn;
-        if (tree.mother && cos(b.angle) < 0) b.length += 7;
+        if (tree.mother && cos(b.angle - tree.angle) < 0) b.length += 7;
         b.rise += Math.max(0, cos(b.tier * 2.34)) * (tree.mother ? 5 : 3);
         if (id < 4) {
           if (cos(b.angle - tree.angle) > 0.15) b.sweep *= 0.34;

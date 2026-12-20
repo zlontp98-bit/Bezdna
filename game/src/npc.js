@@ -235,7 +235,7 @@ export class Settlement {
     if (!this.salvage.paid) {
       const n = Math.min(3, Object.keys(this.salvage.sites).length);
       const full = n === 3 && !this.inv.planExchange({}, CONTRACT).slots;
-      const label = n < 3 ? `Разбей бочки в трёх местах · ${n}/3` : full ? 'Освободи место под награду' : 'Забрать награду';
+      const label = n < 3 ? `Разбей бочки в долине луча · ${n}/3` : full ? 'Освободи место под награду' : 'Забрать награду';
       acts.push({ label: `${label}  ·  ${CONTRACT.log} 🪵  ${CONTRACT.stone} 🪨`, can: n === 3 && !full,
         run: () => this.world.send({ type: 'contract' }) });
     }
