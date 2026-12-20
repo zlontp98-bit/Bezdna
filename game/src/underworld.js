@@ -526,6 +526,37 @@ function buildBeam() {
   return g0;
 }
 
+// ---- карта травы долины: та же трава-ковёр, что наверху (flora.js buildGrass), но по полу долины ----
+// RGBA half: r — высота пола ОТ уровня долины (Y0; в half-float мировые −526 м огрубились бы до полуметра),
+// g — густота: трава на пологом полу, не на камнях гор, не у луча и не под низким сводом.
+// Ячейка ≈ 2 м, центры ячеек — как у LinearFilter текстуры (−EXT + (i + 0.5)·cell).
+export function valleyGrassMap() {
+  if (!UW.ready) return null;
+  if (UW.grassTex) return UW.grassTex;
+  const N = 512, cell = (2 * EXT) / N, data = new Uint16Array(N * N * 4), half = THREE.DataUtils.toHalfFloat;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -EXT + (i + 0.5) * cell, z = -EXT + (j + 0.5) * cell, o = (j * N + i) * 4;
+    const g = gridH(FL, x, z), c = gridH(CE, x, z);
+    let d = 0;
+    if (g !== null && c !== null && x + UW.CX > JX + 3 && c - g > 2.5 && Math.hypot(x, z) < R - 4) {
+      // крутизна пола по соседям сетки (как у цвета пола: трава только где пол пологий)
+      const e = 1.5, gx = (gridH(FL, x + e, z) - gridH(FL, x - e, z)) / (2 * e), gz = (gridH(FL, x, z + e) - gridH(FL, x, z - e)) / (2 * e);
+      const ny = 1 / Math.hypot(gx, 1, gz);
+      d = sm(0.62, 0.8, ny) * (1 - sm(100, 140, g));      // как трава на текстуре пола (uwMaterial: up)
+      // на камнях гор и у их подножия — нет (камень выше пола хотя бы в одной точке рядом)
+      for (const [dx, dz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (rockTop(x + dx, z + dz) > g + 0.1) { d = 0; break; }
+      d *= sm(BEAM.r + 2, BEAM.r + 8, Math.hypot(x - BEAM.x, z - BEAM.z));   // у подножия луча — светлая площадка
+      if (d > 0 && slotAt(x, z)) d = 0;
+    }
+    data[o] = half(g ?? 0); data[o + 1] = half(d); data[o + 2] = 0; data[o + 3] = 0;
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  UW.grassTex = tex; UW.grassExt = EXT;
+  return tex;
+}
+
 // ---- столкновения: пол под точкой (мир). undefined — не наша область; null — стена (как у пещеры) ----
 export function uwInside(x, z, y) {
   if (!UW.ready || y > UW.Y0 + CEIL + 110 || y < UW.Y0 - 80) return false;
