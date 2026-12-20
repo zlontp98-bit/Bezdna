@@ -167,7 +167,12 @@ export function buildHands() {
       const ac = renderer.autoClear;
       renderer.autoClear = false;
       renderer.clearDepth();
+      // В долине у луча и в экспедиции камера видит только свои слои (main.js: camera.layers.set(...)),
+      // а руки лежат в слое 0 — без этого от первого лица там пропадали руки с инструментом.
+      const mask = camera.layers.mask;
+      camera.layers.mask = 1;
       renderer.render(hs, camera);
+      camera.layers.mask = mask;
       renderer.autoClear = ac;
     },
     // вещь в правой руке от первого лица (стартовые находки, starter.js): своя модель с картой атласа;

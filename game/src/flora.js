@@ -681,6 +681,9 @@ function rockSolid(geo, m, t) {
 // игрока, поэтому их число не зависит от размера мира. Высоту берут из текстуры.
 const GRASS_VS = /* glsl */ `
   uniform sampler2D uHmap; uniform vec3 uCenter, uPlayer; uniform float uS;
+  #ifdef VALLEY
+    uniform sampler2D uVmap; uniform vec4 uVG; uniform vec3 uVTint; // долина у луча: центр x, z, полуширина карты, уровень пола
+  #endif
   attribute vec4 aOff;
   varying vec3 vW; varying vec3 vC; varying float vSh;
   const float GRASS_H = 0.68;
@@ -690,10 +693,16 @@ const GRASS_VS = /* glsl */ `
     // за краем ковра (почти четверть травинок) — сразу выходим, без выборок из текстур:
     // на телефонах выборка текстуры в вершинном шейдере дорогая
     if (dist > uS*0.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); vW = vec3(0.0); vC = vec3(0.0); vSh = 0.0; return; }
-    vec2 hm = texture2D(uHmap, base/(2.0*uExt)+0.5).rg;
     float fade = smoothstep(uS*0.5, uS*0.30, dist);
-    float e = max(abs(base.x), abs(base.y));
-    float k = hm.g * fade * step(e, uExt-1.0);
+    #ifdef VALLEY
+      vec2 hm = texture2D(uVmap, (base - uVG.xy)/(2.0*uVG.z)+0.5).rg;
+      hm.r += uVG.w;
+      float k = hm.g * fade;
+    #else
+      vec2 hm = texture2D(uHmap, base/(2.0*uExt)+0.5).rg;
+      float e = max(abs(base.x), abs(base.y));
+      float k = hm.g * fade * step(e, uExt-1.0);
+    #endif
     // травинки там, где травы нет, и за кадром не считаем вовсе — это большая часть ковра
     vec4 cb = projectionMatrix * viewMatrix * vec4(base.x, hm.r + 0.5, base.y, 1.0);
     float lim = cb.w * 1.15 + 1.5;
@@ -713,7 +722,10 @@ const GRASS_VS = /* glsl */ `
     vec2 dir = vec2(cos(a), sin(a));
     float y = position.y;
     #ifdef FLOWER
-      k *= step(0.5, k) * smoothstep(60.0, 40.0, -hm.r);
+      k *= step(0.5, k);
+      #ifndef VALLEY
+        k *= smoothstep(60.0, 40.0, -hm.r);
+      #endif
       float hgt = (0.42 + 0.3*aOff.w) * k;
       vec3 p = vec3(base.x, hm.r, base.y) + vec3(position.x*dir.x - position.z*dir.y, 0.0, position.x*dir.y + position.z*dir.x) * k;
       p.y += y * hgt;
@@ -734,13 +746,21 @@ const GRASS_VS = /* glsl */ `
     p.xz += bend * y * y * hgt;
     p.y -= dot(bend, bend) * y * hgt * 0.35;
     vW = p;
-    vec3 g = grassCol(vec3(base.x, hm.r, base.y));
+    #ifdef VALLEY
+      vec3 g = grassCol(vec3(base.x, 0.0, base.y)) * uVTint; // в долине — зелень как наверху, под цвет её пола
+    #else
+      vec3 g = grassCol(vec3(base.x, hm.r, base.y));
+    #endif
     #ifdef FLOWER
       vC = mix(g*0.8, color * (0.66 + 0.46*y), step(0.62, y));
     #else
       vC = g * mix(0.78, 1.25, y) * mix(vec3(0.85,1.0,1.13),vec3(1.12,1.02,0.9),aOff.w) + vec3(0.07,0.06,-0.02)*y*y;
     #endif
-    vSh = shadowAt(base);
+    #ifdef VALLEY
+      vSh = 1.0;
+    #else
+      vSh = shadowAt(base);
+    #endif
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const GRASS_FS = /* glsl */ `
@@ -796,6 +816,7 @@ export function buildGrass(scene, count, lite = false) {
     m.frustumCulled = false;
     scene.add(m);
     out.grass = g;
+    out.meshes = [m];
   }
   // Венчик чашей из пяти лепестков. Вдвое меньше цветов, столько же треугольников.
   {
@@ -827,7 +848,25 @@ export function buildGrass(scene, count, lite = false) {
     m.frustumCulled = false;
     scene.add(m);
     out.flowers = g;
+    out.meshes.push(m);
   }
+  // Тот же ковёр травы и цветов в долине у луча: те же травинки (общая геометрия — густота меняется сразу у обоих),
+  // но высота и где расти — из карты пола долины (underworld.js valleyGrassMap). Слой — только долины.
+  out.addValley = (scene2, tex, g4, layer) => {
+    const uni = { uS: { value: S }, uVmap: { value: tex }, uVG: { value: new THREE.Vector4(...g4) }, uVTint: { value: new THREE.Vector3(1.0, 1.08, 0.95) } };
+    out.valley = out.meshes.map((src) => {
+      const flower = src.material.defines && src.material.defines.FLOWER;
+      const m = new THREE.Mesh(src.geometry, mat({
+        uniforms: uni, defines: flower ? { FLOWER: 1, VALLEY: 1 } : { VALLEY: 1 }, vertexColors: !!flower,
+        vertexShader: GRASS_VS, fragmentShader: GRASS_FS, side: THREE.DoubleSide,
+      }));
+      m.frustumCulled = false; m.layers.set(layer); m.visible = false;
+      scene2.add(m);
+      return m;
+    });
+    out.valleyTint = uni.uVTint.value;
+  };
+  out.showValley = (on) => { if (out.valley) for (const m of out.valley) m.visible = on; };
   out.setDensity = (k) => {
     out.grass.setDrawRange(0, Math.floor(count * k) * out.grass.userData.per);
   };

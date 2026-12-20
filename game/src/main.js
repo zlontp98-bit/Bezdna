@@ -35,7 +35,7 @@ import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick, ca
 import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
 import { inRift } from './minegen/rift.js';
-import { UW, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER } from './underworld.js';
+import { UW, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -853,6 +853,9 @@ function frame(now) {
     // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
     const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
     const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
+    // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
+    if (UW.ready && !grass.valley) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
+    grass.showValley(inUW && !expedition.inside);
     if (expedition.inside || (expedition.valley && inUW)) {
       U.uUW.value.w=1;
       travelers.traverseVisible(o=>o.layers.enable(L_TRAVELERS));
