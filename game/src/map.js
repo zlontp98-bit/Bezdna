@@ -87,7 +87,7 @@ export class GameMap {
   buildDom(hud) {
     const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
     this.btn = $('<button id="mapBtn" class="glass" aria-label="Карта">🗺️</button>');
-    this.comp = $('<div id="compass" class="glass"><div class="cIn"></div><i class="cMid"></i></div>');
+    this.comp = $('<div id="compass"><div class="cIn"></div><i class="cMid"></i></div>');
     this.view = $(`<section id="mapView" hidden>
       <div class="mapTabs"></div>
       <div class="mapFrame"><canvas></canvas>
@@ -413,29 +413,34 @@ export class GameMap {
     if (changed) { this.dirty = true; this.imgDirty[lvl] = true; }
   }
 
-  // полоска-компас: стороны света и метки с метрами; ↓/↑ — метка ниже/выше героя
+  // компас сверху: тонкая шкала (метка «С» — север) и круглые значки меток, под значком — метры;
+  // ↓/↑ — метка ниже/выше героя. Названий нет: подписи меток видно на карте.
   compass(yaw, show) {
     if (this.comp.hidden === show) this.comp.hidden = !show;
     if (!show) return;
-    const p = this.player.pos, FOV = Math.PI * 0.75, w = this.comp.clientWidth || 300;
+    const p = this.player.pos, FOV = Math.PI * 0.7, w = this.comp.clientWidth || 300;
     const items = [];
-    for (const [a, t] of [[0, 'С'], [-Math.PI / 2, 'В'], [Math.PI, 'Ю'], [Math.PI / 2, 'З'], [-Math.PI / 4, 'СВ'], [Math.PI / 4, 'СЗ'], [-3 * Math.PI / 4, 'ЮВ'], [3 * Math.PI / 4, 'ЮЗ']]) items.push({ a, html: `<span class="cDir">${t}</span>`, key: 'd' + t });
-    const near = (x, y, z, html, key, col) => {
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI / 12;
+      items.push({ a, html: k === 0 ? '<span class="cN">С</span>' : `<span class="cT${k % 6 ? '' : ' big'}"></span>`, key: 't' + k });
+    }
+    const near = (x, y, z, icon, key, col) => {
       const dx = x - p.x, dz = z - p.z, dist = Math.round(Math.hypot(dx, dz)), dy = y - p.y;
       if (dist < 3 && Math.abs(dy) < 3) return;
-      const arrow = dy < -8 ? ' ↓' : dy > 8 ? ' ↑' : '';
-      items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark" style="background:${col}">${html} ${dist} м${arrow}</span>`, key: key + dist + arrow, mark: true, col, icon: html.split(' ')[0] });
+      const arrow = dy < -8 ? '↓' : dy > 8 ? '↑' : '';
+      const d = dist >= 1000 ? (dist / 1000).toFixed(1) + ' км' : dist + ' м';
+      items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
     };
-    for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, `${ICONS[m.ic]}${m.name ? ' ' + esc(m.name.length > 12 ? m.name.slice(0, 11) + '…' : m.name) : ''}`, 'm' + m.id + m.c + m.ic + m.name + '|', COLORS[m.c] + 'd8');
-    for (const o of this.survival?.objects || []) if (o.kind === 'lostpack') near(o.x, o.y, o.z, '🎒', 'pack' + o.id, '#6b4a2ad8');
+    for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
+    for (const o of this.survival?.objects || []) if (o.kind === 'lostpack') near(o.x, o.y, o.z, '🎒', 'pack' + o.id, '#8a6136');
     const html = [], pos = [];
     for (const it of items) {
       let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
-      const x = -b / (FOV / 2), off = Math.abs(x) > 1;
+      const x = -b / (FOV / 2), off = Math.abs(x) > 0.78;
       if (off && !it.mark) continue;
-      // метка за краем — только значок со стрелкой у края полоски
+      // метка за краем — маленький значок у края полоски
       html.push(it.key + (off ? (x < 0 ? '<' : '>') : ''));
-      pos.push([off ? { html: `<span class="cMark cEdge" style="background:${it.col}">${x < 0 ? '‹ ' : ''}${it.icon}${x > 0 ? ' ›' : ''}</span>` } : it, off ? (x < 0 ? 4 : w - 4) : (0.5 + x * 0.5) * w, off ? (x < 0 ? '0' : '-100%') : '-50%']);
+      pos.push([off ? { html: `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%']);
     }
     const sig = html.join('|');
     if (sig !== this.cSig) { this.cSig = sig; this.cIn.innerHTML = pos.map(([it]) => it.html).join(''); }
