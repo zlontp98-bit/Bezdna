@@ -39,8 +39,8 @@
   border-radius:9px; background:#0f1d27a6; color:#f3f7f8; font:600 12px/1.25 system-ui,sans-serif; white-space:nowrap;
   will-change:transform; }
 .peerName i { width:8px; height:8px; border-radius:50%; flex:none; }
-/* сколько нас: под кнопкой настроек */
-#coopPill { position:absolute; top:max(66px,calc(env(safe-area-inset-top) + 58px)); right:max(14px,env(safe-area-inset-right));
+/* сколько нас: слева от кнопки настроек */
+#coopPill { position:absolute; top:max(25px,calc(env(safe-area-inset-top) + 11px)); right:max(70px,calc(env(safe-area-inset-right) + 56px));
   padding:4px 9px; border-radius:9px; font:600 13px system-ui,sans-serif; color:#eef6f6;
   background:linear-gradient(145deg,#334653ee,#162b38ee); pointer-events:none; }
 #coopPill[hidden] { display:none; }
