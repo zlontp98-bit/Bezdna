@@ -43,6 +43,8 @@ import { initCreative } from './editor.js';
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
 import { Base } from './base.js';
+import { Coop } from './net.js';
+import { RemotePlayers } from './remote.js';
 import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -55,20 +57,33 @@ const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
-  for (const [k, v] of pending) { try { localStorage.setItem(k, v); } catch (_) { /* без сохранения */ } }
+  for (const [k, v] of pending) { try { LS.setItem(k, v); } catch (_) { /* без сохранения */ } }
   pending.clear();
 }
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
+// ?as=имя — отдельное сохранение в этой вкладке (проверка игры вместе в двух вкладках одного браузера)
+const NS = new URLSearchParams(location.search).get('as');
+const LS = NS ? { getItem: (k) => localStorage.getItem(NS + ':' + k), setItem: (k, v) => localStorage.setItem(NS + ':' + k, v), removeItem: (k) => localStorage.removeItem(NS + ':' + k) } : localStorage;
 const store = {
-  get(k, d) { if (pending.has(k)) return pending.get(k); try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } },
+  get(k, d) { if (pending.has(k)) return pending.get(k); try { return LS.getItem(k) ?? d; } catch (_) { return d; } },
   // Запись откладываем и объединяем: на Android запись в память — синхронная запись на диск,
   // и делать её на каждое бревно значило ловить рывки посреди игры. Пишем раз в ~1.5 с
   // и сразу — когда приложение сворачивают.
   set(k, v) { pending.set(k, v); if (!saveT) saveT = setTimeout(flushStore, 1500); },
   flush: () => flushStore(),
-  del(k) { pending.delete(k); try { localStorage.removeItem(k); } catch (_) { /* нечего стирать */ } },
+  del(k) { pending.delete(k); try { LS.removeItem(k); } catch (_) { /* нечего стирать */ } },
 };
+
+// игра вместе по Wi-Fi (net.js): хозяин, гости и их герои
+const coop = new Coop(store);
+let remote = null, guestWelcome = null;
+const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость перезапускает игру уже в его мире
+function myId() {
+  let me = store.get('bezdna.me', '');
+  if (!me) { me = 'p' + Math.random().toString(36).slice(2, 10); store.set('bezdna.me', me); }
+  return me;
+}
 
 const extras = []; // украшения, которые в режиме «Низкое» выключаем (лианы, частицы, мотыльки)
 let caveBg = 0, sky;
@@ -223,6 +238,7 @@ async function build() {
   bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot) });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
+  if (guestWelcome) coop.attachGuest(world, guestWelcome); // гость: мир хозяина вместо своего
   // Выбираем места до загрузки срубленных деревьев и построек, чтобы мешок оставался на месте.
   salvage = new Salvage(travelers, player, world, toast);
   wood = new Woodcutter(scene, flora.trees, player, inv, toast, world);
@@ -754,6 +770,8 @@ function frame(now) {
   if (!running) { if (!starting) titleStage?.draw(now); return; }
   adaptQuality(dtMs);
 
+  coop.tick(dt, expedition.inside);
+  remote?.update(dt, coop.peers, camera, expedition.inside);
   if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
@@ -929,6 +947,124 @@ async function start() {
   L.classList.add('hide');
 }
 $('play').addEventListener('click', start);
+
+// ---- игра вместе: меню и связь ----
+let coopError = '';
+function setupCoop() {
+  remote = new RemotePlayers(travelers, $('peerNames'));
+  coop.player = player;
+  coop.onToast = (t) => { if (running) toast(t); };
+  coop.onRoster = paintCoop;
+  coop.onFound = paintFound;
+  coop.onLost = (why) => {
+    // хозяин пропал: сохраняем рюкзак и возвращаемся в свой мир
+    sessionStorage.removeItem(JOIN_KEY);
+    toast(why + ' · возвращаемся в свой мир');
+    $('loadText').textContent = why;
+    setTimeout(() => { store.flush(); location.reload(); }, 2500);
+  };
+  setInterval(() => coop.keepAlive(), 1000);
+  if (guestWelcome) {
+    // встаём рядом с хозяином, если он не в экспедиции и не в долине (там свои места)
+    const P = guestWelcome.hostPose;
+    if (P && !guestWelcome.hostInside && P[1] > -200) {
+      player.pos.set(P[0] + 1.2, P[1] + 0.5, P[2] + 0.8);
+      player.leaveFly();
+      player.safe.copy(player.pos);
+      player.viewPos.copy(player.pos);
+    }
+    $('playText').textContent = 'Играть у ' + coop.hostName;
+    $('newgame').hidden = true;
+  }
+  paintCoop();
+  if (coopError) { openCoop(); showCoopError(coopError); }
+}
+const coopDialog = $('coopDialog');
+const colorCss = (c) => '#' + (+c || 0).toString(16).padStart(6, '0');
+function showCoopError(t) { $('coopErr').hidden = !t; $('coopErr').textContent = t || ''; }
+function coopView(v) { for (const id of ['coopNoApp', 'coopStart', 'coopHosting', 'coopFinding', 'coopGuest']) $(id).hidden = id !== v; }
+function rosterHtml(el) {
+  el.replaceChildren();
+  const me = { id: world.me, name: coop.name, color: +store.get('bezdna.color', SKIN_COLORS[0]) };
+  for (const p of [me, ...coop.peers.values()]) {
+    const li = document.createElement('li'), dot = document.createElement('i'), sm = document.createElement('small');
+    dot.style.background = colorCss(p.color);
+    sm.textContent = p.id === me.id ? 'это ты' : coop.role === 'guest' && p.id === coop.hostId ? 'хозяин' : '';
+    li.append(dot, document.createTextNode(p.name), sm);
+    el.appendChild(li);
+  }
+}
+function paintCoop() {
+  const n = coop.count, on = coop.role !== 'solo' && n > 1;
+  $('coopPill').hidden = !on;
+  if (on) $('coopPill').textContent = '👥 ' + n;
+  if (coop.role === 'host') rosterHtml($('coopRoster'));
+  if (coop.role === 'guest') rosterHtml($('coopRoster2'));
+}
+let foundKey = '';
+function paintFound() {
+  const list = $('coopFound'), now = Date.now();
+  const games = [...coop.found.values()].filter((g) => now - g.at < 5000);
+  // перерисовываем, только когда список поменялся: иначе кнопка исчезнет прямо под пальцем
+  const key = games.map((g) => g.addr + g.players + g.name).join(';');
+  if (key === foundKey && list.children.length === games.length) return;
+  foundKey = key;
+  list.replaceChildren();
+  for (const g of games) {
+    const li = document.createElement('li'), b = document.createElement('button'), sm = document.createElement('small');
+    sm.textContent = g.players + ' из 4';
+    b.append(document.createTextNode(g.name), sm);
+    b.addEventListener('click', () => joinGame(g.addr));
+    li.appendChild(b);
+    list.appendChild(li);
+  }
+  $('coopFindText').textContent = list.children.length ? 'Нажми на игру, чтобы войти:' : 'Ищем игры рядом…';
+}
+let findT = 0;
+function stopFind() { clearInterval(findT); findT = 0; coop.net?.scan(false); }
+function openCoop() {
+  showCoopError('');
+  $('coopNick').value = coop.name === 'Игрок' && !store.get('bezdna.nick', '') ? '' : coop.name;
+  if (!coop.net) coopView('coopNoApp');
+  else if (coop.role === 'host') { coopView('coopHosting'); $('coopAddr').textContent = coop.addrs.join(', ') || '—'; }
+  else if (coop.role === 'guest') { coopView('coopGuest'); $('coopHostName').textContent = coop.hostName; }
+  else coopView('coopStart');
+  paintCoop();
+  if (!coopDialog.open) coopDialog.showModal();
+}
+function saveNick() { coop.name = $('coopNick').value; }
+function joinGame(addr) {
+  if (!addr) return;
+  stopFind();
+  // мир гостя строится заново уже из мира хозяина: сохраняем своё и перезапускаемся
+  sessionStorage.setItem(JOIN_KEY, addr.trim());
+  store.flush();
+  location.reload();
+}
+$('coopOpen').addEventListener('click', openCoop);
+coopDialog.querySelector('.dismiss').addEventListener('click', () => { stopFind(); coopDialog.close(); });
+coopDialog.addEventListener('close', stopFind);
+$('coopNick').addEventListener('change', saveNick);
+$('coopHost').addEventListener('click', () => {
+  saveNick(); showCoopError('');
+  try {
+    coop.addrs = coop.startHost(world, { color: +store.get('bezdna.color', SKIN_COLORS[0]) });
+    openCoop();
+  } catch (e) { showCoopError('Не получилось открыть игру: ' + e.message); }
+});
+$('coopFind').addEventListener('click', () => {
+  saveNick(); showCoopError('');
+  coopView('coopFinding');
+  coop.found.clear(); paintFound();
+  coop.net.scan(true);
+  // во вкладках браузера ищем запросом, на телефоне хозяин сам кричит раз в секунду
+  findT = setInterval(() => { if (coop.net.kind === 'tab') coop.net.scan(true); paintFound(); }, 1000);
+});
+$('coopBack').addEventListener('click', () => { stopFind(); coopView('coopStart'); });
+$('coopJoinIp').addEventListener('click', () => joinGame($('coopIp').value));
+$('coopClose').addEventListener('click', () => { coop.stopHost(); coopView('coopStart'); paintCoop(); });
+$('coopLeave').addEventListener('click', () => { sessionStorage.removeItem(JOIN_KEY); coop.leave(); store.flush(); location.reload(); });
+for (const id of ['coopGo', 'coopGo2']) $(id).addEventListener('click', () => { coopDialog.close(); start(); });
 // есть ли что терять: сводка прогресса на главном экране
 function hasProgress() { return !!survival.state.death || survival.objects.length>0 || Object.keys(town.salvage.sites).length > 0 || inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
 function menuEnter() {
@@ -1091,6 +1227,13 @@ requestAnimationFrame(() => setTimeout(async () => {
     await Promise.race([Promise.all([new Promise((r) => { const im = new Image(); im.onload = im.onerror = r; im.src = './assets/camp-night.jpg'; }), loadTerrainTextures()]), new Promise((r) => setTimeout(r, 4000))]);
     // карта поля, встроенная в игру (если есть): её получают все телефоны, у кого нет своей
     try { const r = await fetch('./maps/field.json', { cache: 'no-store' }); if (r.ok) window.__builtinField = await r.text(); } catch (_) { /* нет — значит генерация */ }
+    // гость: сначала подключаемся к хозяину и берём его мир, потом строим
+    const joinAddr = sessionStorage.getItem(JOIN_KEY);
+    if (joinAddr) {
+      $('loadText').textContent = 'Подключаемся к другу…';
+      try { guestWelcome = await coop.join(joinAddr, { id: myId(), color: +store.get('bezdna.color', SKIN_COLORS[0]) }); }
+      catch (e) { sessionStorage.removeItem(JOIN_KEY); coopError = e.message; }
+    }
     await build();
     await loadStep(100, 'Готово!');
     ready = true;
@@ -1101,6 +1244,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     $('play').disabled = false;
     $('playText').textContent = hasProgress() ? 'Продолжить' : 'Играть';
     menuEnter();
+    setupCoop();
     $('loading').classList.add('hide');
     if (location.hash === '#play') start();
     window.__game = { survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base };
