@@ -1,0 +1,61 @@
+/* карта как в Rust: кнопка, полоска-компас и окно карты (map.js) */
+#hud #mapBtn { position:absolute; top:max(70px, calc(env(safe-area-inset-top) + 56px)); right:max(14px, env(safe-area-inset-right));
+  width:44px; height:44px; border-radius:12px; font-size:22px; background:linear-gradient(145deg,#334653ee,#162b38ee); }
+#hud #mapBtn.on { background:#ffc247; }
+#hud #compass { position:absolute; top:max(10px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  width:min(340px, 42vw); height:46px; pointer-events:none; overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image:linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+#hud #compass[hidden] { display:none; }
+#hud:has(#trail:not([hidden])) #compass { top:max(62px, calc(env(safe-area-inset-top) + 50px)); }
+/* подпись «→ Рюкзак · 70 м» больше не нужна: рюкзак виден значком на компасе */
+#hud:has(#compass:not([hidden])) #packGuide { display:none; }
+#compass::before { content:''; position:absolute; left:0; right:0; top:9px; height:1px; background:#ffffff59; }
+#compass .cIn > span { position:absolute; left:0; top:0; }
+#compass .cT { top:5px !important; width:1px; height:5px; background:#ffffffa0; }
+#compass .cT.big { top:3px !important; height:9px; width:2px; background:#ffffffd0; }
+#compass .cN { top:0 !important; font:800 11px/18px system-ui, sans-serif; color:#ffd36b; text-shadow:0 1px 3px #000c; }
+#compass .cMark { top:14px !important; display:flex; flex-direction:column; align-items:center; }
+#compass .cMark i { font-style:normal; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:11px;
+  border:1.5px solid #fff; box-shadow:0 1px 4px #0008; }
+#compass .cMark small { margin-top:1px; font:700 10px/12px system-ui, sans-serif; color:#fff; text-shadow:0 1px 3px #000, 0 0 2px #000; white-space:nowrap; }
+#compass .cEdge { opacity:.85; }
+#compass .cEdge i { width:16px; height:16px; font-size:9px; }
+#compass .cMid { position:absolute; left:50%; top:10px; margin-left:-4px; border:4px solid transparent; border-top:5px solid #ffd36b; border-bottom:0; }
+
+#hud #mapView { position:fixed; inset:0; z-index:12; display:flex; gap:10px; align-items:stretch;
+  padding:max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background:rgba(10,14,24,.78); color:#fff; touch-action:none; }
+#hud #mapView[hidden] { display:none; }
+#mapView .mapTabs { display:flex; flex-direction:column; gap:8px; width:clamp(104px, 15vw, 150px); flex:none; }
+#mapView .mapTab { text-align:left; padding:8px 10px; border-radius:12px; background:rgba(16,26,38,.8); border:1px solid #ffffff33; }
+#mapView .mapTab b { display:block; font-size:14px; }
+#mapView .mapTab small { display:block; font-size:11px; opacity:.7; font-weight:600; }
+#mapView .mapTab.on { background:#ffc247; color:#2a1c00; border-color:#ffc247; }
+#mapView .mapFrame { flex:1 1 auto; min-width:0; position:relative; display:grid; place-items:center; }
+#mapView canvas { border-radius:10px; border:3px solid #d8c79a; touch-action:none; }
+#mapView .mapZoom { position:absolute; right:6px; bottom:6px; display:flex; flex-direction:column; gap:6px; }
+#mapView .mapZoom button { width:36px; height:36px; border-radius:10px; background:rgba(16,26,38,.85); border:1px solid #ffffff44; font-size:20px; font-weight:800; }
+#mapView .mapNote { position:absolute; top:8px; left:50%; transform:translateX(-50%); padding:5px 10px; border-radius:9px; background:#221a4aee; font-size:12px; font-weight:700; }
+#mapView .mapNote[hidden] { display:none; }
+#mapView .mapSide { width:clamp(200px, 30vw, 300px); flex:none; padding:12px; border-radius:16px; background:#221a4a; border:1px solid #ffffff2e;
+  overflow:auto; align-self:flex-start; max-height:100%; margin-right:52px; }
+#mapView .mapSide h3 { margin:0 0 8px; font-size:15px; }
+#mapView .mapSide p { margin:6px 0; font-size:12px; line-height:1.35; }
+#mapView .mapSide .dim { opacity:.75; }
+#mapView .mapSide .bad { color:#ff9a8a; font-weight:700; }
+#mapView .mRow { display:flex; gap:6px; margin:8px 0; flex-wrap:wrap; }
+#mapView .mDot { width:28px; height:28px; border-radius:50%; border:2px solid transparent; }
+#mapView .mDot.on { border-color:#fff; box-shadow:0 0 0 2px #ffc247; }
+#mapView .mIc { width:34px; height:34px; border-radius:9px; background:#ffffff18; font-size:17px; }
+#mapView .mIc.on { background:#ffc247; }
+#mapView .mName { width:100%; font:inherit; font-size:14px; color:#fff; background:#ffffff14; border:1px solid #ffffff30; border-radius:10px; padding:8px 10px; user-select:text; -webkit-user-select:text; }
+#mapView .mBtns { display:flex; gap:8px; margin-top:10px; }
+#mapView .mBtns button { flex:1; padding:9px; border-radius:10px; font-weight:800; background:#ffffff20; }
+#mapView .mBtns .mOk { background:linear-gradient(180deg,#ffd86b,#ffb22e); color:#2a1c00; }
+#mapView .mBtns .mDel { background:#e5483a; }
+#mapView .mapList { display:flex; flex-direction:column; gap:5px; margin-top:8px; }
+#mapView .mapList button { display:flex; align-items:center; gap:7px; text-align:left; padding:5px 8px; border-radius:9px; background:#ffffff12; font-size:13px; font-weight:700; }
+#mapView .mapList i { font-style:normal; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:12px; flex:none; }
+#mapView .mapList small { margin-left:auto; opacity:.6; font-size:10px; }
+#mapView .mapClose { position:absolute; right:max(10px, env(safe-area-inset-right)); top:max(10px, env(safe-area-inset-top)); width:44px; height:44px; border-radius:50%;
+  background:rgba(16,26,38,.9); border:1px solid #ffffff44; font-size:18px; }

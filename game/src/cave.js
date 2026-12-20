@@ -430,3 +430,4 @@ export function inDeadlyFog(p) {
 // точки пещеры в мире (для ботов и проверок): пещера уже в мировых координатах
 export const caveToWorld = (p) => [p[0], p[1], p[2]];
 export const mineFloor = (x, z, y) => caveSpace(x, z, y);
+export const caveBounds = () => G && G.b;

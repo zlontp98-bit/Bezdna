@@ -1,0 +1,455 @@
+// Карта как в Rust: три вкладки по уровням, метки игрока (до 5) и полоска-компас сверху экрана.
+// Поверхность видна вся сразу (рисуется по карте высот). Пещеры и Долина луча сначала тёмные:
+// клетки открываются там, где герой прошёл (туман), и запоминаются в сохранении.
+import { W, heightAt, streamAt, SOURCES } from './terrain.js';
+import { mineFloor, caveBounds } from './cave.js';
+import { UW, JX, uwGround, uwInside } from './underworld.js';
+
+const KEY = 'bezdna.map';
+export const MAX_MARKS = 5;
+export const COLORS = ['#e5483a', '#3a8be5', '#ffc247', '#5fd67a', '#b07cff'];
+export const ICONS = ['🏠', '⛏️', '⭐', '❗', '💀', '🎒'];
+const CAMP = { x: W.R + 15.5, z: 3 };                    // палатки лагеря у края провала (как в terrain.js)
+const LETTERS = 'ABCDEFGHIJKL';
+
+// Границы уровней. Карты квадратные: так клетки сетки тоже квадратные.
+const CB = { x: [-262, 150], z: [-332, 40] };            // пещеры (на случай, если они ещё не достроились)
+const VR = 470;                                          // радиус Долины луча
+export const LEVELS = {
+  surf: { name: 'Поверхность', sub: 'луг, лагерь, шахта', x0: -250, z0: -250, span: 500, grid: 6 },
+  cave: { name: 'Пещеры', sub: '−150 … −380 м', cell: 3, reveal: 12, y0: -380, y1: -150 },
+  vall: { name: 'Долина луча', sub: '−526 м', cell: 5, reveal: 24, y0: -540, y1: -330 },
+};
+{
+  const c = LEVELS.cave, sx = CB.x[1] - CB.x[0], sz = CB.z[1] - CB.z[0], s = Math.max(sx, sz) + 16;
+  c.x0 = (CB.x[0] + CB.x[1]) / 2 - s / 2; c.z0 = (CB.z[0] + CB.z[1]) / 2 - s / 2; c.span = s; c.grid = 5;
+}
+function valleyBox() {
+  const v = LEVELS.vall, s = UW.CX + VR - JX + 10;
+  v.x0 = JX - 5; v.z0 = UW.CZ - s / 2; v.span = s; v.grid = 8;
+}
+valleyBox();
+for (const L of Object.values(LEVELS)) if (L.cell) L.n = Math.ceil(L.span / L.cell);
+
+// на каком уровне точка (по высоте и месту)
+export function levelOf(x, y, z) {
+  if (y < -380 || (y < -300 && uwInside(x, z, y))) return 'vall';
+  if (y < -185 || (y < -150 && Math.hypot(x, z) > 64)) return 'cave';
+  return 'surf';
+}
+
+// ---- сохранение тумана: сжимаем повторы (почти вся сетка — нули) ----
+function rle(a) {
+  const out = [];
+  for (let i = 0; i < a.length;) {
+    let j = i; while (j < a.length && a[j] === a[i] && j - i < 255) j++;
+    out.push(j - i, a[i]); i = j;
+  }
+  let s = ''; for (const b of out) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function unrle(str, n) {
+  const a = new Uint8Array(n);
+  try {
+    const s = atob(str); let k = 0;
+    for (let i = 0; i + 1 < s.length && k < n; i += 2) { const r = s.charCodeAt(i), v = s.charCodeAt(i + 1); a.fill(v, k, Math.min(n, k + r)); k += r; }
+  } catch (_) { /* битое сохранение — туман заново */ }
+  return a;
+}
+
+const mix = (a, b, t) => a + (b - a) * t;
+const clamp01 = (t) => Math.max(0, Math.min(1, t));
+
+export class GameMap {
+  constructor({ store, player, base, survival, hud, toast, expedition }) {
+    Object.assign(this, { store, player, base, survival, toast, expedition });
+    let d = {};
+    try { d = JSON.parse(store.get(KEY, '{}')) || {}; } catch (_) { d = {}; }
+    this.marks = Array.isArray(d.marks) ? d.marks.slice(0, MAX_MARKS) : [];
+    this.next = d.next || 1;
+    this.fog = {};
+    for (const k of ['cave', 'vall']) this.fog[k] = d.fog && d.fog[k] ? unrle(d.fog[k], LEVELS[k].n * LEVELS[k].n) : new Uint8Array(LEVELS[k].n * LEVELS[k].n);
+    this.dirty = false; this.saveT = 0; this.revT = 0;
+    this.open = false; this.tab = 'surf'; this.zoom = 1; this.cx = 0.5; this.cy = 0.5; // центр вида (доля карты)
+    this.sel = null;          // { mark? , x, z, y, lvl, c, ic, name }
+    this.imgs = {};           // готовые картинки уровней
+    this.imgDirty = { cave: true, vall: true };
+    this.buildDom(hud);
+  }
+
+  save() {
+    const fog = {}; for (const k in this.fog) fog[k] = rle(this.fog[k]);
+    this.store.set(KEY, JSON.stringify({ v: 1, next: this.next, marks: this.marks, fog }));
+    this.dirty = false;
+  }
+
+  // ---- DOM ----
+  buildDom(hud) {
+    const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+    this.btn = $('<button id="mapBtn" class="glass" aria-label="Карта">🗺️</button>');
+    this.comp = $('<div id="compass"><div class="cIn"></div><i class="cMid"></i></div>');
+    this.view = $(`<section id="mapView" hidden>
+      <div class="mapTabs"></div>
+      <div class="mapFrame"><canvas></canvas>
+        <div class="mapZoom"><button data-z="1" aria-label="Приблизить">+</button><button data-z="-1" aria-label="Отдалить">−</button></div>
+        <div class="mapNote" hidden></div></div>
+      <div class="mapSide"></div>
+      <button class="mapClose" aria-label="Закрыть карту">✕</button></section>`);
+    hud.append(this.btn, this.comp, this.view);
+    this.cIn = this.comp.querySelector('.cIn');
+    this.cv = this.view.querySelector('canvas');
+    this.frame = this.view.querySelector('.mapFrame');
+    this.side = this.view.querySelector('.mapSide');
+    this.note = this.view.querySelector('.mapNote');
+    const tabs = this.view.querySelector('.mapTabs');
+    this.tabEls = {};
+    for (const [k, L] of Object.entries(LEVELS)) {
+      const b = $(`<button class="mapTab"><b>${L.name}</b><small>${L.sub}</small></button>`);
+      b.addEventListener('click', () => { this.tab = k; this.zoom = 1; this.cx = this.cy = 0.5; this.sel = null; this.refresh(); });
+      tabs.append(b); this.tabEls[k] = b;
+    }
+    const stop = (e) => e.stopPropagation();
+    for (const ev of ['pointerdown', 'pointerup', 'pointermove', 'touchstart', 'wheel']) this.view.addEventListener(ev, stop);
+    this.btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    this.btn.addEventListener('click', () => this.toggle());
+    this.view.querySelector('.mapClose').addEventListener('click', () => this.toggle(false));
+    for (const z of this.view.querySelectorAll('.mapZoom button')) z.addEventListener('click', () => this.zoomBy(+z.dataset.z > 0 ? 2 : 0.5));
+    this.bindPointer();
+  }
+
+  bindPointer() {
+    const cv = this.cv, pts = new Map();
+    let moved = 0, pinch = 0;
+    cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; if (pts.size === 2) pinch = this.pinchD(pts); });
+    cv.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size === 2) {
+        p[0] = e.clientX; p[1] = e.clientY;
+        const d = this.pinchD(pts); if (pinch > 0 && d > 0) { this.zoomBy(d / pinch, true); pinch = d; } moved = 99; return;
+      }
+      const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (this.zoom > 1 && moved > 6) { const s = this.size * this.zoom; this.cx -= dx / s; this.cy -= dy / s; this.clampView(); this.draw(); }
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const single = pts.size === 1; pts.delete(e.pointerId);
+      if (single && moved < 8) this.tapAt(e.clientX, e.clientY);
+    };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', (e) => pts.delete(e.pointerId));
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomBy(e.deltaY < 0 ? 1.25 : 0.8, true); }, { passive: false });
+  }
+  pinchD(pts) { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  zoomBy(k, free) {
+    let z = this.zoom * k; z = Math.max(1, Math.min(6, free ? z : Math.round(z)));
+    this.zoom = z; this.clampView(); this.draw();
+  }
+  clampView() { const h = 0.5 / this.zoom; this.cx = Math.max(h, Math.min(1 - h, this.cx)); this.cy = Math.max(h, Math.min(1 - h, this.cy)); }
+
+  toggle(on = !this.open) {
+    this.open = on; this.view.hidden = !on; this.btn.classList.toggle('on', on);
+    if (on) {
+      const p = this.player.pos;
+      this.tab = this.expedition?.inside ? this.tab : levelOf(p.x, p.y, p.z);
+      this.sel = null; this.zoom = 1; this.cx = this.cy = 0.5;
+      this.refresh();
+    } else if (this.dirty) this.save();
+  }
+
+  // ---- координаты ----
+  L() { return LEVELS[this.tab]; }
+  // мир → доля карты 0..1
+  toU(x, z, L = this.L()) { return [(x - L.x0) / L.span, (z - L.z0) / L.span]; }
+  // доля карты → пиксели холста
+  toPx(u, v) { const s = this.size * this.zoom; return [this.size / 2 + (u - this.cx) * s, this.size / 2 + (v - this.cy) * s]; }
+  cellName(x, z, L = this.L()) {
+    const [u, v] = this.toU(x, z, L), n = L.grid;
+    return LETTERS[Math.max(0, Math.min(n - 1, Math.floor(u * n)))] + (Math.max(0, Math.min(n - 1, Math.floor(v * n))) + 1);
+  }
+  groundY(lvl, x, z) {
+    if (lvl === 'surf') return heightAt(x, z);
+    if (lvl === 'vall') { const g = uwGround(x, z); return g ?? UW.Y0; }
+    const L = LEVELS.cave, i = Math.floor((x - L.x0) / L.cell), j = Math.floor((z - L.z0) / L.cell);
+    const f = this.fog.cave[j * L.n + i];
+    return f >= 3 ? L.y0 + (f - 3) / 252 * (L.y1 - L.y0) : this.player.pos.y;
+  }
+
+  tapAt(cx, cy) {
+    const r = this.cv.getBoundingClientRect(), px = cx - r.left, py = cy - r.top;
+    const L = this.L(), s = this.size * this.zoom;
+    // своя метка рядом — выбрать её
+    let best = null, bd = 26;
+    for (const m of this.marks) {
+      if (m.lvl !== this.tab) continue;
+      const [mx, my] = this.toPx(...this.toU(m.x, m.z));
+      const d = Math.hypot(mx - px, my - py + 14); if (d < bd) { bd = d; best = m; }
+    }
+    if (best) { this.sel = { mark: best, ...best }; this.refresh(); return; }
+    const u = this.cx + (px - this.size / 2) / s, v = this.cy + (py - this.size / 2) / s;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return;
+    const x = L.x0 + u * L.span, z = L.z0 + v * L.span;
+    if (this.marks.length >= MAX_MARKS) { this.sel = { full: true }; this.refresh(); return; }
+    const used = new Set(this.marks.map((m) => m.c));
+    const c = [0, 1, 2, 3, 4].find((i) => !used.has(i)) ?? 0;
+    this.sel = { x, z, lvl: this.tab, c, ic: 2, name: '' };
+    this.refresh();
+  }
+
+  // ---- боковая панель ----
+  refresh() {
+    for (const k in this.tabEls) this.tabEls[k].classList.toggle('on', k === this.tab);
+    this.sizeCanvas();
+    const S = this.sel, side = this.side;
+    const count = `Меток ${this.marks.length} из ${MAX_MARKS}.`;
+    const inRift = this.expedition?.inside;
+    this.note.hidden = !inRift; this.note.textContent = inRift ? 'Ты в Каменном разломе — его на карте нет.' : '';
+    if (!S || S.full) {
+      side.innerHTML = `<h3>Карта</h3>
+        ${S?.full ? `<p class="bad">Уже ${MAX_MARKS} меток. Нажми на старую метку и убери её.</p>` : ''}
+        <p>Нажми на карту — поставить метку. Нажми на свою метку — переименовать или убрать.</p>
+        <p class="dim">${count} Метки видны в игре на полоске сверху: куда идти и сколько метров.</p>
+        ${this.tab === 'surf' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
+        <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${ICONS[m.ic]}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
+      for (const b of side.querySelectorAll('.mapList button')) b.addEventListener('click', () => {
+        const m = this.marks.find((q) => q.id === +b.dataset.id); if (!m) return;
+        this.tab = m.lvl; this.zoom = 1; this.cx = this.cy = 0.5; this.sel = { mark: m, ...m }; this.refresh();
+      });
+    } else {
+      const L = LEVELS[S.lvl];
+      side.innerHTML = `<h3>${S.mark ? 'Метка' : 'Новая метка'} · клетка ${this.cellName(S.x, S.z, L)}</h3>
+        <div class="mRow">${COLORS.map((c, i) => `<button class="mDot${i === S.c ? ' on' : ''}" data-c="${i}" style="background:${c}" aria-label="Цвет ${i + 1}"></button>`).join('')}</div>
+        <div class="mRow">${ICONS.map((ic, i) => `<button class="mIc${i === S.ic ? ' on' : ''}" data-i="${i}">${ic}</button>`).join('')}</div>
+        <input class="mName" maxlength="24" placeholder="Подпись (можно пустую)" value="${esc(S.name || '')}">
+        <div class="mBtns">${S.mark ? '<button class="mDel">Убрать</button>' : '<button class="mNo">Отмена</button>'}<button class="mOk">${S.mark ? 'Сохранить' : 'Поставить'}</button></div>
+        <p class="dim">${count}</p>`;
+      for (const b of side.querySelectorAll('.mDot')) b.addEventListener('click', () => { S.c = +b.dataset.c; this.refresh(); });
+      for (const b of side.querySelectorAll('.mIc')) b.addEventListener('click', () => { S.ic = +b.dataset.i; this.refresh(); });
+      const inp = side.querySelector('.mName');
+      inp.addEventListener('input', () => { S.name = inp.value; });
+      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); this.commit(); } });
+      inp.addEventListener('keyup', (e) => e.stopPropagation());
+      side.querySelector('.mOk').addEventListener('click', () => this.commit());
+      side.querySelector('.mNo')?.addEventListener('click', () => { this.sel = null; this.refresh(); });
+      side.querySelector('.mDel')?.addEventListener('click', () => {
+        this.marks = this.marks.filter((m) => m !== S.mark); this.sel = null; this.save(); this.refresh();
+      });
+    }
+    this.draw();
+  }
+  commit() {
+    const S = this.sel; if (!S) return;
+    const name = (S.name || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (S.mark) Object.assign(S.mark, { c: S.c, ic: S.ic, name });
+    else if (this.marks.length < MAX_MARKS) this.marks.push({ id: this.next++, lvl: S.lvl, x: +S.x.toFixed(1), z: +S.z.toFixed(1), y: Math.round(this.groundY(S.lvl, S.x, S.z)), c: S.c, ic: S.ic, name });
+    this.sel = null; this.save(); this.refresh();
+  }
+
+  // ---- картинки уровней ----
+  surfImage() {
+    if (this.imgs.surf) return this.imgs.surf;
+    const L = LEVELS.surf, N = 320, c = document.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d'), im = g.createImageData(N, N), H = new Float32Array(N * N), st = L.span / N;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = heightAt(L.x0 + (i + 0.5) * st, L.z0 + (j + 0.5) * st);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, x = L.x0 + (i + 0.5) * st, z = L.z0 + (j + 0.5) * st, rr = Math.hypot(x, z), h = H[k];
+      const h1 = H[j * N + Math.min(N - 1, i + 1)], h2 = H[Math.min(N - 1, j + 1) * N + i];
+      let sh = Math.max(0.72, Math.min(1.2, 1 - (h1 - h - (h2 - h)) * 0.18)), col;
+      if (rr > 206) col = [158, 148, 120], sh = 0.93 + 0.07 * Math.sin(x * 0.21 + Math.sin(z * 0.13) * 3) * Math.sin(z * 0.17 + Math.sin(x * 0.11) * 3);
+      else if (h < -45) { const t = clamp01((-h - 45) / 130); col = [mix(66, 28, t), mix(78, 36, t), mix(84, 52, t)]; }
+      else if (h < -3) col = [128, 126, 104];
+      else if (h < 14) col = [132, 160, 92];
+      else col = [150, 148, 110];
+      if (rr < 206 && streamAt(x, z) > 0.5) { col = [78, 140, 180]; sh = 1; }
+      if (rr < 33 && h < -170) { col = [64, 118, 158]; sh = 1; }
+      if (rr < 206 && h > -45 && (Math.floor(h / 6) !== Math.floor(h1 / 6) || Math.floor(h / 6) !== Math.floor(h2 / 6))) sh *= 0.84;
+      im.data[k * 4] = col[0] * sh; im.data[k * 4 + 1] = col[1] * sh; im.data[k * 4 + 2] = col[2] * sh; im.data[k * 4 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    return (this.imgs.surf = c);
+  }
+  fogImage(k) {
+    const L = LEVELS[k], N = L.n;
+    let c = this.imgs[k];
+    if (c && !this.imgDirty[k]) return c;
+    if (!c) { c = this.imgs[k] = document.createElement('canvas'); c.width = c.height = N; }
+    const g = c.getContext('2d'), im = g.createImageData(N, N), F = this.fog[k];
+    for (let i = 0; i < N * N; i++) {
+      const f = F[i]; let col;
+      if (f === 0) col = [38, 33, 30];
+      else if (f === 1) col = [84, 70, 58];
+      else if (f === 2) col = [16, 12, 14];
+      else {
+        const t = (f - 3) / 252;
+        col = k === 'vall' ? [mix(96, 196, t), mix(140, 196, t), mix(104, 150, t)] : [mix(70, 182, t), mix(66, 160, t), mix(70, 128, t)];
+        // перепад к соседу — тёмная черта, как горизонталь
+        const r = F[i + 1], d = F[i + N];
+        if ((r >= 3 && Math.abs(r - f) > 6) || (d >= 3 && Math.abs(d - f) > 6)) col = col.map((v) => v * 0.8);
+      }
+      im.data[i * 4] = col[0]; im.data[i * 4 + 1] = col[1]; im.data[i * 4 + 2] = col[2]; im.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    this.imgDirty[k] = false;
+    return c;
+  }
+
+  sizeCanvas() {
+    const r = this.frame.getBoundingClientRect(), s = Math.max(120, Math.floor(Math.min(r.width, r.height)));
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (this.size !== s || this.dpr !== dpr) {
+      this.size = s; this.dpr = dpr;
+      this.cv.width = this.cv.height = Math.round(s * dpr);
+      this.cv.style.width = this.cv.style.height = s + 'px';
+    }
+  }
+
+  // все значки на уровне: свои метки + сами поставленные места
+  autoMarks(lvl) {
+    const out = [];
+    const add = (x, y, z, ic, name) => { if (levelOf(x, y, z) === lvl) out.push({ x, z, ic, name }); };
+    add(CAMP.x, 1, CAMP.z, '🏕️', 'Лагерь');
+    for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
+    for (const o of this.survival?.objects || []) {
+      if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
+      if (o.kind === 'lostpack') add(o.x, o.y, o.z, '🎒', 'Твой рюкзак');
+    }
+    return out;
+  }
+  places(lvl) {
+    if (lvl === 'surf') return [[0, 0, 'Шахта · озеро'], [W.CRAG.x, W.CRAG.z + 10, 'Утёс'], ...SOURCES.map((s) => [s.x, s.z, 'Исток ручья'])];
+    if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч']];
+    return [];
+  }
+
+  draw() {
+    if (!this.open || !this.size) return;
+    const g = this.cv.getContext('2d'), s = this.size, L = this.L(), Z = this.zoom;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.fillStyle = '#d8c79a'; g.fillRect(0, 0, s, s);
+    const img = this.tab === 'surf' ? this.surfImage() : this.fogImage(this.tab);
+    const [ox, oy] = this.toPx(0, 0);
+    g.imageSmoothingEnabled = true;
+    g.save(); if (this.tab === 'surf') g.filter = 'sepia(.25) saturate(.9)';
+    g.drawImage(img, ox, oy, s * Z, s * Z); g.restore();
+    // сетка и подписи клеток
+    const n = L.grid, cs = s * Z / n;
+    g.strokeStyle = 'rgba(20,20,10,.3)'; g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 1; i < n; i++) { g.moveTo(ox + i * cs, oy); g.lineTo(ox + i * cs, oy + s * Z); g.moveTo(ox, oy + i * cs); g.lineTo(ox + s * Z, oy + i * cs); }
+    g.stroke();
+    g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillStyle = this.tab === 'surf' ? 'rgba(60,46,20,.85)' : 'rgba(230,214,170,.6)';
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const x = ox + i * cs + 3, y = oy + j * cs + 2;
+      if (x > -cs && x < s && y > -cs && y < s && (Z > 1.5 || (i === 0 || j === 0))) g.fillText(LETTERS[i] + (j + 1), x, y);
+    }
+    const text = (t, x, y, col = '#fff') => { g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); };
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 11px system-ui, sans-serif';
+    for (const [x, z, t] of this.places(this.tab)) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py); }
+    // сами поставленные значки
+    g.font = '15px system-ui, sans-serif';
+    for (const m of this.autoMarks(this.tab)) {
+      const [px, py] = this.toPx(...this.toU(m.x, m.z));
+      g.fillStyle = 'rgba(16,26,38,.75)'; g.beginPath(); g.arc(px, py, 11, 0, Math.PI * 2); g.fill();
+      g.fillText(m.ic, px, py + 1);
+      g.font = '800 10px system-ui, sans-serif'; text(m.name, px, py + 19); g.font = '15px system-ui, sans-serif';
+    }
+    // метки игрока (булавки) и выбранная/новая
+    const pin = (m, ghost) => {
+      const [px, py] = this.toPx(...this.toU(m.x, m.z));
+      g.save(); g.globalAlpha = ghost ? 0.8 : 1;
+      g.fillStyle = COLORS[m.c]; g.strokeStyle = '#fff'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(px, py); g.arc(px, py - 17, 11, Math.PI * 0.72, Math.PI * 2.28); g.closePath(); g.fill(); g.stroke();
+      g.font = '13px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(ICONS[m.ic], px, py - 16);
+      g.font = '800 10px system-ui, sans-serif';
+      if (m.name || ghost) text(m.name || 'Новая метка…', px, py + 8);
+      g.restore();
+    };
+    for (const m of this.marks) if (m.lvl === this.tab && (!this.sel || this.sel.mark !== m)) pin(m);
+    if (this.sel && !this.sel.full && this.sel.lvl === this.tab) pin(this.sel, !this.sel.mark);
+    // герой: стрелка туда, куда смотрит камера
+    const p = this.player.pos;
+    if (!this.expedition?.inside && levelOf(p.x, p.y, p.z) === this.tab) {
+      const [px, py] = this.toPx(...this.toU(p.x, p.z)), a = -(this.yaw || 0);
+      g.save(); g.translate(px, py); g.rotate(a);
+      g.fillStyle = '#fff'; g.strokeStyle = '#1a1a1a'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath(); g.stroke(); g.fill();
+      g.restore();
+    }
+  }
+
+  // ---- каждый кадр ----
+  update(dt, yaw, show) {
+    this.yaw = yaw;
+    const p = this.player.pos, lvl = levelOf(p.x, p.y, p.z);
+    // туман: открываем клетки вокруг героя
+    this.revT -= dt;
+    if (this.revT <= 0 && !this.expedition?.inside && LEVELS[lvl].cell) { this.revT = 0.35; this.reveal(lvl, p); }
+    this.saveT -= dt;
+    if (this.dirty && this.saveT <= 0) { this.saveT = 10; this.save(); }
+    if (this.open) { this.drawT = (this.drawT || 0) - dt; if (this.drawT <= 0) { this.drawT = 0.2; this.draw(); } }
+    this.compass(yaw, show && !this.open);
+  }
+  reveal(lvl, p) {
+    const L = LEVELS[lvl], F = this.fog[lvl], R = L.reveal, n = L.n;
+    const i0 = Math.floor((p.x - R - L.x0) / L.cell), i1 = Math.floor((p.x + R - L.x0) / L.cell);
+    const j0 = Math.floor((p.z - R - L.z0) / L.cell), j1 = Math.floor((p.z + R - L.z0) / L.cell);
+    let changed = false;
+    for (let j = Math.max(0, j0); j <= Math.min(n - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) {
+      const k = j * n + i; if (F[k]) continue;
+      const x = L.x0 + (i + 0.5) * L.cell, z = L.z0 + (j + 0.5) * L.cell;
+      if (Math.hypot(x - p.x, z - p.z) > R) continue;
+      let f;
+      if (lvl === 'cave') {
+        if (!caveBounds()) return;
+        f = mineFloor(x, z, p.y + 1);
+        if (f == null) f = null; else if (f < p.y - 14) f = -1e9;
+      } else {
+        if (!UW.ready) return;
+        f = uwGround(x, z);
+      }
+      F[k] = f == null ? 1 : f < -1e8 ? 2 : 3 + Math.round(clamp01((f - L.y0) / (L.y1 - L.y0)) * 252);
+      changed = true;
+    }
+    if (changed) { this.dirty = true; this.imgDirty[lvl] = true; }
+  }
+
+  // компас сверху: тонкая шкала (метка «С» — север) и круглые значки меток, под значком — метры;
+  // ↓/↑ — метка ниже/выше героя. Названий нет: подписи меток видно на карте.
+  compass(yaw, show) {
+    if (this.comp.hidden === show) this.comp.hidden = !show;
+    if (!show) return;
+    const p = this.player.pos, FOV = Math.PI * 0.7, w = this.comp.clientWidth || 300;
+    const items = [];
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI / 12;
+      items.push({ a, html: k === 0 ? '<span class="cN">С</span>' : `<span class="cT${k % 6 ? '' : ' big'}"></span>`, key: 't' + k });
+    }
+    const near = (x, y, z, icon, key, col) => {
+      const dx = x - p.x, dz = z - p.z, dist = Math.round(Math.hypot(dx, dz)), dy = y - p.y;
+      if (dist < 3 && Math.abs(dy) < 3) return;
+      const arrow = dy < -8 ? '↓' : dy > 8 ? '↑' : '';
+      const d = dist >= 1000 ? (dist / 1000).toFixed(1) + ' км' : dist + ' м';
+      items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
+    };
+    for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
+    for (const o of this.survival?.objects || []) if (o.kind === 'lostpack') near(o.x, o.y, o.z, '🎒', 'pack' + o.id, '#8a6136');
+    const html = [], pos = [];
+    for (const it of items) {
+      let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
+      const x = -b / (FOV / 2), off = Math.abs(x) > 0.78;
+      if (off && !it.mark) continue;
+      // метка за краем — маленький значок у края полоски
+      html.push(it.key + (off ? (x < 0 ? '<' : '>') : ''));
+      pos.push([off ? { html: `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%']);
+    }
+    const sig = html.join('|');
+    if (sig !== this.cSig) { this.cSig = sig; this.cIn.innerHTML = pos.map(([it]) => it.html).join(''); }
+    const kids = this.cIn.children;
+    for (let i = 0; i < pos.length; i++) {
+      const el = kids[i]; if (!el) break;
+      el.style.transform = `translateX(${pos[i][1].toFixed(1)}px) translateX(${pos[i][2]})`;
+    }
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
