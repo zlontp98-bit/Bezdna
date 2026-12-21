@@ -1,6 +1,6 @@
 import { valleyFlora } from './valley-flora.js';
 import { Temple } from './temple.js';
-import { groveLayout, registerGrove, beginRide, canReachVine, REGROW, resinFor, RESINS } from './grove.js';
+import { groveLayout, registerGrove, beginRide, vineCatch, REGROW, resinFor, RESINS } from './grove.js';
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
 import { sfx } from './sound.js';
@@ -201,16 +201,32 @@ export class Expedition {
     const id = this.inv.held?.id;
     return tools.includes(id) ? id : null;
   }
-  // Хват за лиану возможен с любого конца, только стоя на ветке.
   findVine() {
-    const p = this.player,
-      pos = p.pos;
-    if (!this.valley || !this.grove || !p.grounded || p.down || p.mantle || p.ride) return null;
+    const p = this.player;
+    if (!this.valley || !this.grove || p.down || p.mantle || p.ride || p.climbing || p.swimming) return null;
     for (const vine of this.grove.vines) {
-      if (canReachVine(pos, vine.a)) return { vine, reverse: false };
-      if (canReachVine(pos, vine.b)) return { vine, reverse: true };
+      const hit = vineCatch(p, vine);
+      if (hit) return hit;
     }
     return null;
+  }
+  // Короткое нажатие в полёте запоминаем на долю секунды. Если
+  // хват за стену сработал первым, очередь сбрасывается.
+  tryVineGrab(dt, pressed) {
+    const p = this.player;
+    if (p.ride || p.climbing || p.down || p.mantle || p.swimming || !this.valley) {
+      this.catchTime = 0;
+      return false;
+    }
+    if (p.grounded || p.climbCd > 0) this.catchTime = 0;
+    else if (pressed) this.catchTime = .16;
+    if (!pressed && !this.catchTime) return false;
+    if (this.grabVine()) {
+      this.catchTime = 0;
+      return true;
+    }
+    this.catchTime = Math.max(0, (this.catchTime || 0) - dt);
+    return false;
   }
   grabVine() {
     const edge = this.findVine();
@@ -452,7 +468,7 @@ export class Expedition {
       this.canopy.root.visible = this.valley;
       if (this.valley) this.canopy.updateRange(p);
       if (this.player.ride) this.canopy.setRide(p.x, p.y, p.z, this.player.facing, this.player.ride);
-      else this.canopy.hideRide();
+      else this.canopy.hideRide(dt);
     }
     this.vine = this.findVine();
     this.flower = this.findBloom();
@@ -513,7 +529,7 @@ export class Expedition {
       this.flower >= 0
         ? 'Цветок памяти · ' + this.flowerCount() + '/3'
         : this.player.ride
-          ? 'На другую ветку · ' + Math.round(this.player.ride.t * 100) + '%'
+          ? 'Лиана · ' + Math.round(Math.abs(this.player.ride.speed)) + ' м/с · ↔ раскачка'
           : this.vine
             ? 'Хват за лиану'
             : this.near?.shoot
@@ -608,7 +624,7 @@ export class Expedition {
       );
       line(
         'p',
-        'Лезь по коре рядом с ветвью. У развилки сместись к её краю. На конце ветки нажми ладонь и веди стик вперёд по лиане. Назад — вернуться. Раскачайся стиком вбок и прыгни, чтобы оттолкнуться.'
+        'Лезь по коре рядом с ветвью. У развилки сместись к её краю. Нажми ладонь на конце ветки или поймай лиану в прыжке. Вперёд — разгон, назад — тормоз и возврат. Качайся вбок. Прыжок — оттолкнуться, ладонь — отпустить.'
       );
       line(
         'p',

@@ -193,7 +193,7 @@ test('С нижней ветви до кроны хватает сил при о
   }
 });
 
-test('Лиана позволяет остановиться и вернуться к исходной развилке', () => {
+test('После отпускания стика остаётся инерция, торможение возвращает к исходной развилке', () => {
   const v = grove.vines[0],
     [x, y, z] = v.a;
   reset(x, groundAt(x, z, y), z);
@@ -201,8 +201,8 @@ test('Лиана позволяет остановиться и вернутьс
   for (let i = 0; i < 25; i++) tick({ my: 1 });
   const mid = p.clone();
   for (let i = 0; i < 10; i++) tick();
-  assert.ok(p.distanceTo(mid) < 0.01);
-  for (let i = 0; i < 30 && player.ride; i++) tick({ my: -1 });
+  assert.ok(p.distanceTo(mid) > .6 && player.ride.speed > 0);
+  for (let i = 0; i < 110 && player.ride; i++) tick({ my: -1 });
   assert.ok(player.grounded && !player.ride && Math.hypot(p.x - x, p.z - z) < 0.1);
 });
 
@@ -487,4 +487,74 @@ test('Складки коры из Blender задают границу хват�
   const t = grove.trees[0];
   assert.ok(Math.abs(section(t, 115).x - t.x) > 10);
   assert.equal(t.forks.filter((b) => b.leader).length, 2);
+});
+
+test('Ловим середину в полёте с двух сторон, прыгаем с инерцией и не липнем снова', () => {
+  const v = grove.vines[1];
+  const dx = (v.b[0] - v.a[0]) / v.length, dz = (v.b[2] - v.a[2]) / v.length;
+  const exp = Object.assign(Object.create(Expedition.prototype), { valley: true, grove, player });
+  for (const sign of [-1, 1]) {
+    const x = (v.a[0] + v.b[0]) / 2, z = (v.a[2] + v.b[2]) / 2;
+    const y = (v.a[1] + v.b[1]) / 2 - v.sag - 2;
+    reset(x, y, z);
+    player.grounded = false;
+    // Вход по касательной к середине, в том числе снизу вверх.
+    player.vel.set(dx * 6 * sign, 6 * sign * (v.b[1] - v.a[1]) / v.length, dz * 6 * sign);
+    p.set(x - dz * 2, y, z + dx * 2);
+    assert.equal(exp.findVine(), null);
+    p.set(x, y - 2, z);
+    assert.equal(exp.findVine(), null);
+    p.set(x, y, z);
+    assert.ok(exp.grabVine());
+    assert.equal(player.ride.reverse, sign < 0);
+    assert.ok(Math.abs(player.ride.t - .5) < .001);
+    for (let i = 0; i < 7; i++) tick();
+    assert.ok(player.ride.load > .25);
+    tick({ jump: true });
+    assert.ok(!player.ride && player.vel.y > 6 && player.launchT > 0);
+    assert.ok((player.vel.x * dx + player.vel.z * dz) * sign > 2);
+    assert.equal(exp.findVine(), null);
+    const before = p.clone();
+    tick();
+    assert.ok(p.y > before.y && p.distanceTo(before) > .15);
+  }
+});
+
+test('На спуске лиана разгоняет без стика, при 30 и 60 кадрах траектории близки', () => {
+  const v = grove.vines[1];
+  const reverse = v.b[1] > v.a[1];
+  const [x, y, z] = reverse ? v.b : v.a;
+  const run = (fps) => {
+    reset(x, groundAt(x, z, y), z);
+    assert.ok(beginRide(player, v, reverse));
+    for (let i = 0; i < fps; i++)
+      player.update(1 / fps, { mx: .6, my: 0, jump: false, grab: false, sprint: false }, 0);
+    assert.ok(player.ride.speed > 4 && player.ride.swing > .3);
+    return p.clone();
+  };
+  assert.ok(run(30).distanceTo(run(60)) < .17);
+  player.respawn();
+});
+
+test('Короткий хват перед касанием срабатывает в воздухе, без нажатия и после паузы — нет', () => {
+  const v = grove.vines[0];
+  const x = (v.a[0] + v.b[0]) / 2, z = (v.a[2] + v.b[2]) / 2;
+  const y = (v.a[1] + v.b[1]) / 2 - v.sag;
+  const exp = Object.assign(Object.create(Expedition.prototype), { valley: true, grove, player });
+  reset(x, y, z);
+  player.grounded = false;
+  p.y = y - 2;
+  assert.equal(exp.tryVineGrab(.05, false), false);
+  p.y = y;
+  assert.equal(exp.tryVineGrab(.05, true), false);
+  for (let i = 0; i < 4; i++) exp.tryVineGrab(.05, false);
+  p.y = y - 2;
+  assert.equal(exp.tryVineGrab(.05, false), false);
+  p.y = y - .92;
+  player.vel.y = -10;
+  assert.equal(exp.tryVineGrab(.05, true), false);
+  tick();
+  assert.ok(exp.tryVineGrab(.05, false));
+  assert.equal(player.ride.vine, v);
+  player.respawn();
 });

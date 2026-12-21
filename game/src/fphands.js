@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.min.js';
+import { LOOP } from './grove.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { toolMesh, TOOL_IDS } from './toolvox.js';
@@ -72,6 +73,20 @@ export function buildHands() {
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   const root = new THREE.Group();
   hs.add(root);
+  // При взгляде вниз с лианы видны ботинки. Точка привязки — тело, а не экран.
+  const boots = new THREE.Group();
+  const leather = new THREE.MeshBasicMaterial({ color: 0x7d4230, vertexColors: true });
+  const trim = new THREE.MeshBasicMaterial({ color: 0xffb647, vertexColors: true });
+  const toe = lit(new THREE.SphereGeometry(1, 12, 8).scale(.121, .106, .18).translate(0, -.052, .07));
+  const band = lit(new THREE.CylinderGeometry(.102, .11, .047, 12).translate(0, .04, 0));
+  const ankle = lit(capsule(.076, .175).translate(0, .128, 0));
+  for (const s of [-1, 1]) {
+    const boot = new THREE.Mesh(toe, leather);
+    boot.add(new THREE.Mesh(band, trim), new THREE.Mesh(ankle, mat));
+    boot.rotation.set(-.81, -.14 * s, 0);
+    boots.add(boot);
+  }
+  hs.add(boots);
   const H = [buildHand(mat, -1), buildHand(mat, 1)], REACH = 0.66;
   for (const h of H) { h.hand.traverse((o) => { o.frustumCulled = false; }); root.add(h.hand); h.curl = 0.5; h.pos = new THREE.Vector3(); h.rot = new THREE.Vector3(); h.init = false; h.wpos = new THREE.Vector3(); h.wq = new THREE.Quaternion(); h.wmode = false; }
   // инструмент сидит в правом кулаке; его наклон подобран так, чтобы в обычной стойке он торчал вверх и чуть вперёд
@@ -97,7 +112,7 @@ export function buildHands() {
     g.scale.setScalar(0.85); // от первого лица инструмент ближе к глазам — чуть меньше, чтобы не закрывал экран
     H[1].hand.add(g);
   }
-  let t = 0, hangT = 0, color = -1, on = false;
+  let t = 0, hangT = 0, drawDelay = 0, color = -1, on = false;
   const small = new Set();   // мелкие вещи в ладони: руку держим выше, чтобы вещь было видно над панелью внизу
   const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Vector3(), new THREE.Vector3()], wcurl = [0, 0];
   const pose = (i, x, y, z, rx, ry, rz, curl) => { want[i].set(x, y, z); wrot[i].set(rx, ry, rz); wcurl[i] = curl; inWorld[i] = false; };
@@ -116,12 +131,14 @@ export function buildHands() {
     const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
     const rx = nz, rz = -nx; // вправо вдоль стены (смотрим в стену)
     const mx = player.climbMx || 0, my = player.climbMy || 0, amt = player.climbAmt || 0;
-    const ph = player.climbPhase + (i === 0 ? 0 : Math.PI);
-    const reach = Math.max(0, Math.sin(ph)) * amt, hold = 1 - reach;
-    let side = 0.27 * s, up = -0.08;
-    if (Math.abs(mx) > Math.abs(my) && Math.abs(mx) > 0.2) { side += Math.sign(mx) * 0.22 * reach; up += 0.06 * reach; }
-    else if (my < -0.2) { up -= 0.24 * reach; side += Math.sin(t * 6 + i) * 0.07 * reach; }
-    else { up += 0.26 * reach; }
+    // Полшага в контакте, полшага в переносе. Пока ладонь наверху,
+    // персонаж успевает подтянуться к ней примерно на полметра.
+    const ph = player.climbPhase * 1.65 + i * Math.PI;
+    const reach = Math.max(0, Math.sin(ph)) * Math.min(1, amt * 4);
+    const stride = -Math.cos(ph) * (my < -.3 ? -1 : 1);
+    const sideStep = Math.abs(mx) > Math.abs(my);
+    let side = .235 * s + (sideStep ? Math.sign(mx) * .19 * stride : s * .045 * reach);
+    let up = -.009 + (sideStep ? .07 * reach : .213 * stride * Math.sign(my));
     // вис на месте: время от времени одна рука ищет зацепку рядом
     let feel = 0;
     if (amt < 0.15) {
@@ -139,22 +156,38 @@ export function buildHands() {
       const qx = bx - nx * q, qz = bz - nz * q;
       if (rockAt(qx, qz, by + 0.05) || terrainAt(qx, qz, by + 0.05) > by + 0.05) { d = q; break; }
     }
-    const lift = 0.04 * Math.max(reach, feel); // тянущаяся рука чуть отходит от камня
+    const lift = 0.105 * Math.max(reach, feel); // тянущаяся рука чуть отходит от камня
     _v.set(bx - nx * (d - 0.035 - lift), by, bz - nz * (d - 0.035 - lift));
     // держащая рука не едет вместе с телом: стоит на месте, пока не потянется снова
-    if (hold > 0.95 && feel < 0.05 && amt > 0.2) {
-      if (!lock[i] || lock[i].distanceTo(_v) > 0.45) lock[i] = _v.clone();
+    if (reach < .04 && feel < .05) {
+      if (!lock[i]) lock[i] = _v.clone();
+      else if (lock[i].distanceToSquared(_v) > .14) lock[i].copy(_v);
       _v.copy(lock[i]);
     } else lock[i] = null;
     wwant[i].copy(_v);
     // пальцы вверх и чуть к стене, ладонь — к стене (рука в своей системе смотрит ладонью в −z)
-    _y.set(-nx * 0.2, 1, -nz * 0.2).normalize();
+    _y.set(-nx * .2 - rx * s * .25, 1, -nz * .2 - rz * s * .25).normalize();
     _z.set(nx, 0, nz); _z.addScaledVector(_y, -_z.dot(_y)).normalize();
     _x.crossVectors(_y, _z);
     _m.makeBasis(_x, _y, _z);
     wwq[i].setFromRotationMatrix(_m);
     _q.setFromAxisAngle(_y, -0.15 * s); wwq[i].premultiply(_q);
-    wcurl[i] = 0.15 + 0.85 * Math.min(hold, 1 - feel);
+    wcurl[i] = .08 + .66 * (1 - Math.min(1, 1.65 * Math.max(reach, feel)));
+    inWorld[i] = true;
+  }
+
+  // Петля и обе ладони используют одни точки в системе героя.
+  // Голову можно повернуть независимо от захвата.
+  function vinePose(i, s, player) {
+    const { dx, dz, age } = player.ride;
+    const p = player.pos;
+    const side = s * (LOOP.halfWidth + .085), f = LOOP.forward - LOOP.radius - .018;
+    wwant[i].set(p.x + dx * f - dz * side, p.y + LOOP.height - .028 + s * .017, p.z + dz * f + dx * side);
+    _z.set(-dx, 0, -dz);
+    _y.set(s * dz, .36, -s * dx).normalize();
+    _x.crossVectors(_y, _z);
+    wwq[i].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+    wcurl[i] = Math.min(1, Math.max(.05, (age - .055 - .035 * i) * 13));
     inWorld[i] = true;
   }
 
@@ -186,12 +219,23 @@ export function buildHands() {
       on = true;
       t += dt;
       hangT = player.climbing ? hangT + dt : 0;
+      boots.visible = !!player.ride;
+      if (player.ride) {
+        const r = player.ride;
+        boots.position.copy(player.pos);
+        boots.rotation.y = player.facing;
+        for (let i = 0; i < 2; i++) {
+          const s = i ? 1 : -1;
+          const kick = s * Math.sin(5.3 * r.age) * Math.min(1, Math.abs(r.speed) * .14);
+          boots.children[i].position.set(.205 * s + .17 * r.swing, .18 + .056 * kick, .29 + .09 * kick + .024 * r.speed);
+        }
+      }
+      if (!player.climbing) lock[0] = lock[1] = null;
       if (player.look.color !== color) { color = player.look.color; mat.color.set(color); }
       for (let i = 0; i < 2; i++) {
         const s = i === 0 ? -1 : 1; // левая / правая
         if (player.ride) {
-          const sway = .02 * Math.sin(player.ride.t * Math.PI * 4);
-          pose(i, .24 * s + sway, .16 + sway * s, -.4, -.4, .18 * s, -.16 * s, 1);
+          vinePose(i, s, player);
         } else if (player.down && !player.swimming) {
           // шлёп: лапы болтаются перед глазами, машем ими в воздухе
           const a = t * (player.down.kind === 'back' ? 13 : 17) + i * 2.1;
@@ -215,26 +259,36 @@ export function buildHands() {
         } else if (!player.grounded) {
           // прыжок / падение: руки чуть вверх и в стороны, пальцы растопырены
           const up = Math.max(-1, Math.min(1, (player.vel ? player.vel.y : 0) / 8));
-          pose(i, 0.22 * s, -0.14 + 0.06 * up, -0.42, -0.9 - 0.3 * up, 0.2 * s, 0.25 * s, 0.05);
+          const out = Math.min(1, Math.abs(up) + .25);
+          pose(i, (.28 + out * .067) * s, -.22 + .08 * out + .025 * Math.sin(6 * t + i), -.39,
+            -.9 - .3 * up, .2 * s, -.32 * s, .07);
         } else {
-          // шаг и бег: кулаки перед собой качаются в такт шагу; на бегу сильнее и выше
-          const sp = Math.min(1, (player.speed || 0) / 8.6), a = (player.phase || 0) + (i === 0 ? 0 : Math.PI);
-          const sw = Math.sin(a) * (0.03 + 0.07 * sp);
-          pose(i, 0.2 * s, -0.22 + 0.03 * sp + Math.abs(Math.cos(a)) * 0.015 * sp + Math.sin(t * 1.7 + i) * 0.004,
-            -0.44 + sw, -1.25 - 0.2 * sp, 0.12 * s, (0.3 - 0.15 * sp) * s, 0.55 + 0.35 * sp);
+          // На прогулке кисти опущены. На бегу в кадр на мгновение
+          // входит поочерёдно одна рука. Вещи остаются на виду.
+          const sp = Math.min(1, (player.speed || 0) / 8.6);
+          const swing = Math.sin(player.phase + i * Math.PI) * sp;
+          const breath = Math.sin(t * 1.7 + i) * .004;
+          if (i && tools[player.held]) {
+            pose(i, .225 - .02 * swing, -.222 + breath + .024 * swing, -.43 - .031 * swing,
+              -1.25 + .08 * swing, .12, .3 + .06 * swing, .95);
+          } else {
+            pose(i, (.31 - .072 * swing) * s, -.374 + .044 * sp + .081 * swing + breath, -.335 - .09 * swing,
+              -1.31 + .27 * swing, .23 * s, (.52 + .16 * swing) * s, .37 + .35 * sp);
+          }
         }
       }
       // инструмент в руке виден, пока обе руки не заняты лазанием, перелезанием или плаванием
-      const free = !player.ride && !player.climbing && !player.mantle && !player.swimming;
+      drawDelay = player.ride || player.climbing || player.mantle || player.swimming ? .16 : Math.max(0, drawDelay - dt);
+      const free = drawDelay === 0;
       for (const id in tools) tools[id].visible = free && player.held === id;
       if (free && tools[player.held] && !inWorld[1]) wcurl[1] = Math.max(wcurl[1], 0.95); // кулак сжат на рукояти
       if (free && small.has(player.held) && !inWorld[1] && player.grounded) { want[1].x -= 0.06; want[1].y += 0.11; want[1].z += 0.04; wrot[1].x += 0.35; wcurl[1] = 0.6; }   // показываем вещь в ладони
-      if (player.swingT > 0) { // взмах инструментом: правая рука вверх и резко вниз
+      if (free && player.swingT > 0) { // взмах инструментом: правая рука вверх и резко вниз
         const k = 1 - player.swingT / 0.42;
         const y = k < 0.35 ? -0.2 + 0.28 * (k / 0.35) : 0.08 - 0.38 * Math.min(1, (k - 0.35) / 0.3);
         pose(1, 0.15, y, -0.46, -1.0 + (k < 0.35 ? 0.6 : -0.4), -0.1, -0.3, 1);
       }
-      const k = 1 - Math.exp(-dt * 16), kc = 1 - Math.exp(-dt * 12);
+      const k = 1 - Math.exp(-dt * 17), kc = 1 - Math.exp(-dt * (player.ride || player.climbing ? 32 : 14));
       _qi.copy(camera.quaternion).invert();
       for (let i = 0; i < 2; i++) {
         const h = H[i];
@@ -245,7 +299,17 @@ export function buildHands() {
             else { h.wpos.copy(h.pos).applyQuaternion(camera.quaternion).add(camera.position); h.wq.copy(camera.quaternion).multiply(_q.setFromEuler(_e.set(h.rot.x, h.rot.y, h.rot.z))); }
             h.wmode = true;
           }
-          h.wpos.lerp(wwant[i], k); h.wq.slerp(wwq[i], k);
+          // В движущейся системе петли инерция кистей не должна
+          // оттягивать их назад при быстром скольжении.
+          if (player.ride) {
+            const blend = Math.min(1, player.ride.age / (.115 + .045 * i));
+            h.wpos.copy(h.pos).applyQuaternion(camera.quaternion).add(camera.position).lerp(wwant[i], blend);
+            h.wq.slerp(wwq[i], blend);
+          } else {
+            const contact = lock[i] && hangT > .14;
+            h.wpos.lerp(wwant[i], contact ? 1 : 1 - Math.exp(-dt * 24));
+            h.wq.slerp(wwq[i], k);
+          }
           h.hand.position.copy(h.wpos).sub(camera.position).applyQuaternion(_qi);
           h.hand.quaternion.copy(_qi).multiply(h.wq);
           h.pos.copy(h.hand.position); _e.setFromQuaternion(h.hand.quaternion); h.rot.set(_e.x, _e.y, _e.z);
@@ -257,19 +321,20 @@ export function buildHands() {
         }
         // рука не длиннее руки: если зацепка дальше (стена далеко, узкая щель, камера отъехала) —
         // кисть останавливается на вытянутой руке, а не тянется к стене «сосиской»
-        _y.set(0.2 * (i === 0 ? -1 : 1), -0.34, 0.02);
+        _y.set((player.ride ? .31 : .2) * (i === 0 ? -1 : 1), -.34, .02);
         _x.copy(h.hand.position).sub(_y);
         if (_x.length() > REACH) { h.hand.position.copy(_y).addScaledVector(_x.normalize(), REACH); h.pos.copy(h.hand.position); }
         h.curl += (wcurl[i] - h.curl) * kc;
         // предплечье — от запястья к плечу (плечо чуть ниже и сбоку от глаз), где бы ни была кисть
-        _v.set(0.2 * (i === 0 ? -1 : 1), -0.34, 0.02).sub(h.hand.position).applyQuaternion(_q.copy(h.hand.quaternion).invert());
+        _v.copy(_y).sub(h.hand.position).applyQuaternion(_q.copy(h.hand.quaternion).invert());
         const al = _v.length();
         h.arm.quaternion.setFromUnitVectors(_down, _v.normalize());
         h.arm.scale.set(1, Math.max(0.2, al), 1);
         h.cuff.quaternion.copy(h.arm.quaternion);
         // пальцы сгибаются к ладони (к −z): два сустава
         h.fingers.forEach(([p, tip], j) => { const c = h.curl * (0.9 + j * 0.05); p.rotation.x = -c * 1.2; tip.rotation.x = -c * 1.4; });
-        h.thumb.rotation.x = -h.curl * 0.8;
+        h.thumb.rotation.x = -h.curl * (player.ride ? 1.47 : .8);
+        h.thumb.rotation.z = (.9 - (player.ride ? .62 * h.curl : 0)) * (i ? 1 : -1);
       }
     },
   };

@@ -336,6 +336,8 @@ function updateHud(dt) {
   const y = player.pos.y;
   setCls('lift', 'show', y < -40 && !expedition.inside && !expedition.valley);
   setText('lift','⬆ Наверх');
+  const busy = !!(player.ride || player.climbing || player.mantle);
+  if (el('held').hidden !== busy) el('held').hidden = busy;
   setCls('grab', 'on', !!player.ride || player.climbing);
   setCls('grab', 'ready', !!expedition.vine || player.canGrab);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
@@ -504,7 +506,37 @@ const pivOff = new THREE.Vector3(), _pw = new THREE.Vector3();
 let heroShown = true;
 let canopyLift = 0, climbFraming = 0, dropFraming = 0, placeFraming = 0;
 
-function fpHands(dt) { hands.update(dt, camera, player); }
+// Смещения глаз в метрах и крен в радианах. Применяются до проверки стен,
+// не накапливаются в направлении обзора и не влияют на управление.
+let eyeSide = 0, eyeLift = 0, eyeRoll = 0;
+function firstPersonMotion(dt) {
+  let side = 0, lift = 0, roll = 0;
+  if (player.ride) {
+    const ride = player.ride;
+    const angle = ride.swing * Math.sin(Math.PI * ride.t);
+    side = .046 * Math.sin(angle);
+    lift = -.017 * Math.abs(angle) - .009 * ride.bounce;
+    roll = -.092 * angle;
+  } else if (player.climbing) {
+    const phase = player.climbPhase * 1.65;
+    const pull = player.climbAmt || 0;
+    side = .035 * pull * Math.sin(phase);
+    lift = -.026 * pull * Math.cos(phase * 2);
+    roll = .017 * pull * Math.sin(phase);
+  } else if (player.grounded && !player.down && !player.sliding && !player.swimming && !player.mantle) {
+    const gait = Math.min(1, player.speed / 8.6);
+    side = .028 * gait * Math.cos(player.phase);
+    lift = .034 * gait * Math.sin(player.phase * 2) - .115 * player.landT;
+    roll = -.013 * gait * Math.cos(player.phase);
+  }
+  const k = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 23);
+  eyeSide += (side - eyeSide) * k;
+  eyeLift += (lift - eyeLift) * k;
+  eyeRoll += (roll - eyeRoll) * k;
+  target.x += Math.cos(yaw) * eyeSide;
+  target.y += eyeLift;
+  target.z -= Math.sin(yaw) * eyeSide;
+}
 
 function updateCamera(dt, inp) {
   hands.hide();
@@ -571,6 +603,7 @@ function updateCamera(dt, inp) {
   // или на скале оказывалась внутри камня: мир виден снизу и «сквозь текстуры». Теперь выводим
   // её из камня так же, как у третьего лица: сначала отодвигаем от стены, потом поднимаем над землёй.
   if (firstPerson) {
+    firstPersonMotion(dt);
     // Глаза героя. Если голова у самой скалы (лезем, протиснулись в щель), глаза отодвигаем от неё:
     // наружу от грани, назад от взгляда, чуть ниже — первое место, где шар глаз (16 см) свободен.
     // Так взгляд не уходит внутрь камня и не видно мир «сквозь текстуры».
@@ -588,7 +621,7 @@ function updateCamera(dt, inp) {
     }
     if (!found) _cs.copy(camSmDt < 0 ? target : _pw.copy(target).add(camRel)); // свободного места нет — глаза не двигаем в камень
     _cs.sub(target); // дальше — смещение глаз от героя
-    if (camRel.distanceToSquared(_cs) > 4 || camSmDt < 0) camRel.copy(_cs);
+    if (player.ride || camRel.distanceToSquared(_cs) > 4 || camSmDt < 0) camRel.copy(_cs);
     else {
       _pw.copy(camRel).lerp(_cs, 1 - Math.exp(-dt * 25)).add(target);
       if (camBlocked(_pw.x, _pw.y, _pw.z, EYE_R)) camRel.copy(_cs); else camRel.copy(_pw).sub(target);
@@ -598,9 +631,9 @@ function updateCamera(dt, inp) {
     camera.position.copy(camSm);
     camera.lookAt(camSm.x + fx, camSm.y + fy, camSm.z + fz);
     // мир покачивается, пока барахтаемся; при езде на попе — мелкая тряска
-    const roll = (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
+    const roll = eyeRoll + (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
     if (roll) camera.rotateZ(roll);
-    fpHands(dt);
+    hands.update(dt, camera, player);
     // Скалу рисуем с обеих сторон только когда глаза у самого камня (лезем, протиснулись в щель). Раньше от первого
     // лица это было включено всегда, и земля у подножия утёса (задние грани рельефа) выходила чёрной.
     setNear(0.05); setRockSides(player.climbing || !found || camBlocked(camSm.x, camSm.y, camSm.z, 0.7));
@@ -806,7 +839,7 @@ function frame(now) {
   player.held = inv.held ? inv.held.id : null;
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
-    if (inp.grab && !player.ride && expedition.grabVine()) inp.grab = false;
+    if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
     player.update(dt, inp, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
     mine.update(dt, act === 'mine' && inp.chop);

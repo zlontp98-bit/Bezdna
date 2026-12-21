@@ -1,4 +1,4 @@
-import { rideStep, nearbyFork, forkGuide } from './grove.js';
+import { LOOP, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0 } from './solids.js';
@@ -1360,13 +1360,15 @@ export class Player {
     this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
     if (this.ride) {
       // Две руки держат края петли. Ноги свободно раскачиваются.
-      const k = Math.sin(this.ride.t * Math.PI * 4);
-      m.armL.rotation.set(-2.51, 0, -.34);
-      m.armR.rotation.set(-2.51, 0, .34);
-      m.legL.rotation.x = .33 + k * .4;
-      m.legR.rotation.x = -.52 + k * .41;
-      rig.rotation.set(0, 0, .045 * k + .43 * this.ride.swing * Math.sin(Math.PI * this.ride.t));
-      rig.position.set(0, .05, 0);
+      const k = Math.sin(this.ride.age * 5.3) * Math.min(1, Math.abs(this.ride.speed) * .14);
+      const lean = .34 * this.ride.swing * Math.sin(Math.PI * this.ride.t);
+      m.armL.rotation.set(-2.42, 0, .43);
+      m.armR.rotation.set(-2.42, 0, -.43);
+      m.legL.rotation.x = -.35 + k * .4;
+      m.legR.rotation.x = -.52 - k * .41;
+      // Крен вокруг обхвата, чтобы обе ладони оставались на петле.
+      rig.rotation.set(0, 0, lean);
+      rig.position.set(1.1 * Math.sin(lean), LOOP.height - 1.1 * Math.cos(lean), LOOP.forward - .245);
       rig.scale.set(1,1,1);
       m.head.rotation.set(-.05, 0, .04 * k);
     } else if (D && !this.swimming) {
@@ -1488,7 +1490,7 @@ export class Player {
     { let i = 0; for (const q of parts) { PV.cur[i++] = q.x; PV.cur[i++] = q.y; PV.cur[i++] = q.z; } PV.has = true; }
 
     // взмах топором: замах назад-вверх и удар вперёд
-    for (const k in m.tools) m.tools[k].visible = !this.ride && this.held === k;
+    for (const k in m.tools) m.tools[k].visible = !this.ride && !this.climbing && !this.mantle && this.held === k;
     if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
       const k = 1 - this.swingT / SWING;
@@ -1579,7 +1581,7 @@ export class Player {
   }
 
   respawn() {
-    this.ride = null; this.bellGrip = 0;
+    this.ride = null; this.bellGrip = this.launchT = 0;
     this.pos.copy(this.safe);
     this.viewPos.copy(this.pos);
     this.airT = this.safeT = this.jumpBuffer = this.climbCd = this.mantleCd = this.sail = this.spring = 0;
