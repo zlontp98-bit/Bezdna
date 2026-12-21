@@ -7,7 +7,7 @@ export const GRIP_HEIGHT = 2.1;
 
 export const RESINS = ['amber_shell', 'amber_wing', 'amber_beetle'];
 const LIFT = 0.48,
-  RIDE_SPEED = 4.8;
+  RIDE_SPEED = 11;
 const { sin, cos, PI } = Math;
 
 // Одна проба на весь срок жизни побега. Срок предыдущей рубки сохраняется
@@ -333,70 +333,111 @@ export function canReachVine(p, end) {
   return Math.abs(end[1] - GRIP_HEIGHT - LIFT - p.y) <= 0.6 && Math.hypot(end[0] - p.x, end[2] - p.z) <= 1.65;
 }
 
-// В точке старта и финиша ноги над веткой. В середине они ниже неё.
-// В отличие от прыжка, раньше отпущенная лиана сохраняет скорость по касательной.
+const bound = (x, max = 1) => Math.max(-max, Math.min(max, x));
+const smooth = (x) => x * x * (3 - 2 * x);
+const rope = 1.65;
+// Точки обхвата в системе героя (по локальной X модели, вверх, вперёд).
+export const LOOP = { halfWidth: .12, height: 1.447, forward: .45, radius: .026 };
+export const vineY = ({ a, b, sag }, t) => a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t);
+
+// Ближайшее место на пролёте на высоте поднятых рук. Концы доступны
+// и с ветки, середина — только в полёте. Направление задаёт разбег.
+export function vineCatch(player, vine) {
+  const { pos: p, vel: v } = player;
+  const { a, b, length } = vine;
+  if (player.grounded) {
+    if (canReachVine(p, a)) return { vine, reverse: false, t: 0 };
+    if (canReachVine(p, b)) return { vine, reverse: true, t: 0 };
+    return null;
+  }
+  if (player.climbCd > 0) return null;
+  const dx = (b[0] - a[0]) / length, dz = (b[2] - a[2]) / length;
+  const t = ((p.x - a[0]) * dx + (p.z - a[2]) * dz) / length;
+  if (t <= 0 || t >= 1) return null;
+  const side = (p.z - a[2]) * dx - (p.x - a[0]) * dz;
+  const gap = vineY(vine, t) - p.y;
+  if (gap < 1.06 || gap > 2.64 || Math.hypot(side, gap - 1.88) > 1.08) return null;
+  const along = v.x * dx + v.z * dz;
+  const reverse = Math.abs(along) > .65 ? along < 0 : dx * sin(player.facing) + dz * cos(player.facing) < 0;
+  return { vine, reverse, t: reverse ? 1 - t : t };
+}
+
 export function beginRide(player, vine, reverse) {
-  const start = reverse ? vine.b : vine.a;
-  const p = player.pos;
-  if (!player.grounded || player.down || player.mantle || player.tired || player.ride || !canReachVine(p, start))
-    return false;
-  player.ride = { vine, reverse, t: 0, swing: 0, angular: 0, from: [p.x, p.y, p.z] };
-  player.vel.set(0, 0, 0);
+  if (player.down || player.mantle || player.tired || player.ride || player.climbing || player.swimming) return false;
+  const hit = vineCatch(player, vine);
+  if (!hit || hit.reverse !== reverse) return false;
+  const { pos: p, vel: v } = player;
+  const a = reverse ? vine.b : vine.a, b = reverse ? vine.a : vine.b;
+  const dx = (b[0] - a[0]) / vine.length, dz = (b[2] - a[2]) / vine.length;
+  const slope = (b[1] - a[1] - 4 * vine.sag * (1 - 2 * hit.t)) / vine.length;
+  const speed = bound((v.x * dx + v.z * dz + v.y * slope) / Math.hypot(1, slope), RIDE_SPEED);
+  player.ride = {
+    ...hit, dx, dz, age: 0, speed: player.grounded ? Math.max(0, speed) : speed,
+    swing: 0, angular: bound((v.z * dx - v.x * dz) / rope, 3),
+    load: 0, bounce: bound(-v.y * .32, 4), from: [p.x, p.y, p.z],
+  };
+  player.facing = Math.atan2(dx, dz);
+  v.set(0, 0, 0);
   player.grounded = player.sliding = player.canGrab = false;
-  player.jumpBuffer = player.airT = 0;
+  player.launchT = player.jumpBuffer = player.airT = 0;
   return true;
 }
 
 export function rideStep(player, dt, inp) {
-  const ride = player.ride;
-  const { vine, reverse, from } = ride,
-    { sag, length } = vine;
-  const a = reverse ? vine.b : vine.a,
-    b = reverse ? vine.a : vine.b;
-  const speed = RIDE_SPEED * Math.max(-1, Math.min(1, inp.my || 0));
-  const t = (ride.t = Math.max(0, Math.min(1, ride.t + (speed * dt) / length)));
-  const x = a[0] + (b[0] - a[0]) * t,
-    z = a[2] + (b[2] - a[2]) * t;
-  const y = a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t) - GRIP_HEIGHT;
-  const u = Math.min(1, t / 0.09),
-    blend = u * u * (3 - 2 * u);
-  const end = Math.max(0, (t - 0.91) / 0.09);
-  // Поперечное движение маятника. В точках посадки амплитуда
-  // плавно сходит на нет. Без бокового ввода петля остаётся по центру.
-  const side = Math.max(-1, Math.min(1, inp.mx || 0));
-  const rope = 1.65;
-  ride.angular += (side * 5.4 - (9.81 / rope) * sin(ride.swing) - 1.45 * ride.angular) * dt;
-  ride.swing = Math.max(-1.04, Math.min(1.04, ride.swing + ride.angular * dt));
-  if (Math.abs(ride.swing) >= 1.04 && ride.angular * ride.swing > 0) ride.angular = 0;
-  const angle = ride.swing * sin(PI * t);
-  const sx = -(b[2] - a[2]) / length,
-    sz = (b[0] - a[0]) / length;
-  const shift = rope * sin(angle);
+  const r = player.ride;
+  const { vine, reverse, from, dx, dz } = r;
+  const { length, sag } = vine;
+  const a = reverse ? vine.b : vine.a, b = reverse ? vine.a : vine.b;
+  const drive = bound(inp.my || 0), side = bound(inp.mx || 0);
+  const slopeAt = t => (b[1] - a[1] - 4 * sag * (1 - 2 * t)) / length;
+  // Скорость по дуге. Тяжесть тянет к низшей точке, встречный
+  // ввод тормозит, а затем позволяет вручную подняться по склону.
+  const slope = slopeAt(r.t), metric = Math.hypot(1, slope);
+  const pull = drive * (drive * r.speed < 0 ? 21 : 14.5);
+  const drag = .36 + 1.55 * Math.abs(drive);
+  r.speed = bound(r.speed + (pull - 9.81 * slope / metric - drag * r.speed) * dt, RIDE_SPEED);
+  const t = r.t = Math.max(0, Math.min(1, r.t + r.speed * dt / (length * metric)));
+  if (!t && !drive && r.speed < 0 && !r.departed) r.speed = 0;
+  if (t > .01) r.departed = true;
+  const weight = sin(PI * t);
+  // Маятник поперёк пролёта и пружинящий прогиб под нагрузкой.
+  r.angular += (side * 6.4 - (9.81 / rope) * sin(r.swing) - .92 * r.angular) * dt;
+  r.swing = bound(r.swing + r.angular * dt, 1.04);
+  if (Math.abs(r.swing) >= 1.04 && r.angular * r.swing > 0) r.angular = 0;
+  r.bounce += (82 * (.48 * weight - r.load) - 7 * r.bounce) * dt;
+  r.load += r.bounce * dt;
+  const angle = r.swing * weight, shift = rope * sin(angle);
+  const x = a[0] + dx * length * t, z = a[2] + dz * length * t;
+  const y = vineY(vine, reverse ? 1 - t : t) - GRIP_HEIGHT - r.load * weight;
+  const lift = smooth(Math.min(1, Math.min(t, 1 - t) * length / 1.45));
+  r.age += dt;
+  const blend = smooth(Math.min(1, r.age / .18));
   player.pos.set(
-    from[0] + (x - from[0]) * blend + sx * shift,
-    from[1] + (y - from[1]) * blend - LIFT * end * end + rope * (1 - cos(angle)),
-    from[2] + (z - from[2]) * blend + sz * shift
+    from[0] + (x - dz * shift - from[0]) * blend,
+    from[1] + (y - LIFT * (1 - lift) + rope * (1 - cos(angle)) - from[1]) * blend,
+    from[2] + (z + dx * shift - from[2]) * blend
   );
-  player.facing = Math.atan2(b[0] - a[0], b[2] - a[2]);
   player.fallTop = player.pos.y;
   if (!player.bellGrip) player.spend(6 * dt);
-  if (t === 1 || (t === 0 && inp.my < 0)) {
+  if (t === 1 || (t === 0 && (drive < 0 || r.speed < 0))) {
     player.ride = null;
+    player.pos.set(...(t ? b : a));
+    player.pos.y -= GRIP_HEIGHT + LIFT;
     player.grounded = true;
     player.vel.set(0, 0, 0);
-    player.climbCd = 0.25;
-  } else if (ride.release || inp.grab || inp.jump || player.st <= 0) {
+    player.climbCd = .25;
+  } else if (r.release || inp.grab || inp.jump || player.st <= 0) {
     player.ride = null;
     player.airT = 1;
-    player.climbCd = 0.3;
+    player.launchT = .72;
+    player.climbCd = .24;
     player.jumpBuffer = 0;
-    const k = speed / length;
-    const angular = ride.angular * sin(PI * t) + ride.swing * PI * k * cos(PI * t);
+    // Производная положения в точке отрыва, включая раскачку и прогиб.
+    const slope = slopeAt(t), forward = r.speed / Math.hypot(1, slope);
+    const dw = PI * cos(PI * t) * forward / length;
+    const angular = r.angular * weight + r.swing * dw;
     const lateral = rope * cos(angle) * angular;
-    player.vel.set(
-      (b[0] - a[0]) * k + sx * lateral,
-      (inp.jump ? 6 : (b[1] - a[1] - 4 * sag * (1 - 2 * t)) * k) + rope * sin(angle) * angular,
-      (b[2] - a[2]) * k + sz * lateral
-    );
+    const vy = slope * forward + rope * sin(angle) * angular - r.bounce * weight - r.load * dw;
+    player.vel.set(dx * forward - dz * lateral, inp.jump ? 6.6 + Math.max(0, vy) : vy, dz * forward + dx * lateral);
   }
 }
