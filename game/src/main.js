@@ -92,6 +92,9 @@ let base, vitals, vines, spores, deep, jelly, deepPlan, hands, renderer, scene, 
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, creative = null;
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
+// Сглаживаем положение камеры относительно героя, а не в мире. В мире фильтр отставал на скорость падения
+// (на 40+ м/с — больше 2 м), срабатывал «прыжок к цели», и камеру дёргало туда-сюда каждый кадр.
+const camRel = new THREE.Vector3();
 let camSmDt = -1, camHold = 6.5, camHoldT = 0, camLift = 0, camLiftGoal = 0, camLiftT = 0;
 
 // ---- качество: держим плавность, а не разрешение ----
@@ -616,12 +619,14 @@ function updateCamera(dt, inp) {
       _cs.set(target.x + ox * o, target.y + dy, target.z + oz * o);
       if (!camBlocked(_cs.x, _cs.y, _cs.z, EYE_R)) { found = true; break; }
     }
-    if (!found) _cs.copy(camSmDt < 0 ? target : camSm); // свободного места нет — глаза не двигаем в камень
-    if (player.ride || camSm.distanceToSquared(_cs) > 4 || camSmDt < 0) camSm.copy(_cs);
+    if (!found) _cs.copy(camSmDt < 0 ? target : _pw.copy(target).add(camRel)); // свободного места нет — глаза не двигаем в камень
+    _cs.sub(target); // дальше — смещение глаз от героя
+    if (player.ride || camRel.distanceToSquared(_cs) > 4 || camSmDt < 0) camRel.copy(_cs);
     else {
-      _pw.copy(camSm).lerp(_cs, 1 - Math.exp(-dt * 25));
-      camSm.copy(camBlocked(_pw.x, _pw.y, _pw.z, EYE_R) ? _cs : _pw);
+      _pw.copy(camRel).lerp(_cs, 1 - Math.exp(-dt * 25)).add(target);
+      if (camBlocked(_pw.x, _pw.y, _pw.z, EYE_R)) camRel.copy(_cs); else camRel.copy(_pw).sub(target);
     }
+    camSm.copy(target).add(camRel);
     camSmDt = 0;
     camera.position.copy(camSm);
     camera.lookAt(camSm.x + fx, camSm.y + fy, camSm.z + fz);
@@ -681,11 +686,15 @@ function updateCamera(dt, inp) {
   } else camCur += (want - camCur) * (1 - Math.exp(-dt * 3));
   camPos.set(target.x - bx * camCur, target.y - by * camCur, target.z - bz * camCur);
   // лёгкий фильтр только против дрожи (≈30 мс); в камень сглаженная точка не заходит
-  if (camSm.distanceToSquared(camPos) > 4 || camSmDt < 0) camSm.copy(camPos);
+  _pw.copy(camPos).sub(target); // смещение камеры от героя
+  if (camRel.distanceToSquared(_pw) > 4 || camSmDt < 0) camRel.copy(_pw);
   else {
-    _cs.copy(camSm).lerp(camPos, 1 - Math.exp(-dt * 35));
-    { const dd = _cs.distanceTo(target); camSm.copy(camBlocked(_cs.x, _cs.y, _cs.z, camR(dd), dd > 0.9) ? camPos : _cs); }
+    camRel.lerp(_pw, 1 - Math.exp(-dt * 35));
+    _cs.copy(target).add(camRel);
+    const dd = camRel.length();
+    if (camBlocked(_cs.x, _cs.y, _cs.z, camR(dd), dd > 0.9)) camRel.copy(_pw);
   }
+  camSm.copy(target).add(camRel);
   camSmDt = 0; // первый кадр прошёл — дальше фильтруем
   camera.position.copy(camSm);
   camera.lookAt(target);
