@@ -29,7 +29,9 @@ export function planValley(grove, busy = []) {
       if (Math.abs((uwGround(x + i, z + j) ?? 1e9) - y) > 0.55) return false;
     if (grove.trees.some((t) => hypot(t.x - x, t.z - z) < 15 + room)) return false;
     if (taken.some(([u, v, r]) => hypot(u - x, v - z) < r + room)) return false;
-    if (solidObjectAt(x, y + 1, z, 1)) return false;
+    // Дерево не должно протыкать ветки, лианы и другие тела над собой, поэтому проверяем всю его высоту.
+    for (let h = 1; h <= (kind === 'leaf' || kind === 'pine' ? 6.5 * s : 1); h += 1.2)
+      if (solidObjectAt(x, y + h, z, h > 3 ? 2 : 1)) return false;
     taken.push([x, z, room]);
     out[kind].push({ x, y, z, s, rot: rnd() * TAU, hue: rnd() });
     return true;
