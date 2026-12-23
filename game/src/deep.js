@@ -243,8 +243,8 @@ export const DEEP_KINDS = {
 
 export const CRYSTAL = new Set(['crystal', 'bigcrystal', 'pcrystal', 'pbigcrystal', 'gcrystal']);
 export const BIGCRYSTAL = new Set(['bigcrystal', 'pbigcrystal']);
-// доля фиолетовых по глубине: на −75 м — ни одного, у озера (−175) — половина, на дне пещеры (−350) — 80%
-export const purpleShare = (y) => y > TOP ? 0 : y > BOTTOM ? 0.5 * (TOP - y) / (TOP - BOTTOM) : 0.5 + 0.3 * Math.min(1, (BOTTOM - y) / 175);
+// доля фиолетовых в пещерах по глубине: у входа (−175) — половина, на дне (−350) — 80%. В шахте над пещерами их нет
+export const purpleShare = (y) => 0.5 + 0.3 * Math.min(1, Math.max(0, (BOTTOM - y) / 175));
 // своё случайное число по месту (не трогает общий поток rnd — остальное стоит, где стояло)
 const posRand = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
 const GOLD = { shaft: 4, ceil: 4, top: 4, below: -120 };
@@ -372,10 +372,7 @@ export function planDeep(boulders = [], cave = null) {
       }
     }
   }
-  // цвета (05.12): часть синих — фиолетовые, тем больше, чем глубже. Места и размеры не меняются
-  for (const [from, to] of [['crystal', 'pcrystal'], ['bigcrystal', 'pbigcrystal']]) {
-    out[from] = out[from].filter((o) => { if (posRand(o.x, o.z) < purpleShare(o.y)) { out[to].push(o); return false; } return true; });
-  }
+  // фиолетовых в шахте нет (23.12): они растут только в пещерах — см. planCave
   // жёлтые в шахте: на верхушках самых высоких глыб ниже −120 м (отдельный поток случайных чисел)
   const rg = mulberry32(SEED + 76);
   const tall = [];
