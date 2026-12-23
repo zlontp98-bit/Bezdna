@@ -696,7 +696,7 @@ export class Starter {
     }
     this.remTarget = best;
     const ready = best && this.S.rem[best.id]?.ready;
-    this.remHint = ready ? 'Пусто · ещё ' + Math.ceil((ready-now)/1000) + ' с' : 'Обыскать рюкзак';
+    this.remHint = ready ? 'Пусто' : 'Обыскать рюкзак';
     for (const r of this.rems) if (r.opening) { r.t += dt; const k = Math.min(1, r.t / 0.8); this.setFlap(r, 1 - (1 - k) ** 3); if (k >= 1) r.opening = false; }
     this.aim(camera);
     this.stepProj(dt);
