@@ -37,7 +37,7 @@ export class Temple {
     }
     this.guide = s.ready
       ? now < s.ready
-        ? 'Новый лут через ' + Math.ceil((s.ready - now) / 60000) + ' мин'
+        ? 'Сокровища собраны'
         : 'Выйди за пределы храма'
       : s.bits === 3
         ? 'Сокровищница открыта'
@@ -75,7 +75,7 @@ export class Temple {
       } else {
         delete s.left;
         s.ready = now + resetTime;
-        toast('Сокровища собраны · Храм обновится через 10 мин');
+        toast('Сокровища собраны');
       }
     } else return toast(t.hint);
     this.view.sync(s);
