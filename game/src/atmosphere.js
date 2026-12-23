@@ -155,6 +155,7 @@ export function buildMotes(scene, count) {
         float deep = smoothstep(-15.0, -50.0, p.y);
         vC = mix(vec3(1.0,0.95,0.7), vec3(0.5,1.0,0.95), deep);
         vC = mix(vC, vec3(0.85,0.6,1.0), smoothstep(-65.0,-90.0,p.y));
+        if (uUW.w > 0.5) vC = vec3(1.0, 0.84, 0.50);
         float tw = 0.5 + 0.5*sin(uTime*(1.0+aR*2.0) + aR*50.0);
         vA = mix(0.22, 0.85, deep) * tw * smoothstep(uS*0.5, uS*0.3, distance(p.xz, uCenter.xz));
         gl_PointSize = uPx * (2.0 + 5.0*aR) * (1.0 + deep) * 6.0 / max(-mv.z, 1.0);
@@ -171,6 +172,7 @@ export function buildMotes(scene, count) {
   pts.frustumCulled = false;
   pts.renderOrder = 6;
   scene.add(pts);
+  m.points = pts;
   return m;
 }
 

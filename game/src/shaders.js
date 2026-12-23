@@ -34,6 +34,7 @@ export const U = {
   uLeaf: { value: null }, uBark: { value: null }, uWater: { value: null },
   uStoneA: { value: null }, uStoneB: { value: null }, // добываемый камень: поверхность и свежий скол (как на иконке «Камень»)
   uUW: { value: new THREE.Vector4(0, 0, 0, 0) },   // главная локация под пещерами (underworld.js): центр xz, радиус, камера внутри (1)
+  uVShade: { value: null },                         // тень долины сверху (underworld.js): скалы, кроны, подножия
   uLure: { value: new THREE.Vector4(0, -1e4, 0, 0) }, // фонарик героя: где он и насколько ярко светит
   // Свет от ближайших к камере кристаллов и грибов (main.js каждые ~0.2 с выбирает самые близкие):
   // xyz — где, w — радиус света; цвет уже умножен на яркость. Настоящих источников света в сцене нет —
@@ -46,6 +47,7 @@ export const U = {
   uPebL: { value: new THREE.Vector4(0, -1e4, 0, 0) },
   uPebC: { value: new THREE.Color(0, 0, 0) },
 };
+export const VALLEY_EXT = 528; // полуширина карт долины у луча, м (underworld.js EXT)
 export const GLOW_N = LITE ? 4 : 8;
 const LAKE_Y = -175.0; // уровень озера (terrain.js LAKE.level), для лежащего тумана
 
@@ -129,6 +131,7 @@ const LAKE_Y = -175.0; // уровень озера (terrain.js LAKE.level), д�
   const fb = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; };
   U.uRockWall.value = fb(158, 115, 83); U.uRockPlain.value = fb(168, 117, 87); U.uGround.value = fb(148, 111, 52); U.uRockMtn.value = fb(150, 135, 140); U.uGrass.value = fb(110, 150, 40); U.uPath.value = fb(180, 135, 80);
   U.uLeaf.value = fb(110, 160, 40); U.uBark.value = fb(140, 90, 60); U.uWater.value = fb(40, 140, 160);
+  U.uVShade.value = fb(255, 255, 255);
   U.uStoneA.value = fb(114, 108, 110); U.uStoneB.value = fb(136, 130, 132);
 }
 export function loadTerrainTextures() {
@@ -155,6 +158,7 @@ uniform float uFogDen, uTime, uExt, uSat;
 uniform vec3 uZenith;
 uniform vec4 uLure;
 uniform vec4 uUW;
+uniform sampler2D uVShade;
 uniform vec4 uPit, uPitR;
 #define GLOW_N ${GLOW_N}
 uniform vec4 uGlowP[8]; uniform vec3 uGlowC[8]; uniform vec4 uGlowB;
@@ -178,6 +182,18 @@ float shadowAt3(vec3 w){
   float s = shadowAt(w.xz);
   float L = texture2D(uShadowH, w.xz/(2.0*uExt)+0.5).r * 320.0 - 220.0;
   return max(s, smoothstep(L + 0.3, L + 3.5, w.y));
+}
+// ---- долина у луча: один свет на пол, скалы, траву и предметы ----
+bool uwIn(vec3 w){ return uUW.w > 0.5 && w.y < -300.0 && distance(w.xz, uUW.xy) < uUW.z; }
+float uwShade(vec2 p){ return texture2D(uVShade, (p - uUW.xy) / ${(2 * VALLEY_EXT).toFixed(1)} + 0.5).r; }
+vec3 uwLight(vec3 n, vec3 w, float sh){
+  float up = n.y*0.5 + 0.5;
+  vec3 col = mix(vec3(0.32,0.39,0.44), vec3(0.47,0.62,0.64), up) * mix(0.72, 1.0, sh);
+  col += vec3(0.86,0.70,0.42) * smoothstep(-0.05, 0.75, dot(n, vec3(0.54,0.77,-0.34))) * sh;
+  // тёплый свет самого луча
+  vec2 l = uUW.xy - w.xz; float d = length(l);
+  col += vec3(0.62,0.44,0.22) * smoothstep(-0.2, 0.7, dot(n, normalize(vec3(l.x, d*0.6, l.y)))) / (1.0 + d*d/16000.0) * mix(0.5, 1.0, sh);
+  return col;
 }
 // Мягкий «мультяшный» свет: тёплое солнце, холодная тень
 vec3 shade(vec3 alb, vec3 n, float sh){
@@ -234,11 +250,15 @@ vec3 applyFog(vec3 c, vec3 w){
     float ld0 = distance(w, uLure.xyz);
     c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * 0.4;
     if(distance(w.xz,uUW.xy)<uUW.z){
-      float glow=exp(-length(w.xz-uUW.xy)*.018);
-      vec3 haze=mix(vec3(.42,.51,.72),vec3(.97,.73,.51),glow*.84);
-      c=(c-vec3(.16)) * vec3(1.07,1.02,1.04)+vec3(.18,.155,.18);
-      c+=glow*vec3(.07,.034,.006);
-      return grade(mix(max(c,vec3(.018)), haze, 1.-exp(-d*.0039)));
+      // Воздух светится там, где взгляд проходит рядом с лучом: ближайшая к лучу точка отрезка камера — предмет.
+      vec2 a=cameraPosition.xz-uUW.xy, b=w.xz-cameraPosition.xz;
+      float t=clamp(-dot(a,b)/max(dot(b,b),.01),0.,1.);
+      float glow=exp(-length(a+b*t)*.016)*smoothstep(0.,70.,d*t+12.);
+      vec3 haze=mix(vec3(.33,.53,.52),vec3(.66,.84,.76),smoothstep(-530.,-350.,w.y));
+      haze=mix(haze,vec3(1.,.86,.60),glow*.8);
+      float near=exp(-d*mix(.0034,.0085,smoothstep(-440.,-330.,w.y)));   // свод тонет в светлой дымке, как небо
+      c=(c-.12)*1.06+.12;
+      return grade(mix(max(c,vec3(.018)), haze, 1.-near));
     }
     return grade(mix(c, vec3(0.31, 0.54, 0.52), 1.0 - exp(-d * 0.0021)));
   }
@@ -360,6 +380,8 @@ vec3 grassCol(vec3 w){
   g = mix(g, g * vec3(0.68, 0.82, 0.78), smoothstep(0.4, 0.22, hp) * 0.8);                               // тёмные куртины
   return g;
 }
+// Трава долины: сочная, с холодными и тёплыми пятнами. Один цвет у пола и у травинок.
+vec3 uwGrass(vec2 p){ return grassCol(vec3(p.x, 0.0, p.y)) * vec3(0.60, 0.76, 0.62); }
 `;
 
 export function mat(opts) {

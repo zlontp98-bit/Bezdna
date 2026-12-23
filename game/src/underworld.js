@@ -14,7 +14,7 @@ import { RIDGES, ridgePoint } from './valley-plan.js';
 import * as THREE from '../vendor/three.min.js';
 import { fbm as fbm2 } from './noise.js';
 import { rng, n3 } from './minegen/fused.js';
-import { mat, U, LITE } from './shaders.js';
+import { mat, U, LITE, VALLEY_EXT } from './shaders.js';
 
 const TAU = Math.PI * 2;
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -24,7 +24,7 @@ const f2 = (x, z, o = 3) => fbm2(x, z, o) * 0.5 + 0.5;   // 0..1
 // ---- план ----
 // Стык с пещерой: конец нижнего хода у x = JX (cave2.js), пол там −353 м. Щель в стене идёт от центра на запад.
 export const JX = -64, J_FLOOR = -353;
-const R = 470, CEIL = 205, EXT = R + 58;
+const R = 470, CEIL = 205, EXT = VALLEY_EXT;
 export const UW = { R, Y0: -526, CX: 0, CZ: -205, ready: false };
 export const VALLEY_LAYER = 5;
 UW.CX = JX + R + 46;                                   // щель кончается на 46 м за краем — там стык с ходом пещеры
@@ -277,48 +277,52 @@ function pileMountains(Rn, det) {
   return { geos, rocks, top };
 }
 
-// ---- материал: свет от луча, бирюзовая тень, мох на верхах (aK.x = 1 — камень гор, 0 — пол/стены) ----
-const UWU = { uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) } };
+// ---- материал: общий свет долины (shaders.js uwLight), мох на пологом, слоистая скала на крутом ----
+// Граница мха считается в каждом пикселе и рвётся шумом, поэтому край террасы свисает языками, а не зубцами сетки.
 function uwMaterial(kind) {
-  return mat({
-    side: kind === 'leaf' ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: UWU,
+  const leaf = kind === 'leaf', rock = kind === 'rock';
+  // Свод почти целиком растворён в дымке: ему хватает одной выборки, хотя он занимает полкадра.
+  if (kind === 'ceil') return mat({
     vertexShader: /* glsl */ `
-      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN;
-      void main(){ vC = color; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      varying vec3 vW; varying vec3 vL;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = uwLight(normalize(normal), w.xyz, 0.6); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
-      uniform vec4 uBeamP; uniform sampler2D uRockMtn, uGrass;
-      varying vec3 vC; varying vec3 vW; varying vec3 vN;
+      uniform sampler2D uRockMtn; varying vec3 vW; varying vec3 vL;
+      void main(){ gl_FragColor = vec4(applyFog(texture2D(uRockMtn, vW.xz / 14.0).rgb * vec3(0.32,0.34,0.33) * vL, vW), 1.0); }`,
+  });
+  return mat({
+    side: leaf ? THREE.DoubleSide : THREE.FrontSide,
+    vertexShader: /* glsl */ `
+      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
       void main(){
-        vec3 n = normalize(vN), alb = vC;
-        ${kind === 'leaf' ? 'n = vec3(0.0, 1.0, 0.0);' : `
+        vC = color; vB = 0.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+        ${leaf ? 'vG = color; vSh = mix(0.5, 1.0, uwShade(w.xz));' : 'vG = uwGrass(w.xz); vSh = uwShade(w.xz); vB = vnoise(w.xz * 0.06 + w.y * 0.09);'}
+        gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: leaf ? /* glsl */ `
+      varying vec3 vC; varying vec3 vW; varying float vSh;
+      void main(){ gl_FragColor = vec4(applyFog(vC * uwLight(vec3(0.0, 1.0, 0.0), vW, vSh), vW), 1.0); }` : /* glsl */ `
+      uniform sampler2D uRockMtn, uGrass;
+      varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
+      void main(){
+        vec3 n = normalize(vN);
         vec3 w3 = pow(abs(n), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
-        float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.33)) / 0.5;
+        ${LITE ? `float rk = mix(texture2D(uRockMtn, (w3.x > w3.z ? vW.zy : vW.xy) / 14.0).g, texture2D(uRockMtn, vW.xz / 14.0).g, w3.y) / 0.5;`
+        : `float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.33)) / 0.5;`}
         float gr = dot(texture2D(uGrass, vW.xz / 6.0).rgb, vec3(0.33)) / 0.38;
-        float up = smoothstep(0.62, 0.8, n.y);
-        alb *= mix(mix(1.0, rk, ${kind === 'rock' ? '0.25' : '0.45'}), gr, up * ${kind === 'rock' ? '0.5' : '0.8'}) * 0.9 + 0.1;`}
-        // свет луча: ближайшая точка на столбе луча
-        vec3 bp = vec3(uBeamP.x, clamp(vW.y, uBeamP.y, uBeamP.y + 300.0), uBeamP.z);
-        vec3 L = bp - vW; float dl = length(L); L /= max(.01,dl);
-        float nd = smoothstep(-0.15, 0.6, dot(n, L));
-        float fall = 1.0 / (1.0 + dl * dl / (380.0 * 380.0));
-        vec3 amb = mix(vec3(.21,.22,.35),vec3(.62,.67,.79),n.y*.5+.5);
-        float sun=max(0.,dot(n,normalize(vec3(.54,.77,-.34))));
-        amb+=vec3(.75,.51,.26)*sun*(.68+.32*sin(vW.x*.084+vW.z*.067));
-        // Боковой свет показывает кромки, на которых можно восстановить силы.
-        vec3 col = alb * (amb + vec3(1.0, 0.78, 0.52) * nd * fall * .85);
-        ${kind === 'rock' ? `
-        float band = vnoise(vW.xz*.033 + vW.y*.13);
-        float strata = fract(vW.y*.11+vW.x*.016+vW.z*.009+.28*band);
-        float seam = smoothstep(.62,.95,strata)*(1.-smoothstep(.95,1.,strata));
-        float ledge = smoothstep(.5,.83,n.y);
-        vec3 side = vec3(.90,.77,.71) * (.78+band*.58);
-        side += vec3(.98,.64,.28)*max(0.,dot(n,normalize(vec3(-.72,.43,.65))));
-        col += alb * mix(side, vec3(.71,.64,.31),ledge)*.59;
-        col *= mix(.78,1.24,rk) * (1.-.2*seam*(1.-ledge));
-        col *= mix(vec3(.77,.85,.98),vec3(1.,.94,.76),band);
-        ` : ''}
-        gl_FragColor = vec4(applyFog(col, vW), 1.0);
+        // Языки мха вытянуты вниз по склону: по горизонтали шум частый, по высоте редкий.
+        float tongue = vnoise(vec2(vW.x + vW.z * 0.7, vW.z - vW.x * 0.7) * 0.55 + vW.y * 0.05);
+        float broad = vB;
+        float edge = n.y + (tongue - 0.5) * 0.24 + (broad - 0.5) * 0.10 + (rk - 1.0) * 0.12;
+        float moss = smoothstep(${rock ? '0.56, 0.66' : '0.71, 0.80'}, edge) * vC.g;
+        // Слои камня: широкие светлые и тёмные полосы с тонкой щелью между ними.
+        float layer = fract(vW.y * 0.115 + vW.x * 0.012 + vW.z * 0.008 + broad * 0.5);
+        float seam = smoothstep(0.80, 0.95, layer) * (1.0 - smoothstep(0.95, 1.0, layer)) * (1.0 - abs(n.y));
+        vec3 stone = mix(vec3(0.31,0.33,0.33), vec3(0.40,0.36,0.31), broad) * mix(0.55, 1.25, rk) * (1.0 - 0.38 * seam);
+        stone = mix(stone, vG * 0.75, smoothstep(0.62, 0.9, tongue * 0.6 + broad * 0.5) * 0.45 * vC.g);   // пятна мха на стене
+        vec3 alb = mix(stone, vG * mix(0.72, gr, 0.75) * 1.06, moss) * vC.r;
+        float sh = mix(${rock ? '0.75' : '0.55'}, 1.0, vSh);
+        ${rock ? '' : 'sh = mix(sh, vSh, moss);'}
+        gl_FragColor = vec4(applyFog(alb * uwLight(n, vW, sh), vW), 1.0);
       }`,
   });
 }
@@ -355,21 +359,21 @@ function gridGeo(A, down, trim) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  // Крутые края террас занимают всего 2–3 клетки: сглаживаем нормали, чтобы свет не шёл зубцами.
   const n = g.attributes.normal;
-  for (let k = 0; k < GN * GN; k++) {
-    const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = Math.abs(n.getY(k)), v = f2(x * 0.03, z * 0.03 + y * 0.03);
-    let c;
-    if (down) { const q = 0.07 + 0.04 * v; c = [q * 0.8, q * 1.1, q * 1.15]; }
-    else {
-      const grass = [0.17 + 0.12 * v, 0.35 + 0.18 * v, 0.12 + .04*v], rock = [0.11 + 0.04 * v, 0.15 + 0.04 * v, 0.16 + 0.04 * v];
-      const gk = sm(0.72, 0.86, ny) * (1 - sm(110, 150, y));
-      c = rock.map((q, i) => q + (grass[i] - q) * gk);
-      const cap = sm(0.8, 0.9, ny) * sm(60, 90, y);
-      c = c.map((q, i) => q + ([0.17, 0.4, 0.14][i] - q) * cap * 0.8);
-      const r = Math.hypot(x, z);
-      c = c.map((q) => q * (1 - 0.35 * sm(250, R, r)) * (1 - 0.4 * sm(90, 190, y) * (1 - sm(0.75, 0.9, ny))));
+  if (!down) for (let pass = 0; pass < 2; pass++) {
+    const src = n.array.slice();
+    for (let j = 1; j < GN - 1; j++) for (let i = 1; i < GN - 1; i++) {
+      const k = (j * GN + i) * 3, v = [0, 0, 0];
+      for (let c = 0; c < 3; c++) v[c] = src[k + c] * 2 + src[k + c - 3] + src[k + c + 3] + src[k + c - GN * 3] + src[k + c + GN * 3];
+      const L = Math.hypot(...v) || 1;
+      for (let c = 0; c < 3; c++) n.array[k + c] = v[c] / L;
     }
-    col.set(c, k * 3);
+  }
+  // цвет вершины: r — яркость (внизу стен и под сводом темнее), g — может ли расти мох
+  for (let k = 0; k < GN * GN; k++) {
+    const y = pos[k * 3 + 1], r = Math.hypot(pos[k * 3], pos[k * 3 + 2]);
+    if (!down) col.set([1 - 0.25 * sm(250, R, r), 1 - 0.55 * sm(100, 160, y), 0], k * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return toWorld(g);
@@ -398,7 +402,7 @@ export function generateUnderworld() {
   }
   // Пол и свод раньше рисовались целиком даже с видом прямо в землю.
   // Считаем нормали один раз до разрезания, чтобы стыки не были видны.
-  function packGrid(grid) {
+  function packGrid(kind, grid) {
     const cells = Math.ceil((GN-1)/4);
     const tiles = Array.from({length:16},()=>[]);
     const ix=grid.index.array;
@@ -426,11 +430,11 @@ export function generateUnderworld() {
         tile.setAttribute(name,new THREE.BufferAttribute(data,3));
       }
       tile.setIndex(list);
-      pack('floor',tile);
+      pack(kind,tile);
     });
   }
-  packGrid(gridGeo(FL, false, true));
-  packGrid(gridGeo(CE, true, false));
+  packGrid('floor', gridGeo(FL, false, true));
+  packGrid('ceil', gridGeo(CE, true, false));
   // плиты гор: одна сетка (в мир), их верх — в карту столкновений
   let n = 0; for (const g of P.geos) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
@@ -438,11 +442,8 @@ export function generateUnderworld() {
   stampTris(pos);
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], ny = nor[i * 3 + 1], mn = n3(x * 0.08, y * 0.08, z * 0.08, 9);
-    const up = sm(0.5 + 0.2 * mn, 0.6 + 0.2 * mn, ny), v = 0.9 + 0.2 * n3(x * 0.03, y * 0.03, z * 0.03, 5), under = 0.55 + 0.45 * sm(-0.6, 0.1, ny);
-    const dim = 1 - 0.3 * sm(250, R, Math.hypot(x, z));
-    const side = [0.24 * v * under, 0.21 * v * under, 0.255 * v * under], cap = [0.17 * v, 0.42 * v, 0.14 * v];
-    col.set(side.map((q, k) => (q + (cap[k] - q) * up) * dim), i * 3);
+    const under = 0.6 + 0.4 * sm(-0.6, 0.1, nor[i * 3 + 1]), dim = 1 - 0.2 * sm(250, R, Math.hypot(pos[i * 3], pos[i * 3 + 2]));
+    col.set([under * dim, 1, 0], i * 3);
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -475,12 +476,13 @@ export function generateUnderworld() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p3, 3));
     pack('moss', toWorld(g)); }
   UW.stats = { ms: Math.round(performance.now() - t0), rocks: P.rocks.length, tris: Math.round(n / 3), leaves: Math.round(lv.length / 9) };
-  return { parts, FL, CE, RT, exits: EXITS.map(e => e.y), stats: UW.stats };
+  return { parts, FL, CE, RT, shade: bakeShade(), exits: EXITS.map(e => e.y), stats: UW.stats };
 }
 
 // В основном потоке подключаем только готовые массивы и материалы сцены.
 export function buildUnderworld(scene, data = generateUnderworld()) {
   ({ FL, CE, RT } = data);
+  setShade(data.shade);
   EXITS.forEach((e,i) => { e.y = data.exits[i]; });
   group = new THREE.Group(); group.name = 'underworld';
   const materials = new Map();
@@ -494,7 +496,6 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
     group.add(new THREE.Mesh(g, materials.get(kind)));
   }
   beamGroup = buildBeam(); group.add(beamGroup);
-  UWU.uBeamP.value.set(UW.CX + BEAM.x, UW.Y0 + gridH(FL, 0, 0), UW.CZ + BEAM.z, 1);
   for (const m of group.children) { m.layers.set(1); m.frustumCulled = true; }
   beamGroup.traverse((m) => m.layers.set(1));
   group.traverse(m=>m.layers.enable(VALLEY_LAYER));
@@ -525,6 +526,48 @@ function buildBeam() {
   pool.rotation.x = -Math.PI / 2; pool.position.set(UW.CX + BEAM.x, UW.Y0 + bot + 3.88, UW.CZ + BEAM.z); g0.add(pool);
   return g0;
 }
+
+// ---- карта тени (1 — светло): скалы и края террас отбрасывают мягкую тень, у подножий темнее ----
+// Считается вместе с долиной (в воркере), кроны деревьев добавляются при входе (valley-trees.js).
+const SN = 512, SUN = [0.54 / 0.77, -0.34 / 0.77];
+let shade = null, shadeTex = null;
+function bakeShade() {
+  const out = new Uint8Array(SN * SN), cell = (2 * EXT) / SN, H = new Float32Array(SN * SN);
+  for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
+    const x = -EXT + (i + 0.5) * cell, z = -EXT + (j + 0.5) * cell;
+    H[j * SN + i] = Math.max(gridH(FL, x, z) ?? 0, rockTop(x, z));
+  }
+  const at = (i, j) => H[Math.min(SN - 1, Math.max(0, Math.round(j))) * SN + Math.min(SN - 1, Math.max(0, Math.round(i)))];
+  for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
+    const h = H[j * SN + i];
+    let k = 1;
+    // Дальние тени короче настоящих: внизу должно оставаться светло.
+    for (let h1 = 3; h1 < 62; h1 *= 1.45) k = Math.min(k, 1 - (at(i + (SUN[0] * h1) / cell, j + (SUN[1] * h1) / cell) - h - h1) / (2 + h1 * 0.35));
+    let wall = 0;
+    for (const [a, b] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) wall += Math.min(8, Math.max(0, at(i + a, j + b) - h));
+    out[j * SN + i] = 255 * Math.max(0.12, Math.min(1, k)) * (1 - 0.022 * wall);
+  }
+  return out;
+}
+function setShade(data) {
+  shade = data;
+  shadeTex = new THREE.DataTexture(shade, SN, SN, THREE.RedFormat);
+  shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter;
+  shadeTex.unpackAlignment = 1;
+  shadeTex.needsUpdate = true;
+  U.uVShade.value = shadeTex;
+}
+// пятно тени от кроны в мировой точке: up — высота кроны над полом, тень сдвинута от солнца
+export function stampShade(x, z, radius, up, power) {
+  const cell = (2 * EXT) / SN, reach = Math.min(up, 26);
+  const u = (x - UW.CX - SUN[0] * reach + EXT) / cell - 0.5, v = (z - UW.CZ - SUN[1] * reach + EXT) / cell - 0.5, r = radius / cell;
+  for (let j = Math.max(0, Math.ceil(v - r)); j <= Math.min(SN - 1, v + r); j++)
+    for (let i = Math.max(0, Math.ceil(u - r)); i <= Math.min(SN - 1, u + r); i++) {
+      const k = j * SN + i, d = Math.hypot(i - u, j - v) / r;
+      shade[k] = Math.max(Math.min(shade[k], 70), shade[k] * (1 - power * (1 - sm(0.35, 1, d))));
+    }
+}
+export function commitShade() { shadeTex.needsUpdate = true; }
 
 // ---- карта травы долины: та же трава-ковёр, что наверху (flora.js buildGrass), но по полу долины ----
 // RGBA half: r — высота пола ОТ уровня долины (Y0; в half-float мировые −526 м огрубились бы до полуметра),
@@ -586,7 +629,7 @@ export function uwTick(cam) {
   const inside = uwInside(cam.x, cam.z, cam.y);
   const near = cam.y < -300 && cam.x > JX - 160 && Math.abs(cam.z - UW.CZ) < EXT + 60 && cam.x < UW.CX + EXT + 60;
   group.visible = near;
-  if (U.uUW) U.uUW.value.set(UW.CX, UW.CZ, R + 60, inside ? 1 : 0);
+  if (U.uUW) U.uUW.value.set(UW.CX, UW.CZ, EXT * Math.SQRT2, inside ? 1 : 0);   // до углов карты: щель у свода видна издалека
   return inside;
 }
 // Для свай нужна истинная высота, без ограничения на высоту шага в uwSpace.
@@ -599,8 +642,11 @@ export function meadow(x,z) {
   const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz);
   if (x<JX+6 || r<80 || r>145) return false;
   // Продолжение трёх дорожек к пандусам. Площадка прибытия у восточной поляны.
-  const angle=Math.atan2(lz,lx)-(r-150)*.004;
-  return ![.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < 6) && Math.hypot(lx-100,lz)>6;
+  return !onRamp(x,z,6) && Math.hypot(lx-100,lz)>6;
+}
+export function onRamp(x,z,half) {
+  const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz), angle=Math.atan2(lz,lx)-(r-150)*.004;
+  return [.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < half);
 }
 export function uwCanBuild(x, y, z) {
   return meadow(x,z) && uwInside(x,z,y) && y >= uwGround(x,z)-1 && !slotAt(x-UW.CX,z-UW.CZ);

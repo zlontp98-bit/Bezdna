@@ -34,6 +34,8 @@ import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
 import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick, caveProgress } from './cave.js';
 import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
+import { plantValley } from './valley-trees.js';
+import { BARRELS, CAMPS } from './valley-plan.js';
 import { inRift } from './minegen/rift.js';
 import { UW, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
@@ -230,6 +232,7 @@ async function build() {
   extras.push(buildMoths(scene, deepPlan), spores.userData.pts);   // светящиеся мотыльки — только у больших грибов на дне
   for (const o of extras) o.visible = Q.mode !== 'low';
   setupZones(underObjs);
+  motes.points.layers.enable(VALLEY_LAYER);   // золотая пыльца в воздухе долины
   await loadStep(97, 'Будим героя…');
 
   input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), chopEl: $('chop') });
@@ -291,6 +294,12 @@ async function build() {
   base.ghost.layers.enable(VALLEY_LAYER);
   expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel});
   survival = new Survival(inv);
+  expedition.onValley = (grove) => plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
+    ...expedition.nodes.filter((n) => n.patch).map((n) => [n.pos[0], n.pos[2], 1.2]),
+    ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
+    ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
+    ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
+  ] });
   campView = new CampView(travelers, survival, base, player);
   campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
@@ -932,7 +941,7 @@ function frame(now) {
       camera.far = bg === 3 ? 310 : 1400;
       camera.updateProjectionMatrix();
     }
-    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x4f8a84 : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
   renderer.info.reset(); // общая статистика мира и рук
   renderer.render(scene, camera);
   hands.render(renderer, camera);

@@ -18,12 +18,7 @@ export class Miner {
     this.list = boulders; this.player = player; this.inv = inv; this.world = world; this.toast = toast;
     this.target = null; this.cd = 0; this.busy = []; this.flying = []; this.pending = null;
     this.cells = new Map(); this.byId = new Map();
-    for (const b of boulders) {
-      b.id = objId('rock', b.x, b.z); b.hp = RULES.boulder.hits(b.s); b.state = 'idle'; b.t = 0;
-      this.byId.set(b.id, b);
-      const k = Math.floor(b.x / CELL) + ',' + Math.floor(b.z / CELL);
-      (this.cells.get(k) || this.cells.set(k, []).get(k)).push(b);
-    }
+    this.register(boulders);
     // осколки, летящие к герою
     this.chips = new THREE.InstancedMesh(rockGeo, propMaterial(), CHIPS * 2);
     const c = new THREE.Color(0.53, 0.52, 0.51);   // серые, как сам камень
@@ -39,6 +34,22 @@ export class Miner {
       if (ev.by === world.me) b.reward = ev.reward;
       this.gone(b, ev.at, true);
     });
+  }
+  register(list) {
+    for (const b of list) {
+      b.id = objId('rock', b.x, b.z); b.hp = RULES.boulder.hits(b.s); b.state = 'idle'; b.t = 0;
+      this.byId.set(b.id, b);
+      const k = Math.floor(b.x / CELL) + ',' + Math.floor(b.z / CELL);
+      (this.cells.get(k) || this.cells.set(k, []).get(k)).push(b);
+    }
+  }
+  // камни, появившиеся после старта (долина у луча)
+  add(list, layer) {
+    this.register(list);
+    this.list.push(...list);
+    this.chips.layers.enable(layer);
+    const { mined } = this.world.snapshot();
+    for (const b of list) if (mined[b.id]) this.gone(b, mined[b.id], false);
   }
   gone(b, at, animate) {
     b.at = at; b.solid.off = true;
