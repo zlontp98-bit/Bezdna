@@ -2,7 +2,7 @@ import { durability } from './inventory.js';
 import * as THREE from '../vendor/three.min.js';
 import { mulberry32, SEED } from './noise.js';
 import { mat } from './shaders.js';
-import { LAKE, heightAt, waterAt, nearTunnelMouth, TUNNELS, tunC, tunHW, terrainAt } from './terrain.js';
+import { LAKE, waterAt, nearTunnelMouth, TUNNELS, tunC, tunHW, terrainAt } from './terrain.js';
 import { STONEAPI } from './descent.js';
 import { fieldTop as solidTop, groundAt, ceiling, addMeshTop } from './solids.js';
 import { STREAMS } from './waterfall.js';
@@ -247,7 +247,7 @@ export const BIGCRYSTAL = new Set(['bigcrystal', 'pbigcrystal']);
 export const purpleShare = (y) => 0.5 + 0.3 * Math.min(1, Math.max(0, (BOTTOM - y) / 175));
 // своё случайное число по месту (не трогает общий поток rnd — остальное стоит, где стояло)
 const posRand = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
-const GOLD = { shaft: 4, ceil: 4, top: 4, below: -120 };
+const GOLD = { ceil: 4, top: 4, below: -120 };
 
 // воду проверяем по всем рядам ручьёв (и спокойным тоже): на русло ничего не ставим
 let WGRID = null;
@@ -372,32 +372,7 @@ export function planDeep(boulders = [], cave = null) {
       }
     }
   }
-  // фиолетовых в шахте нет (23.12): они растут только в пещерах — см. planCave
-  // жёлтые в шахте: на верхушках самых высоких глыб ниже −120 м (отдельный поток случайных чисел)
-  const rg = mulberry32(SEED + 76);
-  const tall = [];
-  for (const st of STONEAPI.all()) {
-    const sp = st.spec;
-    if (!st.solid || sp.y > GOLD.below) continue;
-    const t = solidTop(st.solid, sp.x, sp.z);
-    if (t < -1e8 || t > GOLD.below) continue;
-    tall.push({ st, h: t - heightAt(sp.x, sp.z) });
-  }
-  tall.sort((a, b) => b.h - a.h);
-  let shaftGold = 0;
-  for (const { st, h } of tall) {
-    if (shaftGold >= GOLD.shaft || h < 6) break;
-    const sp = st.spec, R = Math.max(sp.A, sp.B);
-    for (let tries = 0; tries < 12; tries++) {
-      const a = rg() * TAU, d = Math.sqrt(rg()) * R * 0.5, x = sp.x + Math.cos(a) * d, z = sp.z + Math.sin(a) * d, s = 0.4 + rg() * 0.2;
-      if (!freeAt(x, z, 0.6)) continue;
-      const y = spotOn(st.solid, x, z, 0.35, 0.8);
-      if (y === null) continue;
-      take(x, z, 0.6);
-      out.gcrystal.push({ x, y, z, s, rot: rg() * TAU, tilt: (rg() - 0.5) * 0.3, hue: rg(), kk: 1, where: 'shaft' });
-      shaftGold++; break;
-    }
-  }
+  // фиолетовых и жёлтых в шахте нет (23.12): они растут только в пещерах — см. planCave
   if (cave) planCave(cave, out, colliders, mulberry32(SEED + 77));
   for (const k of BIGCRYSTAL) for (const o of out[k]) colliders.push({ x: o.x, z: o.z, r: 0.22 * o.s, y0: o.y - 0.4, y1: o.y + 1.1 * o.s });
   return { lists: out, rocks, colliders, cave: planCave.stats || null };
