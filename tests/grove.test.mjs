@@ -558,3 +558,28 @@ test('Короткий хват перед касанием срабатывае
   assert.equal(player.ride.vine, v);
   player.respawn();
 });
+
+test('По шипастым аркам можно пробежать, лианы для езды они не задевают', async () => {
+  const { thornLayout, registerThorns } = await import('../game/src/thorn-vines.js');
+  const { vineY } = await import('../game/src/grove.js');
+  const spans = grove.vines.flatMap((v) =>
+    [0, 0.25, 0.5, 0.75, 1].map((t) => [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t])
+  );
+  const taken = (x, z) => meadow(x, z);
+  const list = thornLayout(UW.CX, UW.CZ, uwGround, taken, spans);
+  assert.ok(list.length >= 14);
+  registerThorns(list);
+  for (const { vines } of list) {
+    for (const { rings } of vines)
+      for (const { c, r } of rings)
+        for (const s of spans) assert.ok(Math.hypot(s[0] - c[0], s[1] - c[1], s[2] - c[2]) > r + 3);
+    const { rings } = vines[0];
+    const top = rings.slice(Math.floor(rings.length * 0.4), Math.ceil(rings.length * 0.6));
+    reset(top[0].c[0], top[0].c[1] + top[0].r + 0.2, top[0].c[2]);
+    for (const { c } of top) {
+      let k = 0;
+      while (Math.hypot(c[0] - p.x, c[2] - p.z) > 0.5 && k++ < 40) tick({ my: 0.6 }, Math.atan2(p.x - c[0], p.z - c[2]));
+      assert.ok(k < 40 && Math.abs(p.y - c[1]) < 2.2, JSON.stringify([c, p]));
+    }
+  }
+});

@@ -1,12 +1,14 @@
+import { BARRELS, CAMPS } from './valley-plan.js';
 import { valleyFlora } from './valley-flora.js';
 import { Temple } from './temple.js';
-import { groveLayout, registerGrove, beginRide, vineCatch, REGROW, resinFor, RESINS } from './grove.js';
+import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, resinFor, RESINS } from './grove.js';
+import { thornLayout, registerThorns } from './thorn-vines.js';
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
 import { sfx } from './sound.js';
 import * as T from '../vendor/three.min.js';
 import { ITEMS } from './inventory.js';
-import { UW, uwGround, uwInside, meadow } from './underworld.js';
+import { UW, uwGround, uwInside, uwSpace, meadow } from './underworld.js';
 import { setSideCave } from './terrain.js';
 import { RX, makeRift, inRift, riftFloor, riftWater } from './minegen/rift.js';
 import { buildRiftView, makeSail } from './rift-view.js';
@@ -101,7 +103,8 @@ export class Expedition {
     registerGrove(grove);
     this.temple = new Temple(this);
     this.plants = valleyFlora(this);
-    this.canopy = buildGroveView(this.scene, grove);
+    this.thorns = this.plantThorns(grove);
+    this.canopy = buildGroveView(this.scene, grove, this.thorns);
     if (this.state.groveSeed == null) {
       this.state.groveSeed = Math.floor(Math.random() * 4294967296);
       this.save();
@@ -115,6 +118,19 @@ export class Expedition {
         n.shoot = source;
       }
     });
+  }
+  // Шипастые арки ставим последними: они обходят храм, деревья, лианы и добычу.
+  plantThorns(grove) {
+    const keep = this.nodes.filter((n) => !n.side).map((n) => n.pos);
+    for (const [x, z] of [...BARRELS, ...CAMPS]) keep.push([UW.CX + x, 0, UW.CZ + z]);
+    const spans = grove.vines.flatMap((v) => Array.from({ length: 13 }, (_, i) => {
+      const t = i / 12;
+      return [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t];
+    }));
+    const list = thornLayout(UW.CX, UW.CZ, uwGround,
+      (x, z) => meadow(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
+    registerThorns(list);
+    return list;
   }
   node(pos, id, count) {
     // Учитываем поперечный уклон под самой находкой, а не только в центре пути.
@@ -467,7 +483,7 @@ export class Expedition {
     if (this.canopy) {
       this.canopy.root.visible = this.valley;
       if (this.valley) this.canopy.updateRange(p);
-      if (this.player.ride) this.canopy.setRide(p.x, p.y, p.z, this.player.facing, this.player.ride);
+      if (this.player.ride) this.canopy.setRide(this.player.ride);
       else this.canopy.hideRide(dt);
     }
     this.vine = this.findVine();
