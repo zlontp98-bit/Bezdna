@@ -1,7 +1,7 @@
 import { radiusAt, section, limbPoint, skin } from './mother-tree.js';
 import { loadGLB } from './glb.js';
 import * as T from '../vendor/three.min.js';
-import { GRIP_HEIGHT, LOOP, vineY, shootSkin, branchPoint } from './grove.js';
+import { vineY, shootSkin, branchPoint } from './grove.js';
 import { LITE, mat } from './shaders.js';
 import { VALLEY_LAYER, uwGround, UW } from './underworld.js';
 import { mulberry32, lerp, clamp } from './noise.js';
@@ -599,7 +599,50 @@ function showRange(range, show) {
   indices.needsUpdate = true;
 }
 
-export function buildGroveView(scene, layout) {
+// Шипастые лианы: ребристый стебель, обвивший его тонкий побег, шипы по бокам и снизу
+// (верх чистый, по нему бегают), редкие листья и свисающие плети.
+function thornMesh({ vines }, material, rand) {
+  const batch = new Batch(), stem = rgb(0x4f7d3a), dark = rgb(0x2c5540), spike = rgb(0xc2cf86);
+  for (const { rings, solid } of vines) {
+    let prev;
+    for (const [i, { c, row }] of rings.entries()) {
+      const tone = stem.clone().lerp(dark, 0.42 + 0.4 * sin(i * 0.9 + rings.length));
+      const line = [...row, row[0]].map((q, j) => {
+        const p = new V(...q), up = (p.y - c[1]) / (Math.hypot(p.x - c[0], p.y - c[1], p.z - c[2]) || 1);
+        const color = up > 0.5 ? tone.clone().lerp(moss, 0.42) : tone;
+        return batch.vertex(p, color, 0.84 + 0.26 * up + (j % 2 ? -0.09 : 0.06), BARK, (j / row.length) * 2, i * 0.3);
+      });
+      batch.strip(prev, line);
+      prev = line;
+    }
+    if (solid) {
+      const twist = rings.map(({ at: rim, r }, i) => new V(...rim(i * 0.62, r * 1.03)));
+      batch.tube(twist, rings.map(({ r }) => 0.12 * r + 0.015), fern, 3, VINE);
+    }
+    rings.forEach(({ c, r, at: rim, axis }, i) => {
+      if (i < 2 || i > rings.length - 2) return;
+      for (let j = 0; j < (LITE ? 1 : 2); j++) {
+        const a = rand() * TAU, root = new V(...rim(a, r * 0.9)), up = (root.y - c[1]) / r;
+        if (up > 0.45 && Math.abs(axis[1]) < 0.75) continue;
+        const tip = new V(...rim(a, r * 1.25 + 0.2 + rand() * 0.22));
+        tip.y += 0.1;
+        const w = 0.07 + r * 0.07, t = batch.vertex(tip, spike, 1.15, VINE);
+        const foot = [0, 1, 2].map((k) => {
+          const q = root.clone().add(new V(...axis).multiplyScalar(w * cos((TAU * k) / 3)));
+          const s = rim(a + 0.9 * w * sin((TAU * k) / 3) / r, r * 0.9);
+          return batch.vertex(new V(s[0] + q.x - root.x, s[1] + q.y - root.y, s[2] + q.z - root.z), dark, 1, VINE);
+        });
+        for (let k = 0; k < 3; k++) batch.indices.push(foot[k], foot[(k + 1) % 3], t);
+      }
+      const side = new V(...rim(rand() < 0.5 ? 0.2 : PI - 0.2, r * 0.95));
+      if (i % 3 === 0) batch.tuft(side, 0.45 + r * 0.5, rand() * TAU, rand() < 0.3 ? mint : moss);
+      if (solid && i % 6 === 2) batch.ivy(new V(c[0], c[1] - r * 0.8, c[2]), 5 + Math.floor(rand() * 6), rand() * TAU);
+    });
+  }
+  return batch.mesh(material);
+}
+
+export function buildGroveView(scene, layout, thorns = []) {
   const root = new T.Group(),
     material = groveMaterial(),
     ico = leafCluster();
@@ -699,26 +742,12 @@ export function buildGroveView(scene, layout) {
       attr.needsUpdate = true;
     }};
   });
-  let active = null, load = 0, bounce = 0;
-  const handle = new Batch();
-  const { halfWidth: w, height: h, forward: f, radius } = LOOP;
-  const points = [
-    [0, GRIP_HEIGHT, 0], [-w, h + .14, f], [-w, h, f], [-w, h - .075, f],
-    [-.104, h - .101, f], [-.07, h - .113, f], [0, h - .12, f],
-    [.07, h - .113, f], [.104, h - .101, f], [w, h - .075, f], [w, h, f], [w, h + .14, f], [0, GRIP_HEIGHT, 0],
-  ];
-  handle.tube(points.map(p => new V(...p)), points.map(() => radius), rgb(0x609935), 8, VINE);
-  // Тонкий побег обвивает нижнюю дугу петли.
-  const twine = Array.from({ length: 44 }, (_, i) => {
-    const x = (i / 43 - .5) * .17;
-    return new V(x, h - .12 + x * x * 1.4 + radius * sin(i * .49), f + radius * cos(i * .49));
+  const spikes = thorns.map((v) => {
+    const mesh = thornMesh(v, material, rand);
+    root.add(mesh);
+    return mesh;
   });
-  handle.tube(twine, twine.map(() => .006), moss, 5, VINE);
-  const loop = handle.mesh(material);
-  const grip = loop.geometry.attributes.position.setUsage(T.DynamicDrawUsage);
-  const rest = grip.array.slice();
-  loop.visible = false;
-  root.add(loop);
+  let active = null, load = 0, bounce = 0;
   root.name = 'Роща у луча';
   root.traverse((o) => o.layers.set(VALLEY_LAYER));
   scene.add(root);
@@ -731,6 +760,10 @@ export function buildGroveView(scene, layout) {
         groups[i].visible = d2 < limit * limit;
         far[i].visible = !groups[i].visible && d2 < 425 * 425;
       });
+      const far2 = (LITE ? 210 : 330) ** 2;
+      thorns.forEach((v, i) => {
+        spikes[i].visible = (p.x - v.x) ** 2 + (p.z - v.z) ** 2 < far2;
+      });
       layout.vines.forEach((v, i) => {
         links[i].mesh.visible = groups[v.startTree].visible && groups[v.endTree].visible;
       });
@@ -740,38 +773,15 @@ export function buildGroveView(scene, layout) {
       showRange(ranges[index], visible);
       showRange(resin[index], visible && rich);
     },
-    setRide(x, y, z, yaw, ride) {
-      // На старте и при посадке ноги героя плавно сходят с параболы.
-      // Деформируем только верхний изгиб, оставляя нижнюю часть в руках.
-      if (ride) {
-        const link = links[layout.vines.indexOf(ride.vine)];
-        if (active && active !== link) active.bend(0);
-        active = link;
-        load = ride.load; bounce = ride.bounce;
-        active.bend(load);
-        const { a, b } = ride.vine,
-          t = ride.reverse ? 1 - ride.t : ride.t;
-        const dx = lerp(a[0], b[0], t) - x,
-          dz = lerp(a[2], b[2], t) - z;
-        const dy = vineY(ride.vine, t) - ride.load * sin(PI * t) - y - GRIP_HEIGHT;
-        const u = dx * cos(yaw) - dz * sin(yaw),
-          v = dx * sin(yaw) + dz * cos(yaw);
-        for (let i = 0; i < grip.count; i++) {
-          const k = 3 * i,
-            blend = clamp((rest[k + 1] - h - .14) / (GRIP_HEIGHT - h - .14), 0, 1);
-          grip.setXYZ(i, rest[k] + blend * u, rest[k + 1] + blend * dy, rest[k + 2] + blend * v);
-        }
-        grip.needsUpdate = true;
-      } else {
-        grip.array.set(rest);
-        grip.needsUpdate = true;
-      }
-      loop.position.set(x, y, z);
-      loop.rotation.y = yaw;
-      loop.visible = true;
+    // Прогибаем лиану под весом героя.
+    setRide(ride) {
+      const link = links[layout.vines.indexOf(ride.vine)];
+      if (active && active !== link) active.bend(0);
+      active = link;
+      load = ride.load; bounce = ride.bounce;
+      active.bend(load);
     },
     hideRide(dt) {
-      loop.visible = false;
       if (!active) return;
       // После прыжка ветвь ещё коротко пружинит, затем перестаём обновлять буфер.
       bounce -= (82 * load + 7 * bounce) * dt;

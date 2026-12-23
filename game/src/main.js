@@ -508,15 +508,20 @@ let canopyLift = 0, climbFraming = 0, dropFraming = 0, placeFraming = 0;
 
 // Смещения глаз в метрах и крен в радианах. Применяются до проверки стен,
 // не накапливаются в направлении обзора и не влияют на управление.
-let eyeSide = 0, eyeLift = 0, eyeRoll = 0;
-function firstPersonMotion(dt) {
-  let side = 0, lift = 0, roll = 0;
+let eyeSide = 0, eyeLift = 0, eyeRoll = 0, eyeNod = 0, eyeLean = 0;
+function firstPersonMotion(dt, lookX) {
+  let side = 0, lift = 0, roll = 0, nod = 0;
   if (player.ride) {
     const ride = player.ride;
     const angle = ride.swing * Math.sin(Math.PI * ride.t);
-    side = .046 * Math.sin(angle);
-    lift = -.017 * Math.abs(angle) - .009 * ride.bounce;
-    roll = -.092 * angle;
+    // Глаза чуть сбоку от лианы, чтобы она не закрывала середину кадра.
+    side = .15 + .046 * Math.sin(angle);
+    lift = -.017 * Math.abs(angle) - .012 * ride.bounce;
+    // Рывок при хвате и мелкое покачивание на ходу.
+    const run = Math.min(1, Math.abs(ride.speed) / 9);
+    side += .02 * run * Math.sin(ride.age * 3.1);
+    roll = -.16 * angle + .011 * run * Math.sin(ride.age * 3.1 + .6);
+    nod = -.012 * ride.bounce + .008 * run * Math.sin(ride.age * 4.3);
   } else if (player.climbing) {
     const phase = player.climbPhase * 1.65;
     const pull = player.climbAmt || 0;
@@ -524,21 +529,32 @@ function firstPersonMotion(dt) {
     lift = -.026 * pull * Math.cos(phase * 2);
     roll = .017 * pull * Math.sin(phase);
   } else if (player.grounded && !player.down && !player.sliding && !player.swimming && !player.mantle) {
-    const gait = Math.min(1, player.speed / 8.6);
-    side = .028 * gait * Math.cos(player.phase);
-    lift = .034 * gait * Math.sin(player.phase * 2) - .115 * player.landT;
-    roll = -.013 * gait * Math.cos(player.phase);
+    // Вес переносится с ноги на ногу: в сторону и крен раз за два шага,
+    // вниз и лёгкий кивок на каждый шаг. Опора совпадает со звуком шага.
+    const gait = Math.min(1, player.speed / 8.6), a = player.gait;
+    const step = Math.cos(a * 2);
+    side = .05 * gait * Math.sin(a);
+    lift = -.046 * gait * step - .13 * player.landT;
+    roll = -.017 * gait * Math.sin(a);
+    nod = -.0085 * gait * Math.cos(a * 2 - .7) - .035 * player.landT;
+  } else if (!player.grounded && !player.swimming && !player.mantle && !player.down) {
+    nod = .022 * Math.max(-1, Math.min(1, player.vel.y / 9));
   }
+  // В повороте голова чуть заваливается внутрь.
+  const turn = Math.max(-1, Math.min(1, dt > 0 ? lookX / dt / 3 : 0));
+  eyeLean += (turn * .022 - eyeLean) * (1 - Math.exp(-dt * 6));
   const k = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 23);
   eyeSide += (side - eyeSide) * k;
   eyeLift += (lift - eyeLift) * k;
   eyeRoll += (roll - eyeRoll) * k;
+  eyeNod += (nod - eyeNod) * k;
   target.x += Math.cos(yaw) * eyeSide;
   target.y += eyeLift;
   target.z -= Math.sin(yaw) * eyeSide;
 }
 
 function updateCamera(dt, inp) {
+  player.firstPerson = firstPerson;
   hands.hide();
   yaw -= inp.lookX; pitch += inp.lookY;
   pitch = Math.max(firstPerson ? -1.45 : -1.2, Math.min(firstPerson ? 1.45 : 1.3, pitch));
@@ -603,7 +619,7 @@ function updateCamera(dt, inp) {
   // или на скале оказывалась внутри камня: мир виден снизу и «сквозь текстуры». Теперь выводим
   // её из камня так же, как у третьего лица: сначала отодвигаем от стены, потом поднимаем над землёй.
   if (firstPerson) {
-    firstPersonMotion(dt);
+    firstPersonMotion(dt, inp.lookX);
     // Глаза героя. Если голова у самой скалы (лезем, протиснулись в щель), глаза отодвигаем от неё:
     // наружу от грани, назад от взгляда, чуть ниже — первое место, где шар глаз (16 см) свободен.
     // Так взгляд не уходит внутрь камня и не видно мир «сквозь текстуры».
@@ -631,7 +647,8 @@ function updateCamera(dt, inp) {
     camera.position.copy(camSm);
     camera.lookAt(camSm.x + fx, camSm.y + fy, camSm.z + fz);
     // мир покачивается, пока барахтаемся; при езде на попе — мелкая тряска
-    const roll = eyeRoll + (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
+    if (eyeNod) camera.rotateX(eyeNod);
+    const roll = eyeRoll + eyeLean + (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
     if (roll) camera.rotateZ(roll);
     hands.update(dt, camera, player);
     // Скалу рисуем с обеих сторон только когда глаза у самого камня (лезем, протиснулись в щель). Раньше от первого
