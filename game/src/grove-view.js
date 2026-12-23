@@ -4,6 +4,7 @@ import * as T from '../vendor/three.min.js';
 import { GRIP_HEIGHT, LOOP, vineY, shootSkin, branchPoint } from './grove.js';
 import { LITE, mat } from './shaders.js';
 import { VALLEY_LAYER, uwGround, UW } from './underworld.js';
+import { FALL, GROW, SHAKE, shakeTilt, fallScale, growScale } from './chop.js';
 import { mulberry32, lerp, clamp } from './noise.js';
 
 const { sin, cos, PI } = Math,
@@ -599,6 +600,31 @@ function showRange(range, show) {
   indices.needsUpdate = true;
 }
 
+// Отдельная сетка из куска общей: её можно качать и ронять вокруг точки pivot.
+function cutOut(source, ranges, pivot, material) {
+  const g = new T.BufferGeometry(),
+    ids = new Map(),
+    index = [];
+  for (const { start, end, original } of ranges)
+    for (let i = start; i < end; i++) {
+      const v = original[i];
+      if (!ids.has(v)) ids.set(v, ids.size);
+      index.push(ids.get(v));
+    }
+  for (const [name, { array, itemSize, normalized }] of Object.entries(source.attributes)) {
+    const part = new array.constructor(ids.size * itemSize);
+    for (const [from, to] of ids)
+      for (let k = 0; k < itemSize; k++) part[to * itemSize + k] = array[from * itemSize + k];
+    g.setAttribute(name, new T.BufferAttribute(part, itemSize, normalized));
+  }
+  g.setIndex(index);
+  g.translate(-pivot.x, -pivot.y, -pivot.z);
+  const mesh = new T.Mesh(g, material);
+  mesh.position.copy(pivot);
+  mesh.layers.set(VALLEY_LAYER);
+  return mesh;
+}
+
 export function buildGroveView(scene, layout) {
   const root = new T.Group(),
     material = groveMaterial(),
@@ -612,6 +638,8 @@ export function buildGroveView(scene, layout) {
   const ranges = [],
     resin = [],
     sprouts = [],
+    stumps = [],
+    pickupMeshes = [],
     groups = [];
   // Геометрию каждой кроны и все её ресурсы отсекаем целиком по расстоянию.
   for (const [id, t] of layout.trees.entries()) {
@@ -634,18 +662,22 @@ export function buildGroveView(scene, layout) {
       if (n.kind) drip = shoot(nodes, n, ico);
       else (n.id === 'twig' ? twig : fruit)(nodes, new V(...n.pos), layout.trees);
       record(ranges, i, start);
-      if (n.kind && t.mother) {
+      if (n.kind) {
         const base = new V(...n.pos),
           a = n.angle + (n.sign * PI) / 2;
-        const tip = at(base, a, 0.23, 0.26);
+        const tip = at(base, a, 0.23, 0.26),
+          from = nodes.indices.length;
         nodes.tube([at(base, a, -0.12, -0.48), tip], [0.41, 0.31], oak, 7);
         nodes.tube([tip, at(tip, a, 0.005, 0.033)], [0.28, 0.27], rgb(0xe4ac61), 7);
         nodes.tuft(tip, 0.43, a, mint);
-        const first = nodes.indices.length;
-        const end = at(tip, a, 0.72, n.kind === 'down' ? -0.66 : 1.04);
-        nodes.tube([tip, end], [0.12, 0.06], oak, 5);
-        nodes.tuft(end, 0.97, a, fern);
-        record(sprouts, i, first);
+        record(stumps, i, from);
+        if (t.mother) {
+          const first = nodes.indices.length;
+          const end = at(tip, a, 0.72, n.kind === 'down' ? -0.66 : 1.04);
+          nodes.tube([tip, end], [0.12, 0.06], oak, 5);
+          nodes.tuft(end, 0.97, a, fern);
+          record(sprouts, i, first);
+        }
       }
       if (drip) {
         const k = nodes.indices.length;
@@ -660,6 +692,7 @@ export function buildGroveView(scene, layout) {
       original = indices.array.slice();
     for (const span of spans) Object.assign(span, { indices, original });
     group.add(pickups);
+    pickupMeshes.push(pickups);
     root.add(group);
     groups.push(group);
   }
@@ -722,8 +755,72 @@ export function buildGroveView(scene, layout) {
   root.name = 'Роща у луча';
   root.traverse((o) => o.layers.set(VALLEY_LAYER));
   scene.add(root);
+
+  // Рубка побегов. Пока побег качается, падает или растёт, вместо его куска общей
+  // сетки показываем отдельную копию (puppet), потом возвращаем всё на место.
+  const shown = [],
+    acts = new Map(),
+    lean = new V();
+  function paint(i) {
+    const { visible, rich, sprouting } = shown[i],
+      act = acts.get(i);
+    showRange(sprouts[i], sprouting);
+    showRange(ranges[i], visible && !act);
+    showRange(resin[i], visible && rich && !act);
+    showRange(stumps[i], !visible || act?.kind === 'grow');
+  }
+  function play(i, kind, dx = 0, dz = 0, done) {
+    const n = layout.nodes[i];
+    let act = acts.get(i);
+    if (!act) {
+      const parts = [ranges[i]];
+      if (resin[i] && shown[i].rich) parts.push(resin[i]);
+      const pivot = at(new V(...n.pos), n.angle + (n.sign * PI) / 2, 0.26, -0.1);
+      const puppet = cutOut(pickupMeshes[n.tree].geometry, parts, pivot, material);
+      groups[n.tree].add(puppet);
+      acts.set(i, (act = { puppet, pivot }));
+    }
+    Object.assign(act, { kind, dx, dz, done, t: 0, hangs: n.kind !== 'top' });
+    pose(act);
+    paint(i);
+  }
+  function pose({ puppet, pivot, kind, dx, dz, t, hangs }) {
+    let tilt = 0,
+      size = 1,
+      drop = 0;
+    if (kind === 'shake') tilt = shakeTilt(t);
+    else if (kind === 'grow') size = Math.max(1e-4, growScale(Math.min(1, t / GROW)));
+    else {
+      const k = Math.min(1, t / FALL);
+      // Верхний побег валится на ветку, боковой и нижний срываются вниз.
+      tilt = (hangs ? 0.8 : 1.5) * k * k;
+      size = Math.max(1e-4, fallScale(k));
+      if (hangs) drop = 4.4 * k * k;
+    }
+    puppet.quaternion.setFromAxisAngle(lean.set(dz, 0, -dx), tilt);
+    puppet.scale.setScalar(size);
+    puppet.position.copy(pivot);
+    puppet.position.y -= drop;
+  }
+  const lasts = { shake: SHAKE, fall: FALL, grow: GROW };
+
   return {
     root,
+    shake: (i, dx, dz) => play(i, 'shake', dx, dz),
+    // done получает место, где побег упал: оттуда вылетают брёвна.
+    fell: (i, dx, dz, done) => play(i, 'fall', dx, dz, done),
+    animate(dt) {
+      for (const [i, act] of acts) {
+        act.t += dt;
+        pose(act);
+        if (act.t < lasts[act.kind]) continue;
+        acts.delete(i);
+        act.puppet.removeFromParent();
+        act.puppet.geometry.dispose();
+        paint(i);
+        act.done?.(act.puppet.position);
+      }
+    },
     updateRange(p) {
       const limit = LITE ? 148 : 215;
       layout.trees.forEach((t, i) => {
@@ -736,9 +833,11 @@ export function buildGroveView(scene, layout) {
       });
     },
     setNode(index, visible, rich = false, sprouting = false) {
-      showRange(sprouts[index], sprouting);
-      showRange(ranges[index], visible);
-      showRange(resin[index], visible && rich);
+      const grown = visible && shown[index]?.visible === false;
+      shown[index] = { visible, rich, sprouting };
+      // Отрастает на глазах, только если рядом есть кому смотреть.
+      if (grown && layout.nodes[index].kind && groups[layout.nodes[index].tree].visible) play(index, 'grow');
+      else paint(index);
     },
     setRide(x, y, z, yaw, ride) {
       // На старте и при посадке ноги героя плавно сходят с параболы.
