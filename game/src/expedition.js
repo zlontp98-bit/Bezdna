@@ -115,6 +115,7 @@ export class Expedition {
         n.shoot = source;
       }
     });
+    this.onValley?.(grove);
   }
   node(pos, id, count) {
     // Учитываем поперечный уклон под самой находкой, а не только в центре пути.

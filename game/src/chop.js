@@ -18,13 +18,7 @@ export class Woodcutter {
     this.trees = trees; this.player = player; this.inv = inv; this.toast = toast; this.world = world;
     this.target = null; this.cd = 0; this.busy = []; // деревья с идущей анимацией или ждущие роста
     this.cells = new Map(); this.byId = new Map();
-    trees.forEach((t) => {
-      t.hp = HITS; t.state = 'idle'; t.t = 0; t.dx = 1; t.dz = 0;
-      t.id = objId('tree', t.x, t.z);
-      this.byId.set(t.id, t);
-      const k = Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL);
-      (this.cells.get(k) || this.cells.set(k, []).get(k)).push(t);
-    });
+    this.register(trees);
     const M = propMaterial();
     // пеньки: по одному на дерево, пока дерево стоит — нулевого размера
     const stump = merge([
@@ -55,6 +49,30 @@ export class Woodcutter {
       if (ev.by === world.me) t.reward = ev.reward; // брёвна отдадим, когда дерево упадёт
       this.setCut(t, ev.at, true);
     });
+  }
+
+  register(list) {
+    list.forEach((t) => {
+      t.hp = HITS; t.state = 'idle'; t.t = 0; t.dx = 1; t.dz = 0;
+      t.id = objId('tree', t.x, t.z);
+      this.byId.set(t.id, t);
+      const k = Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL);
+      (this.cells.get(k) || this.cells.set(k, []).get(k)).push(t);
+    });
+  }
+  // деревья, посаженные после старта (долина у луча): свои пеньки, та же рубка
+  add(list, layer) {
+    this.register(list);
+    this.trees.push(...list);
+    const stumps = new THREE.InstancedMesh(this.stumps.geometry, this.stumps.material, list.length);
+    const white = new THREE.Color(1, 1, 1);
+    list.forEach((t, i) => { t.stumps = stumps; t.si = i; stumps.setMatrixAt(i, ZERO); stumps.setColorAt(i, white); });
+    stumps.frustumCulled = false; stumps.matrixAutoUpdate = false;
+    stumps.layers.set(layer);
+    this.logs.layers.enable(layer);
+    this.stumps.parent.add(stumps);
+    const { cut } = this.world.snapshot();
+    for (const t of list) if (cut[t.id]) this.setCut(t, cut[t.id], false);
   }
 
   // дерево срублено в момент at: animate — уронить (видно, как падает), иначе сразу пенёк
@@ -93,8 +111,9 @@ export class Woodcutter {
   }
   stump(t, on) {
     _m.compose(_p.set(t.x, t.y + 0.05, t.z), _qy.setFromAxisAngle(UP, t.rot), _s.setScalar(on ? t.s : 1e-4));
-    this.stumps.setMatrixAt(this.trees.indexOf(t), on ? _m : ZERO);
-    this.stumps.instanceMatrix.needsUpdate = true;
+    const im = t.stumps || this.stumps;
+    im.setMatrixAt(t.stumps ? t.si : this.trees.indexOf(t), on ? _m : ZERO);
+    im.instanceMatrix.needsUpdate = true;
   }
 
   hit(t) {

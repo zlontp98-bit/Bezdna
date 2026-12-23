@@ -101,7 +101,7 @@ export function propMaterial() {
         vGlow = aFx.x; vStone = aFx.z; vL = position; vLN = normal;
         if (aFx.z == 3.0) vL = vec3(uv, position.y); // развёртка вдоль каждой ветки
         vec3 probe = vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5);
-        vSh = shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
+        vSh = uwIn(wp.xyz) ? mix(0.65, 1.0, uwShade(wp.xz)) : shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
@@ -167,7 +167,7 @@ export function propMaterial() {
           float moss = smoothstep(0.5, 0.9, n.y) * smoothstep(0.53, 0.76, wear);
           alb = mix(alb, vec3(0.24,0.34,0.17) * (0.8 + 0.4*wear), moss*0.8);
         }
-        vec3 c = shade(alb, n, vSh);
+        vec3 c = uwIn(vW) ? alb * uwLight(n, vW, vSh) : shade(alb, n, vSh);
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         c += uSunCol * rim * 0.16 * (0.4 + 0.6*vSh);
         c = mix(c, vC * (1.25 + 0.2*sin(uTime*1.7 + vW.x + vW.z)), vGlow);
@@ -658,13 +658,13 @@ export function buildFlora(scene) {
     if (split) FLORA_CELLS.push({ im, x: im.boundingSphere.center.x, z: im.boundingSphere.center.z, r: im.boundingSphere.radius });
    }
   }
-  return { colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, berryBushes, berryGeo: berryGeo(geos.bush) };
+  return { colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, geos, berryBushes, berryGeo: berryGeo(geos.bush) };
 }
 
 // Валун становится твёрдым: верх его настоящей модели запекается в карту высот
 const _v = new THREE.Vector3();
 export const NO_TRIS = new Float32Array(0);
-function rockSolid(geo, m, t) {
+export function rockSolid(geo, m, t) {
   if (t.s < 0.3) return null;
   const P = geo.attributes.position, tris = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) {
@@ -747,7 +747,7 @@ const GRASS_VS = /* glsl */ `
     p.y -= dot(bend, bend) * y * hgt * 0.35;
     vW = p;
     #ifdef VALLEY
-      vec3 g = grassCol(vec3(base.x, 0.0, base.y)) * uVTint; // в долине — зелень как наверху, под цвет её пола
+      vec3 g = uwGrass(base) * uVTint; // в долине — зелень как наверху, под цвет её пола
     #else
       vec3 g = grassCol(vec3(base.x, hm.r, base.y));
     #endif
@@ -757,6 +757,10 @@ const GRASS_VS = /* glsl */ `
       vC = g * mix(0.78, 1.25, y) * mix(vec3(0.85,1.0,1.13),vec3(1.12,1.02,0.9),aOff.w) + vec3(0.07,0.06,-0.02)*y*y;
     #endif
     #ifdef VALLEY
+      #ifdef FLOWER
+        vC *= 0.68;
+      #endif
+      vC *= uwLight(vec3(0.0, 1.0, 0.0), vec3(base.x, hm.r, base.y), uwShade(base)); // тот же свет, что у пола под травой
       vSh = 1.0;
     #else
       vSh = shadowAt(base);
@@ -766,7 +770,11 @@ const GRASS_VS = /* glsl */ `
 const GRASS_FS = /* glsl */ `
   varying vec3 vW; varying vec3 vC; varying float vSh;
   void main(){
-    vec3 c = shade(vC, vec3(0.0,1.0,0.0), vSh);
+    #ifdef VALLEY
+      vec3 c = vC;
+    #else
+      vec3 c = shade(vC, vec3(0.0,1.0,0.0), vSh);
+    #endif
     gl_FragColor = vec4(applyFog(c, vW), 1.0);
   }`;
 
@@ -853,7 +861,7 @@ export function buildGrass(scene, count, lite = false) {
   // Тот же ковёр травы и цветов в долине у луча: те же травинки (общая геометрия — густота меняется сразу у обоих),
   // но высота и где расти — из карты пола долины (underworld.js valleyGrassMap). Слой — только долины.
   out.addValley = (scene2, tex, g4, layer) => {
-    const uni = { uS: { value: S }, uVmap: { value: tex }, uVG: { value: new THREE.Vector4(...g4) }, uVTint: { value: new THREE.Vector3(1.0, 1.08, 0.95) } };
+    const uni = { uS: { value: S }, uVmap: { value: tex }, uVG: { value: new THREE.Vector4(...g4) }, uVTint: { value: new THREE.Vector3(1.0, 1.0, 1.0) } };
     out.valley = out.meshes.map((src) => {
       const flower = src.material.defines && src.material.defines.FLOWER;
       const m = new THREE.Mesh(src.geometry, mat({
