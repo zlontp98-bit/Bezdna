@@ -65,7 +65,8 @@ jobs:
           git add dist/bezdna.apk
           if git diff --cached --quiet; then echo "APK не изменился"; else
             git commit -m "Сборка APK [skip ci]"
-            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"
+            # прошлая сборка могла успеть положить свой APK: оставляем свой, он новее
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
       - uses: actions/upload-artifact@v4
