@@ -86,7 +86,7 @@ export class Workshop {
         row(id,icon,s.name,s.tip,done ? '' : costLine(s.cost,inv),
           done ? '✓ Изучено' : locked ? 'Нужен зал' : 'Изучить', done || locked || !inv.planExchange(s.cost,{}).slots);
       }
-      message ||= 'Платишь один раз, только Глубом и деревом. Изученное остаётся навсегда.';
+      message ||= 'Платишь один раз, только Глубом. Изученное остаётся навсегда.';
     }
     const y = this.list.scrollTop;
     this.list.innerHTML = rows.join('');

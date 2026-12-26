@@ -104,7 +104,6 @@ test('Плата за исследования списывается однок
   g.inv.add('glub',80);
   g.inv.add('berry',5);
   g.inv.add('shroom',1);
-  g.inv.add('log',4);
   g.build('house');
   g.station('landing');
   assert.equal(g.inv.count('glub'),80);
@@ -120,11 +119,10 @@ test('Плата за исследования списывается однок
   const h = game(g.data);
   assert.deepEqual(h.world.snapshot().known,['grip','ration','landing']);
   assert.equal(h.inv.count('glub'),60-STUDIES.landing.cost.glub);
-  assert.equal(h.inv.count('log'),0);
 });
 
-test('Верстак: изучение дома только за Глуб и дерево, без верстака нельзя', () => {
-  for (const s of Object.values(STUDIES)) for (const id of Object.keys(s.cost)) assert.ok(['glub', 'log'].includes(id), id);
+test('Верстак: изучение дома только за Глуб, без верстака нельзя', () => {
+  for (const s of Object.values(STUDIES)) for (const id of Object.keys(s.cost)) assert.equal(id, 'glub');
   const g = game();
   g.inv.add('glub', 100); g.inv.add('log', 100);
   const study = (what) => g.world.send({ type: 'workshop', action: 'research', what, bench: true });
