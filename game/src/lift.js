@@ -125,8 +125,8 @@ export class Lift {
   space(x, z, y) {
     const r = hypot(x - P.X, z - P.Z);
     if (this.riding && y > this.bot - 1 && y < P.TOP + 9) {
-      if (r < P.RS) return y >= this.y - 0.7 ? this.y : this.bot;
-      // в пути камера держится у клети: крепь башни не мелькает перед глазами
+      if (r < 2.4) return y >= this.y - 0.7 ? this.y : this.bot;
+      // в пути камера остаётся внутри клети: стойки и крепь не мелькают перед глазами
       if (r < 14 && Math.abs(y - this.y) < 9) return 60;
     }
     if (this.inCart) {

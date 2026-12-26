@@ -390,8 +390,8 @@ function station() {
   for (const s of [-0.65, 0.65]) k.box(0.3, 0.7, 0.8, iron, rail + s, -0.45, -9.9);
   k.box(1.9, 0.36, 0.22, copper, rail, -0.3, -10.35); // упор в тупике
   const m = k.mesh(0, ST, 0); m.frustumCulled = false; g.add(m);
-  const name = sign('СТАНЦИЯ  −240', 6.4, 1.15); name.position.set(x0 + 0.32, ST + 3.75, -45); name.rotation.y = PI / 2; g.add(name);
-  const f = kit(); f.box(0.12, 1.4, 6.7, copper, x0 + 0.22, 3.75, -45); g.add(f.mesh(0, ST, 0));
+  const name = sign('СТАНЦИЯ  −240', 6.4, 1.15); name.position.set(x0 + 0.32, ST + 3.75, -41); name.rotation.y = PI / 2; g.add(name);
+  const f = kit(); f.box(0.12, 1.4, 6.7, copper, x0 + 0.22, 3.75, -41); g.add(f.mesh(0, ST, 0));
   const n2 = sign('К ПЕЩЕРАМ', 3.4, 0.62); n2.position.set(rail - 0.0, ST + 3.75, z0 + 0.75); g.add(n2);
   const grate = grating(); grate.position.set(P.X, ST + 0.02, P.Z); g.add(grate);
   g.add(track(), ...tunnel());
