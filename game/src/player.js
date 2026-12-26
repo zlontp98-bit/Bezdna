@@ -1,4 +1,4 @@
-import { LOOP, rideStep, nearbyFork, forkGuide } from './grove.js';
+import { RIDE_LIFT, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0 } from './solids.js';
@@ -332,7 +332,7 @@ export class Player {
     this.grounded = true;
     this.facing = Math.atan2(-spawn.x, -spawn.z);
     this.safe = this.pos.clone(); this.home = this.pos.clone();
-    this.safeT = 0; this.airT = 0; this.phase = 0; this.speed = 0; this.landT = 0;
+    this.safeT = 0; this.airT = 0; this.phase = 0; this.gait = 0; this.rideK = 0; this.speed = 0; this.landT = 0;
     this.scene = scene;
     this.look = { color: SKIN_COLORS[0], armor: false }; // броня появится вместе с крафтом
     this.m = buildModel(this.look);
@@ -1334,6 +1334,9 @@ export class Player {
     const m = this.m, run = Math.min(1, this.speed / RUN), mv = Math.min(1, this.speed / 1.5);
     const fast = Math.max(0, Math.min(1, (this.speed - WALK) / (RUN - WALK)));
     this.phase += dt * (5 + this.speed * 1.7);
+    // Шаг от первого лица: полный цикл на бегу около 0.6 с. Ноги модели
+    // перебирают вдвое чаще, для камеры и рук перед глазами это дрожь.
+    if (this.speed > .25) this.gait += dt * (4.6 + this.speed * .68);
     this.landT = Math.max(0, this.landT - dt * 3.2);
     const t = performance.now() / 1000;
     const sn = Math.sin(this.phase), cs = Math.cos(this.phase);
@@ -1341,7 +1344,11 @@ export class Player {
 
     this.vOff.multiplyScalar(Math.exp(-dt * 14));
     if (this.vOff.lengthSq() < 1e-6) this.vOff.set(0, 0, 0);
+    // На лиане подтягиваемся к ней: ладони обхватывают саму лиану, а не ручку под ней.
+    this.rideK += ((this.ride ? 1 : 0) - this.rideK) * (1 - Math.exp(-dt * 11));
+    if (!this.ride && this.rideK < .004) this.rideK = 0;
     this.viewPos.copy(p).add(this.vOff);
+    this.viewPos.y += RIDE_LIFT * this.rideK;
     m.root.position.copy(this.viewPos);
     m.root.rotation.y = this.facing;
     const rig = m.rig;
@@ -1359,16 +1366,16 @@ export class Player {
     this.sitK += ((slideVis ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
     this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
     if (this.ride) {
-      // Две руки держат края петли. Ноги свободно раскачиваются.
+      // Две руки сходятся на лиане над головой. Ноги свободно раскачиваются.
       const k = Math.sin(this.ride.age * 5.3) * Math.min(1, Math.abs(this.ride.speed) * .14);
       const lean = .34 * this.ride.swing * Math.sin(Math.PI * this.ride.t);
-      m.armL.rotation.set(-2.42, 0, .43);
-      m.armR.rotation.set(-2.42, 0, -.43);
+      m.armL.rotation.set(-2.86, 0, .36);
+      m.armR.rotation.set(-2.7, 0, -.36);
       m.legL.rotation.x = -.35 + k * .4;
       m.legR.rotation.x = -.52 - k * .41;
-      // Крен вокруг обхвата, чтобы обе ладони оставались на петле.
+      // Крен вокруг обхвата, чтобы обе ладони оставались на лиане.
       rig.rotation.set(0, 0, lean);
-      rig.position.set(1.1 * Math.sin(lean), LOOP.height - 1.1 * Math.cos(lean), LOOP.forward - .245);
+      rig.position.set(1.64 * Math.sin(lean), 1.64 * (1 - Math.cos(lean)), -.12);
       rig.scale.set(1,1,1);
       m.head.rotation.set(-.05, 0, .04 * k);
     } else if (D && !this.swimming) {

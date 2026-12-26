@@ -336,9 +336,18 @@ export function canReachVine(p, end) {
 const bound = (x, max = 1) => Math.max(-max, Math.min(max, x));
 const smooth = (x) => x * x * (3 - 2 * x);
 const rope = 1.65;
-// Точки обхвата в системе героя (по локальной X модели, вверх, вперёд).
-export const LOOP = { halfWidth: .12, height: 1.447, forward: .45, radius: .026 };
+// Насколько герой подтянут к лиане на руках (только показ, физика прежняя).
+export const RIDE_LIFT = .52;
 export const vineY = ({ a, b, sag }, t) => a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t);
+
+// Где ладонь обхватывает лиану: точка на самой кривой, на `ahead` метров
+// впереди героя, с тем же прогибом, что и у видимой лианы.
+export function gripPoint(ride, ahead, out) {
+  const { vine, reverse, load } = ride, { a, b, length } = vine;
+  let t = Math.max(0, Math.min(1, ride.t + ahead / length));
+  if (reverse) t = 1 - t;
+  return out.set(a[0] + (b[0] - a[0]) * t, vineY(vine, t) - load * sin(PI * t), a[2] + (b[2] - a[2]) * t);
+}
 
 // Ближайшее место на пролёте на высоте поднятых рук. Концы доступны
 // и с ветки, середина — только в полёте. Направление задаёт разбег.

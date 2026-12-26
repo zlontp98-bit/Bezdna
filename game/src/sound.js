@@ -110,6 +110,9 @@ function landscape(dt, p, cam, valley, temple) {
   setLoop('stream', rv * rv * 0.4, panOf(cam, r.x, r.z) * Math.min(1, r.d / 6));
 }
 let previous = null;
+// От первого лица звук идёт по шагам камеры и рук, иначе по ногам модели.
+const stride = (pl) => pl.firstPerson ? pl.gait : pl.phase;
+
 export function updateSound(dt, pl, cam, moving, expedition) {
   if (!audible() || !pl || S.menu) {
     previous = null;
@@ -140,14 +143,14 @@ export function updateSound(dt, pl, cam, moving, expedition) {
     S.climbX = p.x;
     S.climbY = y;
     S.climbZ = p.z;
-    S.phaseStep = Math.floor(pl.phase / Math.PI);
+    S.phaseStep = Math.floor(stride(pl) / Math.PI);
     S.swimStep = Math.floor((pl.swimPh || 0) / Math.PI);
     S.swing = pl.swingT;
     previous = {};
     S.waterT = 0;
   }
   Object.assign(previous, { x: p.x, y, z: p.z });
-  const step = Math.floor(pl.phase / Math.PI);
+  const step = Math.floor(stride(pl) / Math.PI);
   if (step !== S.phaseStep) {
     S.phaseStep = step;
     if (pl.grounded && !pl.swimming && !pl.climbing && !pl.sliding && pl.speed > 0.7) {
