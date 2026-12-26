@@ -64,9 +64,9 @@ export const Fights = {
   // на дереве, скале или в прыжке не дерутся
   steady(b) { const p = b.av.pos, g = uwInside(p.x, p.z, p.y + 1) ? uwGround(p.x, p.z) : null; return !b.av.climbing && !b.hidden && !b.gone && (g === null || p.y - g < 3.5); },
   // бросить текущее дело: прежний генератор закрывается сам и отпускает занятые деревья и двери
-  quit(b, next) {
+  quit(b, next, war = null) {
     b.mind.return();
-    b.esc = 0; b.av.held = b.arms;
+    b.war = war; b.esc = 0; b.av.held = b.arms;
     b.mind = (function* () { try { yield* next; } finally { b.war = null; } yield* this.life(b); }).call(this);
   },
   brave(b) { return b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
@@ -88,14 +88,14 @@ export const Fights = {
     }
     this.react(t, by);
     // свои рядом видят и бегут на помощь
-    for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && this.steady(m)) this.quit(m, this.fight(m, by));
+    for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
   },
   heard(p) { return p.distanceTo(this.player.pos) < 40; },
   react(b, foe) {
     if (!this.steady(b)) return;
     const run = !this.brave(b);
     if (b.war && b.war.foe === foe && b.war.run === run) return;
-    this.quit(b, run ? this.flee(b, foe) : this.fight(b, foe));
+    this.quit(b, run ? this.flee(b, foe) : this.fight(b, foe), { foe, run });
   },
   // раз в секунду: не подошёл ли кто чужой вплотную
   notice(b) {
@@ -105,13 +105,13 @@ export const Fights = {
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
     if (near < 14 && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
       b.again = now + 60000; b.pickAt = now + (5 + this.rnd() * 4) * 60000;
-      if (H.hp() > 40 && this.rnd() < (b.grudge > now ? b.T.brave : 0.5)) { this.say(`${b.name} нападает на тебя!`); this.quit(b, this.fight(b, H)); return; }
+      if (H.hp() > 40 && this.rnd() < (b.grudge > now ? b.T.brave : 0.5)) { this.say(`${b.name} нападает на тебя!`); this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
     }
     if (b.truce > now) return;
     const foe = this.list.find((c) => c !== b && !this.friends(b, c) && c.hp > 0 && !(c.truce > now) && Math.abs(c.av.pos.y - p.y) < 2 && flat(c.av.pos, p) < CLOSE && this.steady(c) && !c.indoor && sight(p, c.av.pos));
     if (!foe) return;
     b.truce = now + TRUCE;
-    this.quit(b, this.fight(b, foe));
+    this.quit(b, this.fight(b, foe), { foe: foe, run: false });
     if (!foe.war) this.react(foe, b);
   },
   over(foe) { return foe === this.hero ? foe.dead() : foe.hp <= 0 || foe.gone || foe.hidden; },

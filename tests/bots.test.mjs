@@ -246,7 +246,7 @@ test('Драка: удары доходят, побеждённый роняет
   assert.equal(bots.pack(a).slots.find((s) => s?.id === 'log').n, 21);
   pl.pos.set(x + 300, y, z);
   // чужие дерутся, свои нет, трусливый не лезет
-  const war = (p, q) => { const [i, j] = [by(p), by(q)]; for (const b of bots.list) b.truce = 1e15; const s = bots.porch(i); stop(i, ...s); stop(j, s[0] + 3, uwGround(s[0] + 3, s[2]), s[2]); g.live(bots, 3); return [i.war && !i.war.run, j.war && !j.war.run].map(Boolean); };
+  const war = (p, q) => { const [i, j] = [by(p), by(q)]; for (const b of bots.list) { stop(b, ...bots.porch(b)); b.truce = 1e15; } const s = bots.porch(i); stop(i, ...s); stop(j, s[0] + 3, uwGround(s[0] + 3, s[2]), s[2]); g.live(bots, 3); return [i.war && !i.war.run, j.war && !j.war.run].map(Boolean); };
   assert.deepEqual(war('Кремень', 'Рысь'), [true, true]);
   assert.deepEqual(war('Кремень', 'Мох'), [false, false]);
   assert.deepEqual(war('Гром', 'Мох'), [false, false], 'союзники из одного клана');
