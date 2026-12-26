@@ -40,6 +40,8 @@ export function workshopLevel(built, now, durations) {
 export { SITES };
 export const CONTRACT = { log: 12, stone: 8 };
 export const RESPAWN_MS = 240000;
+// сколько разных бочек открыли сами игроки, без ботов
+export const openedSites = (salvage) => Object.values(salvage.sites).filter((s) => !s.bot).length;
 export function salvageLoot(index, roll) {
   const kind = SITES[index][2];
   const loot = { glub: 2 + kind * 2, coil: kind === 2 ? 2 : 1 };
