@@ -68,8 +68,8 @@ function groveMaterial() {
         float r=fract(sin(id*12.9898+floor(y)*78.233)*43758.5453);
         float fy=fract(y), end=.08+.5*fract(r*17.), top=.97-.1*fract(r*31.);
         float d=(fy-end)*15.;
-        float w=.055+.075*fract(r*7.)+.20*smoothstep(1.5,.35,d)*(.6+.6*fract(r*5.))+.26*smoothstep(1.5,0.,(top-fy)*15.);
-        w*=sqrt(clamp(d/.45,0.,1.))*smoothstep(0.,.035,top-fy)*step(.5,r);
+        float w=.055+.075*fract(r*7.)+.20*smoothstep(1.5,.35,d)*(.6+.6*fract(r*5.));
+        w*=sqrt(clamp(d/.45,0.,1.))*smoothstep(0.,.22,top-fy)*step(.5,r);
         // Капли собраны в потёки: между ними остаются чистые куски ствола.
         w*=1.35*step(.40,vnoise(vec2(floor(x)*.285714+.5,floor(y)*3.+7.)));
         float mask=smoothstep(w+soft,w-soft,abs(fx))*step(.02,w);
