@@ -1,9 +1,10 @@
 // Инвентарь: 4 активных слота (на экране) + рюкзак на 12 ячеек.
-// Предметы складываются стопками. Перенос — коснуться ячейки, потом другой.
-// Выбросить: выбрать предмет в открытом рюкзаке — вместо заголовка появятся его название и кнопки «−1» и «Выбросить».
+// Предметы складываются стопками. Перенос — перетащить пальцем на другую ячейку (drag.js), выбросить — вытащить за рюкзак.
+// Касание в открытом рюкзаке выбирает предмет: вместо заголовка появятся его название и кнопки «−1» и «Выбросить».
 
 // значки лежат в assets/items/<id>.png; emoji — запасной вариант для текстовых строк
 import { sfx } from './audio-engine.js';
+import { bindDrag } from './drag.js';
 export const ITEMS = {
   bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
   stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
@@ -104,12 +105,24 @@ export function moveStack(src, i, dst, preferred = -1) {
   return true;
 }
 
+// Перетащили ячейку i на ячейку j: одинаковое складывается, пустая принимает, разное меняется местами.
+export function moveCell(src, i, dst, j) {
+  const a = src[i], b = dst[j];
+  if (!a || (src === dst && i === j)) return false;
+  const k = b && b.id === a.id ? Math.min(a.n, ITEMS[a.id].max - b.n) : 0;
+  if (k > 0) {
+    b.n += k; a.n -= k;
+    if (!a.n) src[i] = null;
+  } else { dst[j] = a; src[i] = b; }
+  return true;
+}
+
 export class Inventory {
   constructor(store) {
     this.store = store;
     this.slots = new Array(HOT + BAG).fill(null); // { id, n } | null
     this.active = 0;
-    this.pick = -1; // ячейка, взятая для переноса
+    this.pick = -1; // выбранная ячейка
     this.open = false;
     this.onChange = null;
     this.load();
@@ -219,7 +232,26 @@ export class Inventory {
     this.changed();
   }
 
-  // Касание ячейки: первое — взять, второе — положить/поменять/сложить
+  move(from, to) {
+    if (!moveCell(this.slots, from, this.slots, to)) return false;
+    this.pick = -1;
+    this.changed();
+    return true;
+  }
+  // Вытащили из рюкзака: вся стопка исчезает. Возвращаем её, чтобы можно было передумать.
+  toss(i) {
+    const item = this.slots[i] && { ...this.slots[i] };
+    if (item) this.discard(i);
+    return item;
+  }
+  untoss(item, i) {
+    const box = [item];
+    if (!moveStack(box, 0, this.slots, i)) return item;
+    this.changed();
+    return box[0];
+  }
+
+  // Касание ячейки выбирает предмет. Переносят его перетаскиванием.
   tap(i) {
     // рюкзак закрыт: касание слота только выбирает его (раньше оно ещё и «брало» предмет
     // для переноса, и следующее касание меняло слоты местами вместо выбора)
@@ -230,28 +262,15 @@ export class Inventory {
       return;
     }
     // инструмент в рюкзаке — сразу в руку (в выбранный слот)
-    if (this.pick < 0 && i >= HOT && this.slots[i] && ITEMS[this.slots[i].id].tool) {
+    if (i >= HOT && this.slots[i] && ITEMS[this.slots[i].id].tool) {
       const a = this.active;
       [this.slots[a], this.slots[i]] = [this.slots[i], this.slots[a]];
+      this.pick = -1;
       this.changed();
       return;
     }
-    if (this.pick < 0) {
-      if (i < HOT) this.active = i;
-      if (this.slots[i]) this.pick = i;
-      this.changed();
-      return;
-    }
-    const a = this.slots[this.pick], b = this.slots[i];
-    if (i !== this.pick) {
-      if (b && a && b.id === a.id) {
-        const k = Math.min(a.n, ITEMS[a.id].max - b.n);
-        b.n += k; a.n -= k;
-        if (a.n === 0) this.slots[this.pick] = null;
-      } else { this.slots[i] = a; this.slots[this.pick] = b; }
-    }
-    this.pick = -1;
     if (i < HOT) this.active = i;
+    this.pick = this.slots[i] && i !== this.pick ? i : -1;
     this.changed();
   }
 }
@@ -318,6 +337,40 @@ export function bindInventoryUI(inv, ui) {
     inv.discard(inv.pick);
   });
 
+  // выброшенное перетаскиванием можно вернуть, пока видна строка на месте заголовка
+  const undoEl = document.createElement('div');
+  undoEl.id = 'bagUndo';
+  undoEl.innerHTML = '<span></span><button type="button">Вернуть</button>';
+  bagPanel.insertBefore(undoEl, actEl);
+  let tossed = null, undoTimer = 0;
+  const forget = () => { tossed = null; clearTimeout(undoTimer); };
+  onTap(undoEl.querySelector('button'), () => {
+    if (!tossed) return;
+    const { item, i } = tossed, left = inv.untoss(item, i);
+    if (!left) { sfx('equip', .73); forget(); }
+    render();
+  });
+
+  const cellNo = (c) => cells.indexOf(c);
+  bindDrag({
+    areas: [hotEl, bagEl], host: bagPanel.parentNode,
+    cells: () => cells,
+    item: (c) => (inv.open ? inv.slots[cellNo(c)] : null),
+    drop: (a, b) => { sfx('equip', .73); inv.move(cellNo(a), cellNo(b)); },
+    zones: () => [bagPanel, hotEl.closest('#hotbar') || hotEl],
+    toss: (c) => {
+      const i = cellNo(c), item = inv.toss(i);
+      if (!item) return;
+      forget();
+      sfx('bag');
+      tossed = { item, i };
+      undoEl.querySelector('span').innerHTML = `Выброшено ${iconInline(item.id)}${item.n > 1 ? '×' + item.n : ''}`;
+      undoTimer = setTimeout(() => { forget(); render(); }, 8000);
+      inv.pick = -1;
+      render();
+    },
+  });
+
   let lastPick = -1;
   const render = () => {
     // меняем в ячейке только то, что поменялось: иначе каждое бревно заново разбирало
@@ -337,7 +390,9 @@ export function bindInventoryUI(inv, ui) {
 
     const p = inv.pick >= 0 ? inv.slots[inv.pick] : null;
     if (inv.pick !== lastPick) { lastPick = inv.pick; disarm(); }
-    actEl.classList.toggle('show', !!p); bagPanel.classList.toggle('picked', !!p);
+    if (tossed && !inv.open) forget();
+    actEl.classList.toggle('show', !!p); undoEl.classList.toggle('show', !p && !!tossed);
+    bagPanel.classList.toggle('picked', !!p || !!tossed);
     if (p) {
       const it = ITEMS[p.id];
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;

@@ -70,7 +70,7 @@
 #campPanel .slots.box button {aspect-ratio:1.35}
 #campPanel .slots.box img {height:39px}
 #campPanel .slots.carry button:nth-child(-n+4) {border-color:#e1ba7d99}
-#campPanel .slots button {position:relative;display:grid;place-items:center;min-height:0;padding:2px;aspect-ratio:1;border-radius:7px;background:#102133a8}
+#campPanel .slots button {position:relative;display:grid;place-items:center;min-height:0;padding:2px;aspect-ratio:1;border-radius:7px;background:#102133a8;touch-action:none}
 #campPanel .slots button:disabled {opacity:1}
 #campPanel .slots img {width:100%;min-width:0;max-height:100%;object-fit:contain}
 #campPanel .slots b {position:absolute;bottom:0;right:2px;text-shadow:0 1px 3px black,0 1px 5px black;font-size:12px}
