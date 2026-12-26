@@ -22,11 +22,11 @@ function game(data = new Map()) {
 
 test('Взятая часть добычи не дублируется, остаток переживает перезапуск, отсчёт начинается с пустого мешка', () => {
   const g = game();
-  g.inv.add('glub',99);
+  g.inv.add('glub',ITEMS.glub.max-1);
   g.inv.add('stone',14*ITEMS.stone.max);
   g.salvage(0);
   g.salvage(0,'take');
-  assert.equal(g.inv.count('glub'),100);
+  assert.equal(g.inv.count('glub'),ITEMS.glub.max);
   const h = game(g.data);
   h.world.offset = RESPAWN_MS * 2;
   h.salvage(0);
@@ -34,7 +34,7 @@ test('Взятая часть добычи не дублируется, оста
   h.inv.remove('stone',4*ITEMS.stone.max);
   h.salvage(0,'take');
   h.salvage(0,'take');
-  assert.equal(h.inv.count('glub'),101);
+  assert.equal(h.inv.count('glub'),ITEMS.glub.max+1);
   assert.equal(h.inv.count('coil'),1);
   h.salvage(0);
   assert.equal(h.world.snapshot().salvage.sites[0].cycle,1);
