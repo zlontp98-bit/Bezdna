@@ -51,6 +51,7 @@ import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
 import { GameMap } from './map.js';
 import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
+import { UpdateNotice } from './updated.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
@@ -71,6 +72,8 @@ function flushStore() {
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
 // ?as=имя — отдельное сохранение в этой вкладке (проверка игры вместе в двух вкладках одного браузера)
+// до первых записей в память: так видно, играли ли здесь раньше
+const notice = window.BezdnaApp ? new UpdateNotice(localStorage, window.BezdnaApp.version()) : null;
 const NS = new URLSearchParams(location.search).get('as');
 // сервер с ботами — тоже отдельное сохранение (servers.js); в гостях у друга свой сервер не открываем
 const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость перезапускает игру уже в его мире
@@ -1415,6 +1418,7 @@ requestAnimationFrame(() => setTimeout(async () => {
       $('confirmText').textContent = `Сервер «${server.name}» начнётся заново: пропадут твои вещи и постройки на нём и дома ботов. Твой обычный мир не изменится.`;
     }
     if (location.hash === '#play' || (takeEnter() && !coopError)) start();
+    else if (!coopDialog.open) notice?.show($('updatedDialog'));
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
