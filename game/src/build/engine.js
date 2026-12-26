@@ -77,6 +77,13 @@ export function cracks(p, part) {
   const k = partHp(p, part) / partMax(p, part);
   return k >= 1 ? 0 : k > 0.66 ? 1 : k > 0.33 ? 2 : 3;
 }
+// Взрыв в точке at: [{ p, part, dmg }]. Главный удар — в ближайшую стену, дверь или Сердце (под ними пол,
+// но дом взрывают не через пол), остальному рядом достаётся понемногу
+export function blast(pieces, at, { main, near, r }) {
+  const list = pieces.map((p) => ({ p, d: distTo(p, at.x, at.y + 0.3, at.z) })).filter((q) => q.d < r).sort((a, b) => a.d - b.d);
+  const top = list.find((q) => q.d < 1.6 && (isWall(q.p.t) || q.p.t === 'heart')) || list.find((q) => q.d < 1.6);
+  return list.map((q) => ({ p: q.p, part: weakPart(q.p), dmg: q === top ? main : near * (1 - q.d / r) }));
+}
 // Чинить — половина цены за потерянную долю прочности, не меньше одной штуки
 export function repairCost(p) {
   const out = {};
