@@ -110,18 +110,17 @@ test('Рецепты доступны, расходники складывают
   const inv = new Inventory(store),
     world = new World(store, inv),
     craft = new Crafting(inv, world, () => {});
-  for (const id of ['spring', 'sail', 'echo', 'shelf_spore', 'rope_coil', 'grip_resin']) {
+  for (const id of ['stash', 'bedroll']) {
     for (const [item, n] of Object.entries(RULES.recipes[id].cost)) inv.add(item, n * 2);
     craft.make(id);
     craft.make(id);
     assert.equal(inv.count(id), 2);
     assert.equal(new Inventory(store).count(id), 2);
   }
-  inv.add('rope_coil', 1);
-  inv.add('fiber', 10);
+  inv.add('log', 10);
   inv.add('stone', ITEMS.stone.max * (HOT + BAG));
   const before = JSON.stringify(inv.slots);
-  craft.make('rope_coil');
+  craft.make('hammer');
   assert.equal(JSON.stringify(inv.slots), before);
 });
 

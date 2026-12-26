@@ -12,7 +12,7 @@ const AREA = { x0: P.HALL.x0 + 1, x1: P.HALL.edge - 0.8, z0: P.HALL.z0 + 1.2, z1
 const POSTS = [[161.5, -31, 164.6, -40], [159, -48, 164.5, -46], [160.5, -60, 163.8, -56]];
 const WALLS = [...BLOCKS, ...CRATES.map(([x, z]) => [x, z, 0.75]), ...CASKS.map(([x, z]) => [x, z, 0.55])];
 const within = (x, z) => x > AREA.x0 - 1 && x < AREA.x1 + 1 && z > AREA.z0 - 1 && z < AREA.z1 + 1.5;
-export const foeLoot = (rnd = Math.random) => ({ glub: 3 + Math.floor(rnd() * 5), ...(rnd() < 0.3 ? { glow_pebble: 1 } : rnd() < 0.3 ? { ration: 1 } : {}) });
+export const foeLoot = (rnd = Math.random) => ({ glub: 3 + Math.floor(rnd() * 5), ...(rnd() < 0.4 ? { ration: 1 } : {}) });
 
 export class Miners {
   constructor({ scene, player, inv, toast, vitals }) {

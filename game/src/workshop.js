@@ -4,16 +4,16 @@ export const STUDIES = {
   ration: {
     level: 1, cost: { glub: 4, berry: 1 },
     name: 'Походный паёк', tip: 'Рецепт из ягод и грибов. Восстанавливает 35 здоровья и 60 сил.',
-    recipe: { berry: 2, shroom: 1 },
+    cat: 'food', recipe: { berry: 2, shroom: 1 },
   },
   gear: {
-    level: 1, cost: { glub: 6, coil: 1 },
-    name: 'Шестерёнка', tip: 'Рецепт из катушки и камня. Пригодится для постройки зала гильдии.',
-    recipe: { coil: 1, stone: 3 },
+    level: 1, cost: { glub: 9 },
+    name: 'Шестерёнка', tip: 'Рецепт из Глуба и камня. Пригодится для постройки зала гильдии.',
+    cat: 'parts', recipe: { glub: 6, stone: 3 },
   },
   grip: {
-    level: 1, cost: { glub: 10, coil: 2 },
-    name: 'Усиленный хват', tip: 'Лазание всегда отнимает на 15% меньше сил. Работает вместе со смолой.',
+    level: 1, cost: { glub: 16 },
+    name: 'Усиленный хват', tip: 'Лазание всегда отнимает на 15% меньше сил.',
   },
   landing: {
     level: 2, cost: { glub: 16, dust: 4 },
@@ -21,9 +21,8 @@ export const STUDIES = {
   },
 };
 export const RECYCLE = {
-  coil: { glub: 3 },
+  coil: { glub: 3 }, // катушек больше нет, но оставшиеся со старых сохранений можно разобрать
   gear: { glub: 5, stone: 2 },
-  rope_coil: { fiber: 2 },
 };
 export function yieldFor(item, level) {
   const reward = RECYCLE[item];
@@ -44,9 +43,9 @@ export const RESPAWN_MS = 240000;
 export const openedSites = (salvage) => Object.values(salvage.sites).filter((s) => !s.bot).length;
 export function salvageLoot(index, roll) {
   const kind = SITES[index][2];
-  const loot = { glub: 2 + kind * 2, coil: kind === 2 ? 2 : 1 };
-  if (kind === 2) loot[roll < 0.5 ? 'gear' : 'grip_resin'] = 1;
-  else if (roll < 0.35) loot[kind ? 'rope_coil' : 'berry'] = kind ? 1 : 3;
+  const loot = { glub: 5 + kind * 2 };
+  if (kind === 2) loot[roll < 0.5 ? 'gear' : 'ration'] = 1;
+  else if (roll < 0.35) loot.berry = 3;
   else if (roll < 0.75) loot[kind ? 'shroom' : 'log'] = 2;
   return loot;
 }

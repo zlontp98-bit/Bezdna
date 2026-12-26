@@ -7,7 +7,7 @@ globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
 const { UW, uwSpace, uwGround, buildUnderworld, meadow } = await import('../game/src/underworld.js');
 const { Player } = await import('../game/src/player.js');
-const { groveLayout, registerGrove, beginRide, REGROW, branchPoint, resinFor, resinChance, RESINS } = await import(
+const { groveLayout, registerGrove, beginRide, REGROW, branchPoint } = await import(
   '../game/src/grove.js'
 );
 const { setUwSpace } = await import('../game/src/terrain.js');
@@ -115,7 +115,7 @@ test('Побеги и плоды исчезают до срока отраста
     exp.node(pos, id, count);
     exp.nodes.at(-1).groveIndex = i;
   });
-  for (const id of ['twig', 'bellfruit']) {
+  for (const id of ['twig']) {
     const n = exp.nodes.find((node) => node.id === id);
     reset(...n.pos);
     exp.near = null;
@@ -206,7 +206,7 @@ test('После отпускания стика остаётся инерция
   assert.ok(player.grounded && !player.ride && Math.hypot(p.x - x, p.z - z) < 0.1);
 });
 
-test('Смола достаётся за три удара, полный рюкзак не уничтожает находку', () => {
+test('Побег рубится за три удара, при полном рюкзаке стоит на месте, смола не выпадает', () => {
   const data = new Map();
   const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
   const inv = new Inventory(store);
@@ -223,17 +223,13 @@ test('Смола достаётся за три удара, полный рюк�
     toast() {},
     canopy: { setNode() {}, shake: () => shakes++, fell: () => falls++ },
   });
-  const shoot = grove.nodes.find((n) => n.kind === 'down' && resinFor(17, n));
-  const resin = resinFor(17, shoot);
-  assert.ok(RESINS.includes(resin));
-  assert.ok(resinChance(55) > resinChance(10));
+  const shoot = grove.nodes.find((n) => n.kind === 'down');
   exp.node(shoot.pos, 'log', 6);
   const n = exp.nodes[0];
   Object.assign(n, { shoot, groveIndex: 0 });
   reset(...n.pos);
   exp.updateNodes(0);
-  assert.equal(n.resin, resin);
-  inv.add('stone', 14 * ITEMS.stone.max);
+  inv.add('stone', 15 * ITEMS.stone.max);
   inv.active = 1;
   exp.chop(n);
   assert.equal(n.hits, undefined);
@@ -254,14 +250,12 @@ test('Смола достаётся за три удара, полный рюк�
   hit();
   assert.deepEqual([shakes, falls], [5, 1]);
   assert.equal(inv.count('log'), 6);
-  assert.equal(inv.count(resin), 1);
+  assert.equal(inv.slots.filter((s) => s && !['axe', 'log', 'stone'].includes(s.id)).length, 0);
   assert.equal(shoot.solid.off, true);
   exp.state = JSON.parse(data.get('bezdna.expedition'));
-  assert.equal(exp.state.resins[resin], 1);
   assert.ok(exp.state.picked[n.key].until > Date.now());
   exp.state.picked[n.key].until = 1234;
   exp.updateNodes(0);
-  assert.equal(n.resin, resinFor(17, shoot, 1234));
   assert.equal(shoot.solid.off, false);
   assert.equal(n.hidden, false);
 });
@@ -315,7 +309,7 @@ test('Материнское дерево — от входа до трёх цв
     for (let f = 0; f < 130; f++) tick();
   }
   assert.equal(inv.count('glub'), 12);
-  assert.equal(inv.count('sail'), 1);
+  assert.equal(inv.count('gear'), 1);
   assert.equal(player.landHurt, 0);
 });
 
@@ -337,12 +331,12 @@ test('Материнское дерево — после третьего цве
   inv.slots.fill({ id: 'stone', n: 20 });
   exp.remember(2);
   exp.state = JSON.parse(data.get('bezdna.expedition'));
-  assert.deepEqual(exp.state.pending, { log: 2, glub: 12, sail: 1 });
+  assert.deepEqual(exp.state.pending, { log: 2, glub: 12, gear: 1 });
   inv.slots.fill(null);
   exp.take();
   exp.remember(2);
   assert.equal(inv.count('glub'), 12);
-  assert.equal(inv.count('sail'), 1);
+  assert.equal(inv.count('gear'), 1);
   assert.equal(inv.count('log'), 2);
 });
 

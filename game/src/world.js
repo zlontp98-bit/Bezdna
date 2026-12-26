@@ -47,21 +47,15 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
-    bedroll: { name:'Спальник', cost:{ fiber:2, log:1 } },
-    stash: { name:'Сундук', cost:{ log:4 } },
-    axe: { name:'Топор', cost:{ stone:2 } },
+    bedroll: { name:'Спальник', cat:'camp', cost:{ log:3 } },
+    stash: { name:'Сундук', cat:'camp', cost:{ log:4 } },
+    axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
     ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
-      .map(([id, s]) => [id, { name: s.name, cost: s.recipe, study: true } ])),
-    spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },
-    sail: { name: 'Пузырь-парус', cost: { fiber: 2, jelly: 1 } },
-    echo: { name: 'Эхо-семя', cost: { pollen: 1, dust: 1 } },
-    rope_coil: { name: 'Моток верёвки', cost: { fiber: 3 } },
-    shelf_spore: { name: 'Спора полочного гриба', cost: { shroom: 2, dust: 1 } },
-    grip_resin: { name: 'Липкая смола', cost: { jelly: 1, shroom: 1 } },
-    pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
-    spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
-    hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
-    log:     { name: 'Бревно', cost: { twig: 3 } },
+      .map(([id, s]) => [id, { name: s.name, cat: s.cat, cost: s.recipe, study: true } ])),
+    pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 2 } },
+    spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 2, stone: 1 } },
+    hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
+    log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
   // постройки: цена и время стройки
   // дом (уровень 1) и его улучшение до мастерской (уровень 2): ресурсы снимает игра, мир проверяет порядок

@@ -1,6 +1,7 @@
 import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline, BAG, HOT, ITEMS, durability, PICK_MAX, REPAIR } from './inventory.js';
 import { bindDrag } from './drag.js';
+import { CATS } from './craft.js';
 import { RULES } from './world.js';
 import { remaining } from './survival.js';
 import { UW } from './underworld.js';
@@ -14,6 +15,7 @@ export class CampUI {
     Object.assign(this, { survival, view, craft, respawn, toast });
     this.inv = survival.inv;
     this.selected = 'bedroll';
+    this.cat = ''; // раздел крафта, '' — все
     const d = (this.dialog = document.getElementById('campPanel'));
     d.addEventListener('cancel', (e) => {
       if (survival.state.death) e.preventDefault();
@@ -112,16 +114,20 @@ export class CampUI {
     const d = this.dialog;
     const top = this.open ? d.querySelector('.cards')?.scrollTop || 0 : 0;
     const repair = this.inv.wornPick;
-    const pinned = ['bedroll', 'stash', 'pickaxe', 'hammer', 'axe', 'rope_coil'];
+    const pinned = ['bedroll', 'stash', 'pickaxe', 'hammer', 'axe'];
     const rank = ({ what }) => (pinned.includes(what) ? pinned.indexOf(what) : pinned.length);
-    const rows = this.craft.list().sort((a, b) => rank(a) - rank(b));
+    const all = this.craft.list().sort((a, b) => rank(a) - rank(b));
     if (repair >= 0)
-      rows.unshift({
+      all.unshift({
         what: 'repair',
+        cat: 'tool',
         name: 'Ремонт',
         icon: iconHtml('pickaxe'),
         can: !!this.inv.planExchange(REPAIR, {}).slots,
       });
+    const cats = Object.keys(CATS).filter((c) => all.some((r) => r.cat === c));
+    if (!cats.includes(this.cat)) this.cat = '';
+    const rows = this.cat ? all.filter((r) => r.cat === this.cat) : all;
     const row = rows.find((r) => r.what === (selected || this.selected)) || rows[0];
     const id = (this.selected = row.what),
       fixing = id === 'repair';
@@ -143,6 +149,7 @@ export class CampUI {
       'Базовый крафт',
       '',
       `
+      <nav class="cats">${['', ...cats].map((c) => `<button data-cat="${c}" aria-pressed="${c === this.cat}">${CATS[c] || 'Всё'}</button>`).join('')}</nav>
       <div class="bench">
         <div class="cards">${rows.map((r) => `<button data-id="${r.what}" aria-pressed="${row === r}" class="${r.can ? 'ready' : ''}">${r.icon}<span>${r.name}</span></button>`).join('')}</div>
         <div class="detail">
@@ -164,6 +171,12 @@ export class CampUI {
     grid.scrollTop = top;
     const active = grid.querySelector('[aria-pressed=true]');
     if (!selected || (!top && active.offsetTop > grid.offsetHeight)) active.scrollIntoView({ block: 'nearest' });
+    for (const b of d.querySelectorAll('.cats button'))
+      b.onclick = () => {
+        this.cat = b.dataset.cat;
+        grid.scrollTop = 0;
+        this.recipes();
+      };
     for (const b of grid.children) b.onclick = () => this.recipes(b.dataset.id);
     d.querySelector('.make').onclick = () => {
       if (fixing) {

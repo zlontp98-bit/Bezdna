@@ -15,8 +15,7 @@ function start(store = new Map()) {
 
 test('Два спальника, независимые 60 секунд, смена имени и перезагрузка', () => {
   const { inv, camp, store, craft } = start();
-  inv.add('fiber', 4);
-  inv.add('log', 2);
+  inv.add('log', 6);
   craft.make('bedroll');
   craft.make('bedroll');
   inv.tap(inv.slots.findIndex((s) => s?.id === 'bedroll'));

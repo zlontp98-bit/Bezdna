@@ -1,5 +1,5 @@
 import { STUDIES, RECYCLE, yieldFor, workshopLevel } from './workshop.js';
-import { iconHtml, iconInline, ITEMS } from './inventory.js';
+import { iconHtml, iconInline, ITEMS, RETIRED } from './inventory.js';
 import { RULES } from './world.js';
 import { sfx } from './sound.js';
 
@@ -68,19 +68,19 @@ export class Workshop {
     }
     if (tab === 'recycle') {
       for (const id of Object.keys(RECYCLE)) {
+        if (RETIRED.has(id) && !inv.count(id)) continue;
         const reward = yieldFor(id, level);
         const plan = inv.planExchange({[id]:1},reward);
         row(id, iconHtml(id), ITEMS[id].name + ' · ' + inv.count(id), {
-          coil: 'Оставь две катушки для изучения и сборки шестерёнки.',
-          gear: 'Одна нужна для строительства зала гильдии.',
-          rope_coil: 'Распусти лишнюю верёвку на волокна.'
+          coil: 'Старая деталь, больше ни на что не нужна.',
+          gear: 'Одна нужна для строительства зала гильдии.'
         }[id], costLine(reward), plan.full ? 'Нет места' : 'Разобрать 1', !plan.slots);
       }
       message ||= level === 1 ? 'Ищи бочки с ромбом в храме и горах долины луча.' : 'Бонус зала · +1 Глуб за металлическую деталь';
     } else {
       for (const [id,s] of Object.entries(STUDIES)) {
         const done = this.known.includes(id), locked = s.level > level;
-        const icon = s.recipe ? iconHtml(id) : id === 'grip' ? iconHtml('grip_resin') : iconHtml('sail');
+        const icon = s.recipe ? iconHtml(id) : id === 'grip' ? iconHtml('pickaxe') : iconHtml('bedroll');
         row(id,icon,s.name,s.tip,done ? '' : costLine(s.cost,inv),
           done ? '✓ Изучено' : locked ? 'Нужен зал' : 'Изучить', done || locked || !inv.planExchange(s.cost,{}).slots);
       }

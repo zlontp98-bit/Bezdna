@@ -8,7 +8,7 @@ import { bindDrag } from './drag.js';
 export const ITEMS = {
   bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
   stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
-  glub: { name: 'Глуб', icon: '🌀', max: 1000, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки в долине луча, исследуй находки в доме у костра' },
+  glub: { name: 'Глуб', icon: '🌀', max: 1000, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки в долине луча, изучай рецепты в доме у костра' },
   coil: { name: 'Катушка', icon: '🧵', max: 20, art: 'svg', tip: 'Из бочек. Пригодится для исследований и шестерёнок. Лишние можно разобрать на Глуб' },
   ration: { name: 'Походный паёк', icon: '🍱', max: 10, art: 'svg', tip: 'Восстанавливает 35 здоровья и 60 выносливости' },
   axe:    { name: 'Топор',   icon: '🪓', max: 1, tool: true, tip: 'Рубит деревья: возьми в руку и подойди к стволу' },
@@ -44,6 +44,10 @@ export const ITEMS = {
   shelf_spore:   { name: 'Спора полочного гриба', icon: '🍂', max: 3, tip: 'На отвесной стене за секунду вырастает полка шириной ~0,9 м: на ней можно стоять и отдыхать. Висишь на стене — полка под ногами' },
   firefly_amber: { name: 'Светлячок в янтаре', icon: '🔶', max: 1, tip: 'Заряжается у светящихся грибов у озера. Заряженный светит в руке 45 с' },
 };
+// Убраны из игры (26.12, по просьбе Андрюхи): нигде не попадаются, не создаются и не изучаются.
+// Описания оставлены, чтобы старые сохранения, где эти вещи уже лежат, открывались как раньше.
+export const RETIRED = new Set(['spring', 'sail', 'echo', 'bellfruit', 'fiber', 'pollen', 'coil', 'amber_shell', 'amber_wing', 'amber_beetle',
+  'glow_pebble', 'dried_berries', 'rope_coil', 'grip_resin', 'miners_chalk', 'shelf_spore', 'firefly_amber']);
 export const HOT = 4, BAG = 12;
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
 // Значки действий в мире не занимают ячейки инвентаря.
@@ -194,6 +198,7 @@ export class Inventory {
   collect(loot) {
     const got = {}, left = {};
     for (const [id, n] of Object.entries(loot)) {
+      if (RETIRED.has(id)) continue; // добыча, записанная в сохранении до того, как предмет убрали
       if (ITEMS[id].max === 1 && this.count(id)) continue;
       const rest = put(this.slots, id, n);
       if (rest) left[id] = rest;

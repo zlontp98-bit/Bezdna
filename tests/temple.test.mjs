@@ -178,7 +178,7 @@ test('Вход оформлен собираемыми растениями и �
   const update = valleyFlora(e);
   const pos = { x: UW.CX + 25, y: floor, z: UW.CZ };
   const near = e.nodes.filter((n) => Math.hypot(n.pos[0] - pos.x, n.pos[2] - pos.z) < 15);
-  assert.deepEqual(new Set(near.map((n) => n.id)), new Set(['shroom', 'stone', 'pollen']));
+  assert.deepEqual(new Set(near.map((n) => n.id)), new Set(['shroom', 'stone']));
   const count = () => e.scene.children.reduce((sum, m) => sum + m.count, 0);
   const now = Date.now();
   update(pos, true, now);
@@ -210,7 +210,7 @@ test('В лагере бочек нет, в долине три удара да�
   for (let i = 0; i < 3; i++) salvage.update(1, true, i === 0);
   assert.equal(salvage.target.stage, 'loot');
   salvage.update(1, true, true);
-  assert.equal(inv.count('glub'), 2);
+  assert.equal(inv.count('glub'), 5);
   assert.equal(salvage.sites[0].stage, 'empty');
   now += 240000;
   reset(x - 2, y, z);

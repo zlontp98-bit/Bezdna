@@ -1,7 +1,7 @@
 import { BARRELS, CAMPS } from './valley-plan.js';
 import { valleyFlora } from './valley-flora.js';
 import { Temple } from './temple.js';
-import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, resinFor, RESINS } from './grove.js';
+import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, RESINS } from './grove.js';
 import { thornLayout, registerThorns } from './thorn-vines.js';
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
@@ -20,9 +20,6 @@ const key = 'bezdna.expedition';
 const tools = ['sail', 'spring', 'echo', 'bellfruit'];
 const hues = {
   twig: 0xb5ed66,
-  bellfruit: 0xffc14e,
-  fiber: 0x9dfa77,
-  pollen: 0xff7ac4,
   dust: 0x76ecff,
   shroom: 0xff9268,
   jelly: 0x99a5ff,
@@ -33,11 +30,11 @@ const rewards = [
   { log: 14, stone: 8 },
   { jelly: 3, dust: 4 },
   { gear: 1, log: 20, stone: 14 },
-  { gold: 1, pollen: 3 },
+  { gold: 1, dust: 6 },
 ];
 const quests = [
-  ['Первый сбор', 'Собери два пучка лунного волокна. Зелёные побеги растут у начала троп.'],
-  ['Звёздный сад', 'За каменным разломом собери две порции розовой пыльцы в Перевёрнутом лесу.'],
+  ['Первый сбор', 'Собери два гриба. Они растут у начала троп.'],
+  ['Звёздный сад', 'За каменным разломом, в Перевёрнутом лесу, собери две порции кристальной пыли.'],
   ['Затонувшая арка', 'Дойди до последней арки святилища за лесом и вернись к лучу.'],
   [
     'Свой угол',
@@ -81,14 +78,14 @@ export class Expedition {
     this.model = makeRift();
     this.view = buildRiftView(this.scene, this.model);
     const paths = this.model.paths;
-    this.node([RX + 1.9, this.model.entry[1], -7.5], 'fiber', 2);
+    this.node([RX + 1.9, this.model.entry[1], -7.5], 'stone', 2);
     this.node([RX - 2.2, this.model.entry[1], -8.3], 'shroom', 2);
     for (const [i, path] of paths.entries()) {
       const loot = [
-        ['fiber', 'shroom', 'fiber', 'jelly'],
-        ['dust', 'fiber', 'dust', 'shroom'],
-        ['jelly', 'dust', 'fiber', 'jelly'],
-        ['pollen', 'pollen', 'pollen', 'dust'],
+        ['stone', 'shroom', 'shroom', 'jelly'],
+        ['dust', 'stone', 'dust', 'shroom'],
+        ['jelly', 'dust', 'stone', 'jelly'],
+        ['dust', 'dust', 'dust', 'dust'],
       ][i];
       for (let j = 0; j < loot.length; j++) {
         const [x, y, z] = path[1 + 2 * j];
@@ -97,7 +94,6 @@ export class Expedition {
     }
     this.view.visible = false;
   }
-  // Случайный рисунок смолы принадлежит сохранению, а не сеансу игры.
   prepareValley() {
     if (this.stock || !UW.ready) return;
     this.stock = true;
@@ -107,10 +103,6 @@ export class Expedition {
     this.plants = valleyFlora(this);
     this.thorns = this.plantThorns(grove);
     this.canopy = buildGroveView(this.scene, grove, this.thorns);
-    if (this.state.groveSeed == null) {
-      this.state.groveSeed = Math.floor(Math.random() * 4294967296);
-      this.save();
-    }
     grove.nodes.forEach((source, index) => {
       this.node(source.pos, source.id, source.count);
       const n = this.nodes.at(-1);
@@ -192,15 +184,7 @@ export class Expedition {
       n.hits = (n.hits || 0) + 1;
       return;
     }
-    const loot = { log: n.count },
-      { resin } = n;
-    if (resin) loot[resin] = 1;
-    // Нельзя потерять редкую находку, когда осталось место только для брёвен.
-    if (!this.inv.exchange({}, loot)) return this.toast('Освободи место в рюкзаке');
-    if (resin) {
-      const album = (this.state.resins ??= {});
-      album[resin] = (album[resin] || 0) + 1;
-    }
+    if (!this.inv.exchange({}, { log: n.count })) return this.toast('Освободи место в рюкзаке');
     // Добыча уже в рюкзаке и сохранена, падение и летящие брёвна — только картинка.
     this.state.picked[n.key] = { until: Date.now() + REGROW.log, left: 0 };
     this.save();
@@ -211,12 +195,12 @@ export class Expedition {
     sfx('treeFall');
     this.canopy.fell(n.groveIndex, dx, dz, (at) => {
       this.wood.burst(at, dx, dz, n.count);
-      this.toast('+' + n.count + ' 🪵' + (resin ? ' · ' + ITEMS[resin].name : ' · Золотолист'));
+      this.toast('+' + n.count + ' 🪵 · Золотолист');
     });
   }
-  // Побеги, которые может срубить бот. Со смолой не трогает: редкая находка — игроку
+  // Побеги, которые может срубить бот
   freeShoots() {
-    return this.nodes.filter((n) => n.shoot && !n.hidden && !n.resin && !(this.state.picked[n.key]?.until > Date.now()));
+    return this.nodes.filter((n) => n.shoot && !n.hidden && !(this.state.picked[n.key]?.until > Date.now()));
   }
   // Срубил бот, стоящий в (x, z): побег падает у всех на глазах, брёвна — боту. Возвращает их число
   cutShoot(n, x, z) {
@@ -303,7 +287,7 @@ export class Expedition {
     if (this.state.flowers === 7) {
       const pending = this.state.pending;
       pending.glub = (pending.glub || 0) + 12;
-      pending.sail = (pending.sail || 0) + 1;
+      pending.gear = (pending.gear || 0) + 1;
       this.take();
     } else {
       this.save();
@@ -365,14 +349,10 @@ export class Expedition {
       if (n.side !== this.inside) continue;
       const held = this.state.picked[n.key];
       const hidden = held?.until > now && !held.left;
-      if (n.shoot && !hidden && n.generation !== (held?.until || 0)) {
-        n.generation = held?.until || 0;
-        n.resin = resinFor(this.state.groveSeed, n.shoot, n.generation);
-      }
       const sprouting = hidden && n.shoot?.tree === 0 && held.until - now <= REGROW.log / 2;
       if (n.groveIndex != null && (n.hidden !== hidden || n.sprouting !== sprouting)) {
         if (n.shoot?.solid) n.shoot.solid.off = !!hidden;
-        this.canopy.setNode(n.groveIndex, !hidden, !!n.resin, sprouting);
+        this.canopy.setNode(n.groveIndex, !hidden, false, sprouting);
         n.sprouting = sprouting;
         n.hidden = hidden;
       }
@@ -396,15 +376,14 @@ export class Expedition {
         nearest = distance;
         n.point ??= new T.Vector3(x, y, z);
       }
-      const col = (n.color ??= new T.Color(hues[n.id])),
-        leaf = n.id === 'fiber' || n.id === 'pollen';
+      const col = (n.color ??= new T.Color(hues[n.id]));
       const size = distance < 2.65 ? 1.12 : 1;
       if (n.groveIndex == null && !n.patch)
         for (let j = -2; j <= 2; j++) {
           const a = j * 2.39 + z;
-          const h = leaf ? 0.64 : 0.44;
+          const h = 0.44;
           obj.position.set(x + Math.cos(a) * 0.24, y + h + 0.09 * Math.sin(time * 2 + a), z + Math.sin(a) * 0.24);
-          const spread = n.id === 'pollen' ? 1.2 : 0.52;
+          const spread = 0.52;
           obj.rotation.set(spread * Math.sin(a), 0, -spread * Math.cos(a));
           if (n.id === 'log') {
             obj.rotation.set(0, 0.35 * j, 1.52);
@@ -414,11 +393,11 @@ export class Expedition {
           this.finds.setColorAt(k, col);
           this.finds.setMatrixAt(k++, obj.matrix);
         }
-      if (this.scan > 0 && b < 256 && (!n.shoot || n.resin)) {
+      if (this.scan > 0 && b < 256 && !n.shoot) {
         obj.position.set(x, y + 1.6, z);
         obj.scale.setScalar(0.68 + 0.18 * Math.sin(time * 4));
         obj.updateMatrix();
-        this.echoes.setColorAt(b, n.resin ? (this.amberColor ??= new T.Color(0xffbe27)) : col);
+        this.echoes.setColorAt(b, col);
         this.echoes.setMatrixAt(b++, obj.matrix);
       }
     }
@@ -457,9 +436,9 @@ export class Expedition {
   progress() {
     switch (this.state.step) {
       case 0:
-        return Math.min(2, this.inv.count('fiber')) / 2;
+        return Math.min(2, this.inv.count('shroom')) / 2;
       case 1:
-        return Math.min(2, this.inv.count('pollen')) / 2;
+        return Math.min(2, this.inv.count('dust')) / 2;
       case 2:
         return +(this.state.arch && this.atValley());
       case 3:
@@ -471,7 +450,7 @@ export class Expedition {
   claim() {
     const s = this.state;
     if (s.step >= quests.length || this.progress() < 1) return;
-    if (s.step < 2) this.inv.remove(s.step ? 'pollen' : 'fiber', 2);
+    if (s.step < 2) this.inv.remove(s.step ? 'dust' : 'shroom', 2);
     for (const [id, n] of Object.entries(rewards[s.step])) s.pending[id] = (s.pending[id] || 0) + n;
     s.step++;
     this.take();
@@ -545,11 +524,9 @@ export class Expedition {
             : 'Нужен топор'
           : this.near?.id === 'twig'
             ? 'Срезать побег'
-            : this.near?.id === 'bellfruit'
-              ? 'Сорвать плод'
-              : !this.near && id === 'bellfruit'
-                ? 'Съесть'
-                : '';
+            : !this.near && id === 'bellfruit'
+              ? 'Съесть'
+              : '';
     if (this.near?.patch) this.actionHint = 'Собрать · ' + ITEMS[this.near.id].name;
     if (this.flower >= 0) {
       this.icon = '🌺';
@@ -590,11 +567,9 @@ export class Expedition {
           : this.vine
             ? 'Хват за лиану'
             : this.near?.shoot
-              ? this.near.resin
-                ? 'Золотолист · Древняя смола'
-                : this.near.shoot.kind === 'down'
-                  ? 'Золотолист · Под веткой'
-                  : 'Золотолист · Удерживай топор'
+              ? this.near.shoot.kind === 'down'
+                ? 'Золотолист · Под веткой'
+                : 'Золотолист · Удерживай топор'
               : this.player.bellGrip
                 ? 'Звоногруша · ' + Math.ceil(this.player.bellGrip) + ' с'
                 : byMother && rise > 3 && !this.near
@@ -685,7 +660,7 @@ export class Expedition {
       );
       line(
         'p',
-        'Удерживай топор у основания золотолиста, даже если он растёт вниз. Три удара дают 6 брёвен. На Материнском дереве через минуту покажется росток. Через две минуты побег снова можно рубить. Звоногруша даёт 8 секунд бесплатного хвата.'
+        'Удерживай топор у основания золотолиста, даже если он растёт вниз. Три удара дают 6 брёвен. На Материнском дереве через минуту покажется росток. Через две минуты побег снова можно рубить.'
       );
       line(
         'p',
@@ -695,16 +670,16 @@ export class Expedition {
       line('small', 'МАТЕРИНСКОЕ ДЕРЕВО · ' + this.flowerCount() + '/3');
       line(
         'p',
-        'На стороне луча ищи золотые ростки на коре. На концах трёх ветвей коснись цветов памяти. Награда — 12 Глубов и парус для спуска.'
+        'На стороне луча ищи золотые ростки на коре. На концах трёх ветвей коснись цветов памяти. Награда — 12 Глубов и шестерёнка.'
       );
       line('em', BLOOMS.map((h, i) => (s.flowers & (1 << i) ? '✓ ' : '○ ') + h + ' м').join('   ·   '));
       action('Войти в разлом', () => this.enter());
     }
-    if (s.visited) {
+    // Смола больше не попадается: альбом остаётся только у тех, кто успел что-то найти.
+    const album = s.resins || {},
+      count = RESINS.filter((id) => album[id]).length;
+    if (count) {
       line('small', 'ДРЕВНЯЯ СМОЛА');
-      line('p', 'Шанс растёт с высотой от 1% до 6%. Эхо-семя подсвечивает смолу золотым светом.');
-      const album = s.resins || {};
-      const count = RESINS.filter((id) => album[id]).length;
       line('button', 'Рассмотреть находки · ' + count + '/3').onclick = async () => {
         const { showResin } = await import('./resin.js');
         if (log.open) showResin(rows, album, () => this.open());
