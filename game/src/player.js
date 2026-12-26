@@ -566,6 +566,8 @@ export class Player {
   climbStall(dt, inp) {
     const p = this.pos;
     if (!this.climbing || this.manualHold || Math.hypot(inp.mx, inp.my) < 0.3) { this.cRef = null; return; }
+    // на дереве не срываемся: упёрлись в ветку или корень — висим, отсюда можно лезть в другую сторону
+    if (this.face && (this.face.s?.arms || this.face.s?.limb)) { this.cRef = null; return; }
     // уже залезли куда-то (и, например, упёрлись в навес) — висим, не срываемся: можно лезть вбок или вниз
     if (this.cS && Math.hypot(p.x - this.cS.x, p.y - this.cS.y, p.z - this.cS.z) > 0.5) { this.cRef = null; return; }
     const r = this.cRef;
@@ -635,12 +637,16 @@ export class Player {
   grabFace(ux, uz, minUp = 1.5) {
     const f = this.findFace(ux, uz, minUp);
     if (!f) return false;
-    const hx = f.bx + f.nx * 0.42, hz = f.bz + f.nz * 0.42;
-    if (rockAt(hx, hz, this.pos.y + 0.8)) return false; // на этом месте грудь была бы в камне
-    // и голова или всё тело — в соседней скале (узкая щель): иначе герой «вставал» внутрь камня, а камера в голову
-    if (rockAt(hx, hz, this.pos.y + 1.3) || this.G(hx, hz) - this.pos.y > 0.6) return false;
+    // грудь, голова или ноги на этом месте были бы в камне (узкая щель): иначе герой «вставал» внутрь камня, а камера в голову
+    const tight = (e) => {
+      const hx = f.bx + f.nx * e, hz = f.bz + f.nz * e, y = this.pos.y;
+      return rockAt(hx, hz, y + 0.8) || rockAt(hx, hz, y + 1.3) || this.G(hx, hz) - y > 0.6;
+    };
+    // Ствол у ног бывает шире, чем у груди: хватаемся на ширину этого бугра дальше от коры
+    let e = 0;
+    while (tight(0.42 + e)) if (!f.s.arms || (e += 0.1) > 0.9) return false;
     const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z;
-    this.pos.x = f.bx + f.nx * HUG; this.pos.z = f.bz + f.nz * HUG;
+    this.pos.x = f.bx + f.nx * (HUG + e); this.pos.z = f.bz + f.nz * (HUG + e);
     this.vOff.x += ox - this.pos.x; this.vOff.y += oy - this.pos.y; this.vOff.z += oz - this.pos.z;
     this.face = { s: f.s, nx: f.nx, nz: f.nz };
     this.climbing = true; this.grounded = false; this.climbT0 = (this.climbT0 || 0) + 1; this.vel.set(0, 0, 0);
@@ -734,6 +740,12 @@ export class Player {
       b = seat(p.x - uz * ml * kl, p.z + ux * ml * kl, p.y + dy * kv, kl === 0 && kv === 0);
       if (b) { ny = p.y + dy * kv; break; }
     }
+    // На дереве корень или ветка вплотную к стволу мешают лезть дальше: перехватываемся на свободное место рядом
+    const tree = f.s?.arms || f.s?.limb;
+    if (tree && inp.my > 0.2 && (!b || ny === p.y) && (this._rgT = (this._rgT || 0) - dt) <= 0) {
+      if (this.regrip(dy)) return;
+      this._rgT = 0.25;   // свободного места нет — ищем снова не каждый кадр
+    }
     // Стенка переходит в покатый верх: ногам тесно, но край уже по грудь — вылезаем на него, а не висим
     if (inp.my > 0.2 && (!b || ny === p.y) && f.s && f.s.mine) for (let d = 0.3; d <= 1.2; d += 0.15) {
       const tx = p.x + ux * d, tz = p.z + uz * d, ty = groundAt(tx, tz, p.y + 1.7);
@@ -755,7 +767,7 @@ export class Player {
       // Упёрлись головой в навес (или грудью в его край), а стена перед нами на месте — просто висим,
       // а не срываемся вниз. Срываемся, только если держаться и правда не за что.
       let hold = false;
-      for (const yh of [0.35, 0.8]) for (let d = 0; d <= 0.9 && !hold; d += 0.1) if (rockAt(p.x + ux * d, p.z + uz * d, p.y + yh)) hold = true;
+      for (const yh of tree ? [0.35, 0.8, 1.2] : [0.35, 0.8]) for (let d = tree ? -0.4 : 0; d <= 0.9 && !hold; d += 0.1) if (rockAt(p.x + ux * d, p.z + uz * d, p.y + yh)) hold = true;
       if (!hold) { this.face = null; this.climbing = false; this.climbCd = 0.3; this.airT = 1; return; }
       v.set(0, 0, 0);
       this.climbAmt = 0; this.climbMx = 0; this.climbMy = 0;
@@ -818,6 +830,29 @@ export class Player {
       this.face = null; this.climbing = false; this.climbCd = 0.3; this.airT = 1;
       v.set(f.nx * 1.5, 0, f.nz * 1.5);
     }
+  }
+  // Ближайшее место до 1.2 м вокруг, где кора под руками, тело не в камне и можно подняться дальше
+  regrip(dy) {
+    const p = this.pos, f = this.face, q = this._rg || (this._rg = {}), y = p.y + dy;
+    const free = (x, z, up) => !rockAt(x, z, up + 0.3) && !rockAt(x, z, up + 0.8) && !rockAt(x, z, up + 1.25);
+    let best = null, bd = 1.2;
+    for (const away of [0, 0.4, 0.8]) for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, x0 = p.x + Math.cos(a) * away, z0 = p.z + Math.sin(a) * away;
+      if (away && !free(x0, z0, p.y)) continue;
+      for (let i = 0; i < (away ? 8 : 16); i++) {
+        const c = (i / (away ? 8 : 16)) * Math.PI * 2;
+        if (!rockFace(x0, z0, y + 0.8, Math.cos(c), Math.sin(c), q) || !(q.s.arms || q.s.limb)) continue;
+        const x = q.bx + q.nx * HUG, z = q.bz + q.nz * HUG, d = Math.hypot(x - p.x, z - p.z);
+        if (d >= bd || !free(x + q.nx * 0.08, z + q.nz * 0.08, y) || !free(x + q.nx * 0.08, z + q.nz * 0.08, y + 0.3) || this.G(x, z) - y > 0.6) continue;
+        bd = d; best = { x, z, s: q.s, nx: q.nx, nz: q.nz };
+      }
+      if (!away) break;
+    }
+    if (!best) return false;
+    this.vOff.x += p.x - best.x; this.vOff.y -= dy; this.vOff.z += p.z - best.z;
+    p.set(best.x, y, best.z);
+    f.s = best.s; f.nx = best.nx; f.nz = best.nz;
+    return true;
   }
   _topAt(s, x, z) { return fieldTop(s, x, z); }
 
