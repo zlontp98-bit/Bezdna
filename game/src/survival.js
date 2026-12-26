@@ -1,6 +1,6 @@
 // Лагерь хранится в той же записи, что и инвентарь. Перенос предмета между
 // рюкзаком и сундуком всегда сохраняется одним снимком, включая состояние кирки.
-import { BAG, HOT, moveStack } from './inventory.js';
+import { BAG, HOT, ITEMS, moveStack, moveCell } from './inventory.js';
 
 export const BED_CD = 60_000;
 export const DEPLOY = ['bedroll', 'stash'];
@@ -94,6 +94,21 @@ export class Survival {
     }
     if (!moved) return false;
     if (pack && !obj.slots.some(Boolean)) this.objects.splice(this.objects.indexOf(obj), 1);
+    this.save();
+    return true;
+  }
+  // Перетащили между ячейками сундука и рюкзака. В рюкзак с места гибели класть нельзя, из него — только забирать.
+  canDrag(obj, from, to) {
+    if (!this.objects.includes(obj) || !obj.slots || this.state.death) return false;
+    if (obj.kind !== 'lostpack') return true;
+    const a = obj.slots[from.i], b = this.inv.slots[to.i];
+    return !from.bag && to.bag && !!a && (!b || (b.id === a.id && b.n < ITEMS[a.id].max));
+  }
+  drag(obj, from, to) {
+    if (!this.canDrag(obj, from, to)) return false;
+    const side = (c) => (c.bag ? this.inv.slots : obj.slots);
+    if (!moveCell(side(from), from.i, side(to), to.i)) return false;
+    if (obj.kind === 'lostpack' && !obj.slots.some(Boolean)) this.objects.splice(this.objects.indexOf(obj), 1);
     this.save();
     return true;
   }

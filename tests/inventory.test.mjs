@@ -93,14 +93,54 @@ test('В одной ячейке помещается 1000 брёвен или �
   assert.deepEqual(game(store).inv.slots.slice(1, 4), want);
 });
 
-test('Старые стопки по 20 складываются касанием в одну', () => {
+test('Старые стопки по 20 складываются перетаскиванием в одну', () => {
   const store = storage();
   const slots = Array(16).fill(null);
   slots[4] = {id:'log',n:20}; slots[5] = {id:'log',n:20};
   store.set('bezdna.inv', JSON.stringify({slots, active:0}));
   const {inv} = game(store);
-  inv.open = true;
-  inv.tap(4); inv.tap(5);
+  assert.ok(inv.move(4, 5));
   assert.equal(inv.slots[4], null);
   assert.deepEqual(inv.slots[5], {id:'log',n:40});
+});
+
+test('Перетаскивание: пустая ячейка, обмен, доливка до полной стопки', () => {
+  const {inv} = game();
+  inv.slots.fill(null);
+  inv.slots[0] = {id:'pickaxe', n:1, hp:12};
+  inv.slots[5] = {id:'log', n:700};
+  inv.slots[6] = {id:'log', n:600};
+  assert.equal(inv.move(5, 5), false);
+  assert.equal(inv.move(9, 5), false);
+  inv.move(0, 8);
+  assert.deepEqual([inv.slots[0], inv.slots[8]], [null, {id:'pickaxe', n:1, hp:12}]);
+  inv.move(5, 6);
+  assert.deepEqual([inv.slots[5].n, inv.slots[6].n], [300, 1000]);
+  inv.move(8, 6);
+  assert.deepEqual([inv.slots[6].id, inv.slots[8].n], ['pickaxe', 1000]);
+});
+
+test('Касание в открытом рюкзаке только выбирает, предметы не двигаются', () => {
+  const {inv} = game();
+  inv.add('log', 5); inv.add('stone', 5);
+  inv.open = true;
+  const before = structuredClone(inv.slots);
+  inv.tap(1); assert.equal(inv.pick, 1);
+  inv.tap(2); assert.equal(inv.pick, 2);
+  inv.tap(2); assert.equal(inv.pick, -1);
+  inv.tap(1); inv.tap(9); assert.equal(inv.pick, -1);
+  assert.deepEqual(inv.slots, before);
+});
+
+test('Выброшенное можно вернуть целиком, с износом кирки, даже если ячейку заняли', () => {
+  const {inv} = game();
+  inv.slots[5] = {id:'pickaxe', n:1, hp:7};
+  const item = inv.toss(5);
+  assert.equal(inv.count('pickaxe'), 0);
+  inv.slots[5] = {id:'log', n:1};
+  assert.equal(inv.untoss(item, 5), null);
+  assert.deepEqual(inv.slots.find(s => s?.id === 'pickaxe'), {id:'pickaxe', n:1, hp:7});
+  const logs = inv.toss(5);
+  inv.slots.fill({id:'jelly', n:20});
+  assert.equal(inv.untoss(logs, 5), logs);
 });
