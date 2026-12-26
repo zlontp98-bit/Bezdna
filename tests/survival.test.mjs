@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Inventory, PICK_MAX, durability } from '../game/src/inventory.js';
+import { Inventory, ITEMS, PICK_MAX, durability } from '../game/src/inventory.js';
 import { Survival, remaining } from '../game/src/survival.js';
 import { World } from '../game/src/world.js';
 import { Crafting } from '../game/src/craft.js';
@@ -56,7 +56,7 @@ test('Сундук сохраняет Глуб, рюкзак возвращае�
   inv.add('pickaxe');
   inv.add('berry', 19);
   inv.add('dust', 40);
-  inv.add('log', 240);
+  inv.add('log', 12 * ITEMS.log.max);
   inv.tap(1);
   inv.strikePick(inv.held, () => {});
   const before = structuredClone(inv.slots);
@@ -86,10 +86,10 @@ test('Остаток при нехватке места и несколько п
   inv.add('log', 16);
   const first = camp.die(place, 'Луг', 0);
   camp.revive('camp');
-  inv.add('stone', 300);
-  inv.add('log', 18);
+  inv.add('stone', 15 * ITEMS.stone.max);
+  inv.add('log', ITEMS.log.max - 2);
   assert.ok(camp.transfer(first, 'all'));
-  assert.equal(inv.count('log'), 20);
+  assert.equal(inv.count('log'), ITEMS.log.max);
   assert.equal(first.slots[1].n, 14);
   assert.ok(camp.die({ ...place, x: 540 }, 'Луг', 0));
   const { camp: later } = start(store);

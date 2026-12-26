@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeRift, walk } from './rift-walk.mjs';
-import { Inventory, HOT, BAG } from '../game/src/inventory.js';
+import { Inventory, ITEMS, HOT, BAG } from '../game/src/inventory.js';
 import * as B from '../game/src/build/engine.js';
 import { World, RULES } from '../game/src/world.js';
 import { Crafting } from '../game/src/craft.js';
@@ -119,7 +119,7 @@ test('Рецепты доступны, расходники складывают
   }
   inv.add('rope_coil', 1);
   inv.add('fiber', 10);
-  inv.add('stone', 20 * (HOT + BAG));
+  inv.add('stone', ITEMS.stone.max * (HOT + BAG));
   const before = JSON.stringify(inv.slots);
   craft.make('rope_coil');
   assert.equal(JSON.stringify(inv.slots), before);

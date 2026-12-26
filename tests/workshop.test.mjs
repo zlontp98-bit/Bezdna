@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Inventory } from '../game/src/inventory.js';
+import { Inventory, ITEMS } from '../game/src/inventory.js';
 import { Crafting } from '../game/src/craft.js';
 import { World, RULES } from '../game/src/world.js';
 import { RESPAWN_MS, STUDIES } from '../game/src/workshop.js';
@@ -23,7 +23,7 @@ function game(data = new Map()) {
 test('Взятая часть добычи не дублируется, остаток переживает перезапуск, отсчёт начинается с пустого мешка', () => {
   const g = game();
   g.inv.add('glub',99);
-  g.inv.add('stone',14*20);
+  g.inv.add('stone',14*ITEMS.stone.max);
   g.salvage(0);
   g.salvage(0,'take');
   assert.equal(g.inv.count('glub'),100);
@@ -31,7 +31,7 @@ test('Взятая часть добычи не дублируется, оста
   h.world.offset = RESPAWN_MS * 2;
   h.salvage(0);
   assert.equal(h.world.snapshot().salvage.sites[0].left.glub,1);
-  h.inv.remove('stone',80);
+  h.inv.remove('stone',4*ITEMS.stone.max);
   h.salvage(0,'take');
   h.salvage(0,'take');
   assert.equal(h.inv.count('glub'),101);
@@ -83,11 +83,11 @@ test('Вклад нельзя потерять при полном рюкзак�
   const g = game();
   g.build('house');
   g.inv.add('gear',1);
-  g.inv.add('log',280);
+  g.inv.add('log',14*ITEMS.log.max);
   g.station('gear','recycle');
   assert.equal(g.inv.count('gear'),1);
   assert.equal(g.inv.count('glub'),0);
-  g.inv.remove('log',40);
+  g.inv.remove('log',2*ITEMS.log.max);
   g.station('gear','recycle');
   assert.equal(g.inv.count('glub'),5);
   assert.equal(g.inv.count('stone'),2);
