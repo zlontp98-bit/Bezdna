@@ -18,10 +18,11 @@
 #srvSide { grid-column:2; grid-row:2/4; display:flex; flex-direction:column; min-height:0; padding:12px 14px; border-radius:14px; background:#13202ecc; border:1px solid #ac9c7988; }
 #srvSide h3 { margin:0; font:700 20px Georgia,serif; color:#ffdfa0; }
 #srvSide p { margin:2px 0 6px; color:#ace8df; font-size:13px; }
-#srvSide ul { list-style:none; margin:0 0 10px; padding:0; overflow:auto; touch-action:pan-y; min-height:0; }
+#srvSide ul { list-style:none; margin:0 0 10px; padding:0; overflow:auto; touch-action:pan-y; min-height:0; flex:1; }
 #srvSide li { display:flex; align-items:center; gap:8px; padding:5px 0; border-top:1px solid #ffffff1c; }
 #srvSide li i { flex:none; width:11px; height:11px; border-radius:50%; } #srvSide li small { margin-left:auto; color:#c2d5d6; font-size:12px; }
-.srvGo { flex:none; margin-top:auto; height:48px; border-radius:12px; font-weight:800; font-size:18px; color:#202530; background:linear-gradient(#ffdb91,#f2bb62); }
+.srvLog { flex:none; margin:0 0 8px; min-height:40px; padding:6px 10px; border-radius:10px; font-weight:600; font-size:13px; color:#d9ece9; background:#253e50; }
+.srvGo { flex:none; height:48px; border-radius:12px; font-weight:800; font-size:18px; color:#202530; background:linear-gradient(#ffdb91,#f2bb62); }
 .lobbyActions .lobbyPair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .lobbyActions .lobbyPair button { font-size:clamp(12px,min(1.5vw,3.5vh),22px); height:2.9em; }
 .lobbyActions .lobbyPair [hidden] { display:none; }

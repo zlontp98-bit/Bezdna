@@ -14,6 +14,7 @@ import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
 import { Nav } from './nav.js';
 import { ITEMS, HOT, BAG } from '../inventory.js';
+import { Diary } from './diary.js';
 import { deepPath, deepKey } from './deepnav.js';
 import * as LIFT from '../lift-plan.js';
 import { ROUTES } from './routes.js';
@@ -27,6 +28,7 @@ const WALK = 5.4, CLIMB = 2;     // скорость вдали от игрок�
 const SAVE_EVERY = 10;
 const SWING = 0.42;
 const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false };
+const stands = {}, stand = (why) => (stands[why] ||= { ...still, why });   // стоит на месте, и понятно почему
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Характеры. houses — какие дома умеет, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
@@ -79,13 +81,19 @@ export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
 export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
-  // shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
-  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], crack = () => {}, shake = () => {}, rnd = Math.random }) {
+  // seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], crack = () => {}, shake = () => {}, seen = null, rnd = Math.random }) {
     Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, crack, shake, rnd });
+    this.seen = seen || ((p) => dist(p, player.pos) < 35);
     this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined);
     this.nav = new Nav(player.cells);
+    this.diary = new Diary(store, () => world.now());
+    this.sore = new Map();        // клетка → надбавка: тут уже застревали, обходим
+    for (const e of this.diary.list.values()) if (e.kind === 'stuck' && uwInside(e.at[0], e.at[2], e.at[1] + 1)) this.shun(e.at[0], e.at[2], e.n);
+    this.blind = new Map();       // вещь или место → до какого времени туда не ходить: дороги нет
     this.taken = new Map();       // дерево или камень → бот, который к нему идёт
     this.peers = new Map();       // для RemotePlayers: рисует их так же, как друзей по Wi-Fi
+    this.pace = SEARCH; this.order = [];
     this.acc = 0; this.saveT = 0; this.budget = 0;
     this.stage = new THREE.Group();   // собственные модели физики в сцену не попадают
     let old = {};
@@ -134,7 +142,7 @@ export class Bots {
     const b = {
       ...c, T: TRAITS[c.trait] || TRAITS.gatherer, home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
       get spot() { return H.spot; }, get steps() { return H.steps; }, get house() { return H.house; },
-      deaths: s.deaths || 0, skip: new Map(), doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0, oops: 0, shyAt: 0,
+      deaths: s.deaths || 0, doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0, oops: 0, shyAt: 0,
     };
     H.mates.push(b);
     // ушёл в пещеры, а игру закрыли — начнёт от дома
@@ -220,18 +228,49 @@ export class Bots {
   }
 
   // ---------- движения (генераторы: каждый yield — ввод на один шаг в 1/30 с) ----------
-  *wait(s) { for (let t = 0; t < s; t += DT) yield still; }
-  search(b, x, z, reach, bad) { return this.think(this.nav.path(b.av.pos.x, b.av.pos.z, x, z, reach, bad, dist(b.av.pos, { x, z }) > 200 ? 300000 : 60000)); }
-  *think(g) {
+  *wait(s, why = 'ждёт') { for (let t = 0; t < s; t += DT) yield stand(why); }
+  shun(x, z, n = 1) { const k = this.nav.cell(x, z); this.sore.set(k, Math.min(24, (this.sore.get(k) || 0) + 8 * n)); }
+  // Поиск дороги. Рядом с игроком не ждёт ответа столбом, а идёт в нужную сторону, пока там ровно.
+  // Чем ближе цель, тем раньше сдаётся: иначе недоступное место рядом обыскивает полдолины
+  *search(b, x, z, reach, bad) {
+    const p = b.av.pos, d = dist(p, { x, z }), limit = d > 200 ? 300000 : Math.min(60000, 5000 + d * d * 6), N = this.nav;
+    const g = N.path(p.x, p.z, x, z, reach, bad, limit, this.sore), a = Math.atan2(x - p.x, z - p.z);
+    for (;;) {
+      while (this.budget > 0) {
+        const t0 = performance.now(), r = g.next();
+        this.budget -= performance.now() - t0;
+        if (r.done) {
+          if (!r.value) this.diary.note('noway', b, p, `цель ${Math.round(x)}, ${Math.round(z)}`);
+          return r.value;
+        }
+      }
+      b.waits = true;
+      const flat = b.near && b.av.grounded && b.av.st > 45 && dist(p, { x, z }) > 6 && [1, 2].every((k) => Math.abs(N.height(N.cell(p.x + Math.sin(a) * k, p.z + Math.cos(a) * k)) - p.y) < 0.6);
+      yield flat ? { mx: 0, my: 0.8, jump: false, grab: false, sprint: false, yaw: a + Math.PI } : stand('ищет дорогу');
+    }
+  }
+  *think(b, g) {
     for (;;) {
       while (this.budget > 0) {
         const t0 = performance.now(), r = g.next();
         this.budget -= performance.now() - t0;
         if (r.done) return r.value;
       }
-      yield still;   // остановился и думает, куда идти
+      b.waits = true;
+      yield stand('ищет дорогу');
     }
   }
+  // Топчется на месте: шаг в сторону, осмотрелся, ещё шаг. К обрыву не подходит
+  *fidget(b, s) {
+    const p = b.av.pos;
+    for (let t = 0; t < s && b.hp > 0;) {
+      const a = this.rnd() * Math.PI * 2, y = groundAt(p.x + Math.sin(a) * 1.6, p.z + Math.cos(a) * 1.6, p.y + 0.9), go = b.near && b.av.grounded && Math.abs(y - p.y) < 1;
+      for (let k = 0.4 + this.rnd() * 0.5; k > 0; k -= DT, t += DT) yield go ? { mx: 0, my: 0.6, jump: false, grab: false, sprint: false, yaw: a + Math.PI } : stand('осматривается');
+      for (let k = 0.3 + this.rnd() * 0.8; k > 0; k -= DT, t += DT) yield stand('осматривается');
+    }
+  }
+  // Ждёт, пока игрок отвернётся, но не больше s секунд
+  *unseen(b, s) { for (let t = 0; t < s && b.near && this.seen(b.av.pos); t += 1.5) yield* this.fidget(b, 1.5); }
   // Дойти до точки. Возвращает true, если дошёл
   *go(b, x, z, reach = 0.9) {
     const ok = yield* this.walk(b, x, z, reach);
@@ -243,7 +282,7 @@ export class Bots {
     b.lost = 0;
     const [x, y, z] = this.porch(b);
     if (yield* this.walk(b, x, z, 3)) return;
-    for (let n = 0; n < 20 && dist(b.av.pos, this.player.pos) < 35; n++) yield* this.wait(3);
+    yield* this.unseen(b, 40);
     if (b.hp > 0) this.place(b, x, y, z);
   }
   // Вдали от игрока: скользит к следующей точке. true — дошёл до неё
@@ -284,7 +323,7 @@ export class Bots {
     };
   }
   // Пройти по готовой дороге из точек (пещеры, шахта, станция). false — погиб по пути
-  *trek(b, line) {
+  *trek(b, line, soft = false) {
     const a = b.av, p = a.pos, bad = new Map();
     let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0;
     while (i < r.length) {
@@ -311,28 +350,32 @@ export class Bots {
       if (idle < 4 && far < 9) continue;
       // застрял или сорвался: короткий обход до точки чуть дальше по дороге
       again++; idle = 0; best = -1e9;
+      this.diary.note('stuck', b);
       const k = deepKey(q[0], q[2], q[1]);
       bad.set(k, (bad.get(k) || 0) + 30);
-      const to = Math.min(r.length - 1, i + 6), way = again > 8 ? null : yield* this.think(deepPath(a.cells, [p.x, p.y, p.z], r[to], { limit: 5000, bad }));
+      const to = Math.min(r.length - 1, i + 6), way = again > (soft ? 1 : 8) ? null : yield* this.think(b, deepPath(a.cells, [p.x, p.y, p.z], r[to], { limit: 5000, bad }));
       if (way) { r = [...way, ...r.slice(to + 1)]; i = 0; continue; }
       // обхода нет: ждёт, пока игрок отойдёт, и выбирается без него
-      for (let n = 0; n < 15 && b.near && p.distanceTo(this.player.pos) < 30; n++) yield* this.wait(3);
+      if (soft) return false;
+      yield* this.unseen(b, 20);
       ghost = 4; again = 0;
     }
     return b.hp > 0;
   }
   // Подойти к месту там, где нет долинной сетки
   *deepGo(b, to, reach = 1.6) {
-    const p = b.av.pos, way = yield* this.think(deepPath(b.av.cells, [p.x, p.y, p.z], to, { limit: 4000, reach }));
+    const p = b.av.pos, way = yield* this.think(b, deepPath(b.av.cells, [p.x, p.y, p.z], to, { limit: 4000, reach }));
     return way ? yield* this.trek(b, way) : false;
   }
   *walk(b, x, z, reach) {
     const a = b.av, p = a.pos, bad = new Map(), N = this.nav;
-    let r = yield* this.search(b, x, z, reach, bad), i = 1, idle = 0, best = -1e9, again = 0, ghost = 0;
+    // пока думал, мог пройти вперёд: начинаем с ближайшей точки дороги
+    const join = () => { let i = 1, bd = 1e9; for (let k = 1; r && k < Math.min(r.length, 30); k++) { const q = N.point(r[k]), d = Math.hypot(q[0] - p.x, q[2] - p.z) + Math.abs(q[1] - p.y); if (d < bd) { bd = d; i = k; } } return i; };
+    let r = yield* this.search(b, x, z, reach, bad), i = join(), idle = 0, best = -1e9, again = 0, ghost = 0;
     while (r) {
       if (i >= r.length) return Math.hypot(x - p.x, z - p.z) < reach + 1.2;
       let q = N.point(r[i]);
-      if (q[1] > 1e8) { r = yield* this.search(b, x, z, reach, bad); i = 1; if (++again > 6) return false; continue; }   // на дороге что-то построили
+      if (q[1] > 1e8) { r = yield* this.search(b, x, z, reach, bad); i = join(); if (++again > 6) return false; continue; }   // на дороге что-то построили
       if (!b.near || ghost > 0) {
         ghost -= DT;
         if (this.glide(b, q)) i++;
@@ -356,10 +399,11 @@ export class Bots {
       if (m > best + 0.15) { best = m; idle = 0; } else idle += tired ? DT * 0.3 : DT;   // отдыхает — ждём дольше, но не вечно
       if (idle < 4 && far < 7) continue;
       // застрял или снесло в сторону: это место обходим и ищем дорогу заново
+      this.diary.note('stuck', b); this.shun(p.x, p.z);
       if (++again > 12) return false;
-      if (again > 3 && dist(p, this.player.pos) > 30) { ghost = 2.5; }
+      if (again > 2 && !this.seen(p)) ghost = 2.5;
       for (let k = Math.max(0, i - 1); k <= i + 1 && k < r.length; k++) bad.set(r[k], (bad.get(r[k]) || 0) + 30);
-      r = yield* this.search(b, x, z, reach, bad); i = 1; idle = 0; best = -1e9;
+      r = yield* this.search(b, x, z, reach, bad); i = join(); idle = 0; best = -1e9;
     }
     return false;
   }
@@ -393,7 +437,7 @@ export class Bots {
   // Домой к сундуку: через двери внутрь, дело what, и обратно. Двери за собой закрывает
   *inside(b, what) {
     const H = b.home;
-    for (let n = 0; H.guest && H.guest !== b; n++) { if (n > 40) return false; b.doing = 'ждёт своего у двери'; yield* this.wait(1.5); }
+    for (let n = 0; H.guest && H.guest !== b; n++) { if (n > 8) return false; b.doing = 'ждёт своего у двери'; yield* this.fidget(b, 1.5); }
     H.guest = b; b.indoor = true;   // на порог запрыгивает, а не лезет руками
     try { return yield* this.visit(b, what); } finally { H.guest = null; b.indoor = false; }
   }
@@ -477,7 +521,7 @@ export class Bots {
   }
   // Пора ли нести добычу домой
   loaded(b, build) {
-    if (b.away > this.world.now() || b.home.pause > this.world.now() || !this.indoors(b).ok) return false;
+    if (b.away > this.world.now() || b.home.pause > this.world.now() || !this.indoors(b).ok || b.home.guest) return false;   // внутри кто-то свой — зайдёт потом
     if (!this.boxes(b).length) return b.inv.log >= RULES.recipes.stash.cost.log + 2;
     if (b.home.full && this.boxes(b).length > 1) return false;
     let loot = 0;
@@ -532,6 +576,7 @@ export class Bots {
         if (b.hp <= 0) continue;
         b.away = this.world.now() + 300000;   // не вышло войти — попробует позже
         b.failed = (b.failed || 0) + 1;
+        this.diary.note('home', b);
       }
       b.aim = lack ? 'копит ресурсы' : build ? STAGES[next.stage] : next ? 'помогает своим' : 'копит запас';
       if (build) { yield* this.work(b, next); continue; }
@@ -570,7 +615,7 @@ export class Bots {
     const hearts = this.pieces().filter((q) => q.t === 'heart' && q.by === this.world.me);
     let best = null, bd = 1e9;
     for (const t of list) {
-      if (this.taken.has(t.id) || b.skip.get(t.id) > now || !this.ready(kind, t)) continue;
+      if (this.taken.has(t.id) || this.blind.get(t.id) > now || !this.ready(kind, t)) continue;
       if (dist(t, me) < POLITE || hearts.some((h) => dist(h, t) < 20)) continue;
       let d = dist(t, p) + Math.abs(t.y - p.y) * 3 + this.rnd() * 8;
       if (d > bd + 15) continue;
@@ -580,14 +625,14 @@ export class Bots {
       if (b.home.mates.some((m) => m !== b && dist(m.av.pos, t) < 16)) d -= 15;
       if (d < bd) { bd = d; best = t; }
     }
-    if (!best) { b.doing = 'ждёт, пока вырастет лес'; yield* this.idle(b); return; }
+    if (!best) { b.doing = 'ждёт, пока вырастет лес'; if (this.giants.length && this.rnd() < 0.5) { yield* this.climbTree(b); return; } yield* this.idle(b); return; }
     const t = best, r = kind === 'log' ? 1.2 : t.s * 1.05 + 0.9;
     this.taken.set(t.id, b.id);
     b.doing = kind === 'log' ? 'идёт за деревом' : 'идёт за камнем';
     const tool = b.av.held = kind === 'log' ? 'axe' : 'pickaxe';
     try {
       const ok = yield* this.go(b, t.x, t.z, r);
-      if (!ok || Math.abs(b.av.pos.y - t.y) > 3.5) { b.skip.set(t.id, now + 600000); return; }
+      if (!ok || Math.abs(b.av.pos.y - t.y) > 3.5) { this.blind.set(t.id, now + 600000); return; }
       if (!this.ready(kind, t)) return;   // игрок успел раньше
       b.doing = kind === 'log' ? 'рубит дерево' : 'бьёт камень';
       if (this.rnd() < 0.08 * b.T.clumsy) {   // схватил не то: постучал, задумался, сменил
@@ -660,7 +705,7 @@ export class Bots {
   *idle(b) {
     b.doing = 'отдыхает у дома'; b.av.held = null;
     if (dist(b.av.pos, b.spot) > 14) { const [x, , z] = this.porch(b); yield* this.go(b, x, z, 2); }
-    for (let n = 0; n < 3; n++) { b.av.facing += (this.rnd() - 0.5) * 2; yield* this.wait(2 + this.rnd() * 5); }
+    yield* this.fidget(b, 6 + this.rnd() * 6);
   }
   *roam(b) {
     const k = this.rnd(), others = this.bases.filter((H) => H !== b.home);
@@ -684,7 +729,7 @@ export class Bots {
     let best = null, bd = 1e9;
     for (const t of this.barrels) {
       const id = 'barrel' + t.i;
-      if (this.taken.has(id) || b.skip.get(id) > now || !this.barrelReady(t.i) || dist(t, me) < POLITE) continue;
+      if (this.taken.has(id) || this.blind.get(id) > now || !this.barrelReady(t.i) || dist(t, me) < POLITE) continue;
       const d = dist(t, p) + this.rnd() * 160;
       if (d < bd) { bd = d; best = t; }
     }
@@ -693,7 +738,7 @@ export class Bots {
     this.taken.set(id, b.id);
     b.doing = 'идёт к бочке';
     try {
-      if (!(yield* this.go(b, best.x, best.z, 1.5)) || Math.abs(p.y - best.y) > 2.5) { b.skip.set(id, now + 1800000); return; }
+      if (!(yield* this.go(b, best.x, best.z, 1.5)) || Math.abs(p.y - best.y) > 2.5) { if (b.hp > 0) this.blind.set(id, now + 1800000); return; }
       b.doing = 'ломает бочку';
       if (!this.world.auth.salvage.sites[site]?.left) {
         yield* this.swing(b, 'axe', best, 3, () => this.crack(site));
@@ -823,8 +868,8 @@ export class Bots {
     const top = 1 + ((this.rnd() * rests.length) | 0);
     let n = 0;
     for (; n < top; n++) {
-      if (!(yield* this.shin(b, t, rests[n], at))) break;
-      yield* this.wait(2 + this.rnd() * 4);
+      if (!(yield* this.shin(b, t, rests[n], at))) { if (b.hp > 0) this.diary.note('tree', b, p, `дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`); break; }
+      yield* this.wait(1 + this.rnd() * 2);
       b.trees = Math.max(b.trees || 0, p.y - t.y);
     }
     if (b.hp <= 0) return;
@@ -839,18 +884,17 @@ export class Bots {
         const i = line.findIndex((q) => Math.hypot(q[0] - n.pos[0], q[2] - n.pos[2]) < 1.8 && Math.abs(q[1] - n.pos[1]) < 1.2);
         if (i > 0) stops.push([i, n]);
       }
-      let i = 0;
+      let i = 0, ok = true;
       for (const [k, n] of stops.sort((q, w) => q[0] - w[0])) {
-        if (!(yield* this.trek(b, line.slice(i, k + 1)))) return;
+        if (!(yield* this.trek(b, line.slice(i, k + 1), true))) { ok = false; break; }
         i = k; b.doing = 'рубит золотой побег';
         yield* this.swing(b, 'axe', { x: n.pos[0], z: n.pos[2] }, 3);
         const got = b.hp > 0 ? this.cutShoot(n, p.x, p.z) : 0;
         b.inv.log += got; b.golden = (b.golden || 0) + got;
       }
       a.held = null; b.doing = 'гуляет по ветке';
-      if (!(yield* this.trek(b, line.slice(i)))) return;
-      yield* this.wait(3 + this.rnd() * 5);
-      if (!(yield* this.trek(b, line.reverse()))) return;
+      if (ok && (yield* this.trek(b, line.slice(i), true))) { yield* this.wait(2 + this.rnd() * 3); yield* this.trek(b, line.reverse(), true); }
+      if (b.hp <= 0) return;
     }
     b.doing = 'слезает с дерева';
     yield* this.shinDown(b, t, at);
@@ -869,11 +913,11 @@ export class Bots {
         yield null;
         continue;
       }
-      if (a.grounded && s > 1 && p.y < y0 + 1 && (low += DT) > 9) return false;
+      if (a.grounded && s > 1 && p.y < y0 + 1 && (low += DT) > 7) return false;
       const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
       // упёрся в корень или сук — обходит его вбок
       if (a.climbing) { if (p.y > high + 0.2) { high = p.y; stuck = 0; } else stuck += DT; } else high = p.y;
-      let side = stuck > 1 ? (Math.floor(stuck / 3) % 2 ? -1 : 1) : 0, my = side ? 0.4 : 1;
+      let side = stuck > 0.7 ? (Math.floor(stuck / 2.5) % 2 ? -1 : 1) : 0, my = side ? [0.4, 0, -0.5][Math.floor(stuck / 5) % 3] : 1;
       // держится стороны, где растёт ветка; проскочил мимо неё — вбок и вниз, на неё
       const off = Math.atan2(Math.sin(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)), Math.cos(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)));
       if (a.climbing && p.y > arm.y + 0.7) { side = Math.abs(off) > 0.08 ? -Math.sign(off) : 0; my = side ? 0 : -0.6; }
@@ -885,18 +929,19 @@ export class Bots {
   // Вниз по коре; если далеко от игрока — просто сползает
   *shinDown(b, t, at) {
     const a = b.av, p = a.pos, ground = () => uwGround(p.x, p.z);
-    for (let s = 0; s < 120 && b.hp > 0 && p.y > ground() + 1.5; s += DT) {
+    for (let s = 0; s < 70 && b.hp > 0 && p.y > ground() + 1.5; s += DT) {
       const ang = Math.atan2(p.z - t.z, p.x - t.x);
       if (!b.near) { const y = p.y - CLIMB * 1.5 * DT, [x, z] = at(ang, y, 0.45); p.set(x, Math.max(y, ground()), z); a.facing = Math.atan2(t.x - x, t.z - z); yield null; continue; }
       const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
       // на развилке обходит её край и снова берётся за ствол
       if (a.climbing) yield { mx: 0, my: -1, jump: false, grab: false, sprint: false, yaw };
       else if (a.grounded && p.y < ground() + 7) yield { mx: 0, my: 1, jump: false, grab: false, sprint: false, yaw: yaw + Math.PI };   // дальше можно спрыгнуть
-      else if (a.grounded && a.st < 80) yield still;
+      else if (a.grounded && a.st < 60) yield stand('отдыхает');
       else yield { mx: 0, my: 0.7, jump: false, grab: a.canGrab, sprint: false, yaw: yaw + Math.sin(s * 0.8) * 1.4 };
     }
     if (b.hp > 0 && p.y > ground() + 3) {   // не слез сам: ждёт, пока отойдёт игрок
-      for (let n = 0; n < 20 && b.near && dist(p, this.player.pos) < 35; n++) yield* this.wait(3);
+      this.diary.note('tree', b, p, `не слез: дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`);
+      yield* this.unseen(b, 30);
       const [x, z] = at(Math.atan2(p.z - t.z, p.x - t.x), t.y + 1, 2);
       this.place(b, x, uwGround(x, z), z);
     }
@@ -912,11 +957,11 @@ export class Bots {
     if (b.hp <= 0) return;
     yield* this.wait(4 + this.rnd() * 5);
     b.doing = 'спускается с гор';
-    for (i--; i >= 0; i--) if (!(yield* leg(pts[i])) && b.hp <= 0) return;
+    for (i--; i >= 0; i--) if (!(yield* leg(pts[i]))) return;   // дальше разберётся сам: пойдёт по делам или домой
   }
   // Погиб: полежал, рюкзак остался на месте, очнулся дома и бежит за рюкзаком
   *fallen(b) {
-    b.doing = 'разбился'; b.deaths++; b.av.held = null;
+    this.diary.note('dead', b); b.doing = 'разбился'; b.deaths++; b.av.held = null;
     yield* this.wait(3);
     b.gone = true;
     yield* this.wait(8);
@@ -957,15 +1002,42 @@ export class Bots {
     b.lookCd -= DT; b.look -= DT;
     if (d < 6 && b.lookCd <= 0 && b.hp > 0 && a.grounded) { b.look = 1.4; b.lookCd = 45; }
     if (b.look > 0 && a.grounded && b.near) { this.face(b, me); a.update(DT, still, 0); return; }
-    const inp = b.mind.next().value;
+    let inp = b.esc > 0 ? this.escape(b) : b.mind.next().value;
+    b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');
     if (b.near && inp) {
-      const x = a.pos.x, z = a.pos.z;
+      const x = a.pos.x, y = a.pos.y, z = a.pos.z;
       a.update(DT, inp, inp.yaw ?? 0);
+      const slow = Math.hypot(a.pos.x - x, a.pos.y - y, a.pos.z - z) < 0.006 && !a.down;
+      this.watch(b, slow, inp);
       b.mile += Math.hypot(a.pos.x - x, a.pos.z - z);
-      if (a.landHurt > 0) { b.hp -= a.landHurt; b.rest = 0; a.landHurt = 0; }
+      if (a.landHurt > 0) { if (a.landHurt > 8) this.diary.note('fall', b, a.pos, `−${Math.round(a.landHurt)} здоровья`); b.hp -= a.landHurt; b.rest = 0; a.landHurt = 0; }
       if (a.fell || a.pos.y < UW.Y0 - 30) { b.hp = 0; a.fell = false; }
-    } else this.pose(b, !inp);
+    } else { b.frozen = b.esc = 0; this.pose(b, !inp); }
     if (b.hp > 0 && (b.rest += DT) > 10) b.hp = Math.min(100, b.hp + 2 * DT);
+  }
+  // Рядом с игроком: сколько стоит и почему. Хочет идти, а не сдвинулся — через секунду вырывается рывком в сторону
+  watch(b, slow, inp) {
+    const push = !!(inp.mx || inp.my), busy = b.av.swingT > 0;
+    this.diary.tick(DT, slow && !busy ? (push ? 'упёрся' : b.why || 'ждёт') : '');
+    b.idle = slow && !busy ? (b.idle || 0) + DT : 0;
+    if (b.idle > 12 && !b.told) { b.told = true; this.diary.note('still', b, b.av.pos, push ? 'упёрся' : b.why); }
+    if (!b.idle) b.told = false;
+    b.frozen = slow && push && !(b.esc > 0) ? (b.frozen || 0) + DT : 0;
+    if (b.frozen < 1) return;
+    b.frozen = 0; b.esc = 0.8;
+    if (b.escAt && b.av.pos.distanceTo(b.escAt) < 2.5) b.tries++; else { b.tries = 0; (b.escAt ||= new THREE.Vector3()).copy(b.av.pos); this.diary.note('stuck', b, b.av.pos, b.av.climbing ? 'на стене' : 'упёрся'); }
+    b.escYaw = inp.yaw ?? b.av.facing + Math.PI;
+  }
+  escape(b) {
+    const a = b.av, p = a.pos, n = b.tries % 6;
+    b.esc -= DT;
+    if (a.climbing) return { mx: [1, -1, 1, -1, 0, 0][n], my: [0, 0, -1, -1, -1, 0][n], jump: false, grab: n === 5 && p.y - this.groundUnder(p) < 6, sprint: false, yaw: b.escYaw };
+    let yaw = b.escYaw;
+    for (let k = 0; k < 6; k++) {   // не в пропасть
+      yaw = b.escYaw + [1.6, -1.6, 0.8, -0.8, 3.1, 2.3][(n + k) % 6];
+      if (groundAt(p.x - Math.sin(yaw) * 1.5, p.z - Math.cos(yaw) * 1.5, p.y + 1) > p.y - 5) break;
+    }
+    return { mx: 0, my: 1, jump: a.grounded && b.esc > 0.6, grab: false, sprint: false, yaw };
   }
   groundUnder(p) { const h = uwInside(p.x, p.z, p.y + 1) && p.y < UW.Y0 + 60 ? this.nav.height(this.nav.cell(p.x, p.z)) : groundAt(p.x, p.z, p.y + 0.9); return Math.abs(h - p.y) < 2 ? h : p.y; }
   // Простая походка вдали: ноги и руки качаются в такт шагам
@@ -981,14 +1053,17 @@ export class Bots {
     m.armL.rotation.z = -0.15; m.armR.rotation.z = 0.15; m.head.rotation.x = m.head.rotation.z = 0;
   }
   update(dt) {
-    this.budget = SEARCH;
+    // рядом с игроком бот думает быстрее: он на глазах
+    this.budget = this.list.some((b) => b.near && b.waits) ? this.pace * 2.5 : this.pace;
+    this.order = [...this.list].sort((p, q) => q.near - p.near);
+    for (const b of this.list) b.waits = false;
     this.acc = Math.min(0.1, this.acc + dt);
     if (this.acc >= DT) {
       const lure = this._lure ||= U_LURE.value.clone();
       lure.copy(U_LURE.value);   // лампочка на экране — игрока, а не бота
       while (this.acc >= DT) {
         this.acc -= DT;
-        for (const b of this.list) this.step(b);
+        for (const b of this.order) this.step(b);
       }
       U_LURE.value.copy(lure);
       this.show();
@@ -1014,6 +1089,7 @@ export class Bots {
   }
   save() {
     this.saveT = 0;
+    this.diary.save();
     // забытый рюкзак бота через четверть часа пропадает, если рядом нет игрока
     for (const b of this.list) {
       const o = this.pack(b);

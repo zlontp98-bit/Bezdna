@@ -206,3 +206,23 @@ test('Бот складывает в сундук и берёт обратно, 
   assert.equal(b.inv.log, log);
   assert.ok(!bots.pack(b));
 });
+
+test('Журнал ботов: одинаковые случаи складываются, переживает перезапуск, больное место бот обходит', async () => {
+  const { Diary } = await import('../game/src/bots/diary.js');
+  const data = new Map(), store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }, bot = (name) => ({ name, doing: 'идёт за деревом', av: { pos: { x: 10, y: 1, z: 5 } } });
+  const d = new Diary(store, () => 5);
+  d.note('stuck', bot('Мох')); d.note('stuck', bot('Рысь')); d.note('fall', bot('Мох'), { x: 90, y: 1, z: 5 }, '−12 здоровья');
+  d.tick(90, ''); d.tick(30, 'ищет дорогу'); d.save();
+  const again = new Diary(store, () => 5), text = again.text('проверка');
+  assert.equal(again.list.size, 2);
+  assert.match(text, /застрял ×2 \(10, 1, 5\) идёт за деревом: Мох, Рысь/);
+  assert.match(text, /2 мин, из них стояли 25% \(ищет дорогу 25%\)/);
+  for (let i = 0; i < 400; i++) again.note('still', bot('Мох'), { x: i * 9, y: 0, z: 0 });
+  assert.ok(again.list.size <= 200 && [...again.list.values()].some((e) => e.n === 2), 'частые случаи не вытесняются');
+  const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), N = bots.nav, { x, z } = bots.list[0].spot;
+  const find = () => { for (const it = N.path(x + 12, z, x + 12, z + 25, 1, null, 60000, bots.sore);;) { const r = it.next(); if (r.done) return r.value; } };
+  const mid = find()[12];
+  const [mx, , mz] = N.point(mid);
+  bots.shun(mx, mz, 3);
+  assert.ok(!find().includes(mid));
+});
