@@ -10,8 +10,15 @@ import { objId, RULES } from './world.js';
 // брёвна и рост — ответ мира. Поэтому то же самое заработает и с сервером, и для чужих рубок.
 // Всё дёшево: двигаем матрицу одного экземпляра в уже существующей сетке деревьев,
 // пеньки и брёвна — по одной сетке на все.
-const HITS = 4, LOGS = 3, REACH = 1.7, FALL = 0.95, GROW = 2.6, FLY = 0.75;
+const HITS = 4, LOGS = 3, REACH = 1.7, FLY = 0.75;
+export const FALL = 0.95, GROW = 2.6; // сек.: падение и рост — такие же у побегов в роще (grove-view.js)
 const CELL = 8;
+
+// Движения дерева: наклон от удара, размер при падении и при росте (k от 0 до 1).
+export const SHAKE = 0.3;
+export const shakeTilt = (t) => { const k = Math.max(0, 1 - t / SHAKE); return Math.sin(t * 42) * 0.07 * k * k + 0.03 * k; };
+export const fallScale = (k) => 1 - Math.max(0, (k - 0.75) / 0.25) ** 2;
+export const growScale = (k) => (1 - (1 - k) ** 3) * (1 + 0.12 * Math.sin(k * Math.PI));
 
 export class Woodcutter {
   constructor(scene, trees, player, inv, toast, world) {
@@ -118,9 +125,13 @@ export class Woodcutter {
     if (!r) return; // рубил не я — брёвна не мои
     const n = r.log || 0, left = this.inv.add('log', n);
     this.toast(left === 0 ? `+${n} 🪵 Бревно` : left < n ? `+${n - left} 🪵 — инвентарь полон` : 'Инвентарь полон');
+    this.burst(t, t.dx, t.dz, n, t.rot);
+  }
+  // n брёвен выскакивают из упавшего ствола (основание at, лежит вдоль dx,dz) и летят в руки
+  burst(at, dx, dz, n, rot = 0) {
     for (let i = 0; i < n; i++) {
-      const a = i * 2.1 + t.rot;
-      this.flying.push({ t: -i * 0.07, x: t.x + t.dx * (0.6 + i * 0.5), y: t.y + 0.6, z: t.z + t.dz * (0.6 + i * 0.5), vx: Math.cos(a) * 1.6, vz: Math.sin(a) * 1.6, rot: a });
+      const a = i * 2.1 + rot;
+      this.flying.push({ t: -i * 0.07, x: at.x + dx * (0.6 + i * 0.5), y: at.y + 0.6, z: at.z + dz * (0.6 + i * 0.5), vx: Math.cos(a) * 1.6, vz: Math.sin(a) * 1.6, rot: a });
     }
   }
 
@@ -137,21 +148,20 @@ export class Woodcutter {
       t.t += dt;
       if (t.state === 'shake') {
         // дрожь от удара: быстро затухающее качание от героя
-        const k = Math.max(0, 1 - t.t / 0.3);
-        this.place(t, Math.sin(t.t * 42) * 0.07 * k * k + 0.03 * k, 1);
-        if (k === 0) { t.state = 'idle'; this.busy.splice(n, 1); }
+        this.place(t, shakeTilt(t.t), 1);
+        if (t.t >= SHAKE) { t.state = 'idle'; this.busy.splice(n, 1); }
       } else if (t.state === 'fall') {
         // падает от героя, ускоряясь; у земли съёживается и пропадает
         const k = Math.min(1, t.t / FALL);
-        this.place(t, 1.5 * k * k, 1 - Math.max(0, (k - 0.75) / 0.25) ** 2);
+        this.place(t, 1.5 * k * k, fallScale(k));
         if (k === 1) { t.state = 'gone'; this.place(t, 0, 0); this.drop(t); }
       } else if (t.state === 'gone') {
         // вырастает по общим часам мира — у всех игроков в один момент; не прямо на герое
         if (this.world.now() - t.cutAt > RULES.tree.regrowMs(t.id) && Math.hypot(t.x - pl.pos.x, t.z - pl.pos.z) > 2.5) { t.state = 'grow'; t.t = 0; }
       } else if (t.state === 'grow') {
         // саженец вытягивается из пенька с лёгким «пружинящим» перелётом
-        const k = Math.min(1, t.t / GROW), e = 1 - (1 - k) ** 3;
-        this.place(t, 0, e * (1 + 0.12 * Math.sin(k * Math.PI)));
+        const k = Math.min(1, t.t / GROW);
+        this.place(t, 0, growScale(k));
         if (k === 1) {
           t.state = 'idle'; t.hp = HITS;
           if (t.col) t.col.r = t.r0;

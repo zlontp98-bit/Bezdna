@@ -210,6 +210,8 @@ test('Смола достаётся за три удара, полный рюк�
   const data = new Map();
   const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
   const inv = new Inventory(store);
+  let shakes = 0,
+    falls = 0;
   const exp = Object.assign(Object.create(Expedition.prototype), {
     player,
     scene,
@@ -219,7 +221,7 @@ test('Смола достаётся за три удара, полный рюк�
     state: { picked: {}, groveSeed: 17 },
     inside: false,
     toast() {},
-    canopy: { setNode() {} },
+    canopy: { setNode() {}, shake: () => shakes++, fell: () => falls++ },
   });
   const shoot = grove.nodes.find((n) => n.kind === 'down' && resinFor(17, n));
   const resin = resinFor(17, shoot);
@@ -239,6 +241,8 @@ test('Смола достаётся за три удара, полный рюк�
   const hit = () => {
     exp.chopDelay = 0;
     exp.chop(n);
+    assert.ok(player.swingT > 0 && exp.blow.n === n);
+    exp.strike(exp.blow); // топор дошёл до ствола
   };
   hit();
   hit();
@@ -248,6 +252,7 @@ test('Смола достаётся за три удара, полный рюк�
   inv.remove('stone', 20);
   hit();
   hit();
+  assert.deepEqual([shakes, falls], [5, 1]);
   assert.equal(inv.count('log'), 6);
   assert.equal(inv.count(resin), 1);
   assert.equal(shoot.solid.off, true);
