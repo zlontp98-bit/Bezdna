@@ -1,5 +1,6 @@
 import { BARRELS, CAMPS } from './valley-plan.js';
 import { valleyFlora } from './valley-flora.js';
+import { valleyNests } from './nests.js';
 import { Temple } from './temple.js';
 import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, RESINS } from './grove.js';
 import { thornLayout, registerThorns } from './thorn-vines.js';
@@ -22,6 +23,7 @@ const hues = {
   twig: 0xb5ed66,
   dust: 0x76ecff,
   shroom: 0xff9268,
+  blue_egg: 0x4da3ff,
   jelly: 0x99a5ff,
   log: 0xffc15e,
   stone: 0xc2dcff,
@@ -112,6 +114,7 @@ export class Expedition {
         n.shoot = source;
       }
     });
+    this.nests = valleyNests(this, grove);
     this.onValley?.(grove);
   }
   // Шипастые арки ставим последними: они обходят храм, деревья, лианы и добычу.
@@ -369,7 +372,7 @@ export class Expedition {
       if (
         distance < nearest &&
         (n.groveIndex == null
-          ? Math.abs(y - p.y) < 1.9
+          ? Math.abs(y - p.y) < 1.9 && (!n.egg || (this.player.grounded && !n.egg.away))
           : this.player.grounded && distance < 1.85 && Math.abs(y - p.y) < 0.65)
       ) {
         this.near = n;
@@ -533,6 +536,7 @@ export class Expedition {
       this.actionHint = 'Коснуться цветка';
     }
     this.plants?.(p, this.valley, Date.now());
+    this.nests?.(p, this.valley, Date.now());
     const target = this.temple?.update();
     if (target) {
       this.icon = target.icon;
