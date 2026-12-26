@@ -6,6 +6,7 @@ import { heightAt } from './terrain.js';
 import { UW, uwGround, uwCanBuild } from './underworld.js';
 import { iconHtml, withIcons, ITEMS } from './inventory.js';
 import { sfx } from './sound.js';
+import { SWING } from './player.js';
 
 // Стройка как в Rust: молоток в руке → внизу полоса деталей, по центру прицел, перед тобой «призрак» детали
 // (зелёный — можно, красный — нельзя, причина подписана). Сначала всё ставится из прутьев, потом молотком
@@ -119,6 +120,9 @@ export function pieceParts(p, ground) {
       k.box(B.DOOR_W + 0.2, 0.12, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, 0, B.DOOR_H + 0.04, 0);
     }
     if (p.door) doorParts(k, p);
+    const body = B.cracks(p, 'body');
+    if (body) for (const [x0, x1, y0, y1] of wallRects(p.t)) if (y1 - y0 > 1.5) crackParts(k, body, x1 - x0, y0, y1 - y0, B.WT + 0.03, (x0 + x1) / 2);
+    if (p.door && !p.door.open && B.cracks(p, 'door')) crackParts(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13);
     if (p.bars) for (let i = 0; i < 5; i++) k.box(0.06, B.WIN_Y1 - B.WIN_Y0, 0.06, WOOD_D, -0.4 + i * 0.2, (B.WIN_Y0 + B.WIN_Y1) / 2, 0);
     if (p.bars) k.box(B.WIN_W, 0.06, 0.06, WOOD_D, 0, (B.WIN_Y0 + B.WIN_Y1) / 2, 0);
   } else if (p.t === 'stairs') {
@@ -225,6 +229,18 @@ const CSS = `
 #chop.bad { filter: grayscale(1) brightness(.75); }
 `;
 
+// Трещины на стене и двери: ломаные тёмные полосы с обеих сторон, чем слабее деталь, тем их больше
+const CRACK = [[[-0.5, 0.95], [-0.15, 0.7], [-0.3, 0.5], [0.1, 0.3]], [[0.6, 0.85], [0.3, 0.6], [0.55, 0.4], [0.3, 0.1]], [[-0.8, 0.45], [-0.45, 0.35], [-0.6, 0.15], [-0.2, 0.02]]];
+function crackParts(k, n, w, y0, h, th, x = 0) {
+  for (let c = 0; c < n; c++) for (let i = 1; i < CRACK[c].length; i++) {
+    const [ax, ay] = CRACK[c][i - 1], [bx, by] = CRACK[c][i], dx = (bx - ax) * w / 2, dy = (by - ay) * h;
+    const L = new THREE.Matrix4().compose(new THREE.Vector3(x + (ax + bx) * w / 4, y0 + (ay + by) * h / 2, 0),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.atan2(dy, dx))), new THREE.Vector3(Math.hypot(dx, dy) + 0.04, 0.035 + 0.015 * n, th));
+    k.out.push(part(boxG, 0x1d1513, { m: k.P.clone().multiply(L) }));
+  }
+}
+
+const HIT_AT = SWING * 0.42; // удар приходится на середину взмаха
 export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
     this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
@@ -244,6 +260,7 @@ export class Base {
     scene.add(this.ghost);
     this.slot = Math.max(0, Math.min(SLOTS.length - 1, +store.get('bezdna.bslot', 1) || 0));
     this.rotK = 0; this.cand = null; this.why = ''; this.target = null; this.act = ''; this.on = false;
+    this.raid = null; this.blow = null; this.cd = 0; this.alarmAt = -1e9;
     for (const p of world.snapshot().base || []) this.pieces.set(p.id, p);
     for (const p of this.pieces.values()) if (p.y > -300 || UW.ready) this.addSolids(p);
     world.on((ev) => this.onEvent(ev));
@@ -254,12 +271,28 @@ export class Base {
   onEvent(ev) {
     const mine = ev.by === this.world.me;
     if (ev.type === 'bDenied') { if (mine) this.toast('⛔ ' + ev.why); return; }
+    if (ev.type === 'bHurt') {
+      const p = this.pieces.get(ev.id);
+      if (!p) return;
+      const was = B.cracks(p, ev.part);
+      p.hp = { ...p.hp, [ev.part]: ev.hp }; p.hitAt = ev.hitAt;
+      if (B.cracks(p, ev.part) !== was) this.dirtyOf.add(this.owner(p)); // сетку дома пересобираем, только когда трещин прибавилось
+      if (this.close(p)) sfx('chop', mine ? 1 : 0.6);
+      this.alarm(p, mine);
+      return;
+    }
     if (ev.type === 'bPlaced' || ev.type === 'bChanged') {
       const old = this.pieces.get(ev.piece.id);
       if (old) this.dropSolids(old.id);
       this.pieces.set(ev.piece.id, ev.piece);
       this.addSolids(ev.piece);
       this.dirtyOf.add(this.owner(ev.piece));
+      if (ev.broke) {
+        if (this.close(ev.piece)) sfx('barrelBreak');
+        if (mine) this.toast(ev.broke === 'door' ? '💥 Дверь сломана' : '💥 Решётка сломана');
+        this.alarm(ev.piece, mine);
+      }
+      if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
       if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
       if (mine && ev.type === 'bPlaced') { sfx('build', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g === 2 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
@@ -268,17 +301,63 @@ export class Base {
     if (ev.type === 'bRemoved') {
       let heard = mine;
       for (const id of ev.ids) {
-        const p = this.pieces.get(id), me = this.player.pos;
-        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 40; }
+        const p = this.pieces.get(id);
+        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= this.close(p); if (ev.broke) this.alarm(p, mine); }
         this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id);
       }
       if (heard) sfx('land', 1);
       if (mine) {
         for (const id in ev.refund || {}) this.inv.add(id, ev.refund[id]);
         const r = costText(ev.refund || {});
-        this.toast(`🔨 Снесено${r ? ' · +' + r : ''}${ev.fell ? ` · обрушилось ещё ${ev.fell}` : ''}`);
+        if (ev.broke) this.toast(`💥 Сломано${ev.fell ? ` · обрушилось ещё ${ev.fell}` : ''}`);
+        else this.toast(`🔨 Снесено${r ? ' · +' + r : ''}${ev.fell ? ` · обрушилось ещё ${ev.fell}` : ''}`);
       }
     }
+  }
+  close(p) { const me = this.player.pos; return Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 40; }
+  // кто-то ломает мой дом: предупреждаем, но не чаще раза в 20 секунд
+  alarm(p, mine) {
+    if (mine || !B.isOwn(this.world.me, p, [...this.pieces.values()]) || performance.now() - this.alarmAt < 20000) return;
+    this.alarmAt = performance.now();
+    this.toast('⚠️ Твой дом ломают!');
+  }
+  // Чужая деталь, до которой достаёт инструмент: под прицелом или прямо перед героем
+  findRaid(hit) {
+    const pl = this.player, tool = this.inv.held?.id, x = pl.pos.x, y = pl.pos.y + 1, z = pl.pos.z;
+    if (!['axe', 'pickaxe', 'spear'].includes(tool) || !pl.grounded || pl.climbing || pl.swimming) return null;
+    let best = hit && B.distTo(hit, x, y, z) < 1.5 ? hit : null;
+    if (!best) {
+      const fx = x + Math.sin(pl.facing) * 0.8, fz = z + Math.cos(pl.facing) * 0.8;
+      let bd = 0.45;
+      for (const p of this.pieces.values()) {
+        if (Math.abs(p.x - x) > 4 || Math.abs(p.z - z) > 4 || Math.abs(p.y - y) > 5 || p.t === 'fnd') continue;
+        const d = B.distTo(p, fx, y, fz);
+        if (d < bd) { bd = d; best = p; }
+      }
+    }
+    if (!best || B.isOwn(this.world.me, best, [...this.pieces.values()])) return null;
+    const part = B.weakPart(best);
+    return { p: best, part, tool, dmg: B.hitDamage(best, part, tool) };
+  }
+  get raidHint() {
+    const { p, part, dmg } = this.raid, name = part === 'body' ? B.PIECES[p.t].name : B.ADDONS[part].name;
+    if (!dmg) return `${name} · ${p.g === 2 && part === 'body' ? 'камень рукой не сломать' : 'нужен топор'}`;
+    return `Чужое: ${name.toLowerCase()} · ${Math.ceil(B.partHp(p, part))}/${B.partMax(p, part)}`;
+  }
+  // Удары по чужому дому: кнопку держат. Удар засчитывается на середине взмаха
+  strike(dt, want, tap) {
+    this.cd -= dt;
+    if (this.blow && (this.blow.t -= dt) <= 0) {
+      const { id, tool } = this.blow;
+      this.blow = null;
+      if (this.pieces.has(id) && this.inv.held?.id === tool) this.world.send({ type: 'bHit', id, tool });
+    }
+    if (!want || !this.raid || this.cd > 0) return;
+    if (!this.raid.dmg) { if (tap) this.toast('⛔ ' + this.raidHint); return; }
+    const pl = this.player, { p, tool } = this.raid;
+    pl.facing = Math.atan2(p.x - pl.pos.x, p.z - pl.pos.z);
+    pl.swingT = this.cd = SWING;
+    this.blow = { id: p.id, tool, t: HIT_AT };
   }
   addSolids(p) { const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
   dropSolids(id) { for (const s of this.solids.get(id) || []) removeSolid(s); this.solids.delete(id); }
@@ -291,7 +370,8 @@ export class Base {
     for (const p of this.pieces.values()) {
       const by = this.owner(p);
       if (owners && !owners.has(by)) continue;
-      const key = JSON.stringify(B.pack(p));
+      // от удара к удару вид тот же: важны только трещины
+      const key = JSON.stringify({ ...B.pack(p), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)) });
       let c = this.geo.get(p.id);
       if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground) }; this.geo.set(p.id, c); }
       (groups.get(by) || groups.set(by, []).get(by)).push(...c.parts);
@@ -349,7 +429,7 @@ export class Base {
     if (this.dirty || this.dirtyOf.size) this.rebuild();
     const held = this.inv.held && this.inv.held.id === 'hammer';
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); this.slotSig = ''; }
-    this.act = ''; this.cand = null; this.target = null;
+    this.act = ''; this.cand = null; this.target = null; this.raid = null;
     const o = camera.position, d = camera.getWorldDirection(new THREE.Vector3()), pl = this.player.pos;
     // что под прицелом (или прямо перед героем)
     const hit = this.rayPiece(o, d);
@@ -359,8 +439,10 @@ export class Base {
       // прицел может упираться в стену за Сердцем или дверью: тогда берём то, что рядом
       const aimed = hit && (hit.door || (hit.t === 'heart' && clearWay(pl, hit, 0.6))) && Math.hypot(hit.x - pl.x, hit.z - pl.z) < 3.2;
       const near = aimed ? hit : this.nearest(pl, 2.2);
-      if (near && near.door) { this.act = 'door'; this.actPiece = near; }
-      else if (near && near.t === 'heart') { this.act = 'heart'; this.actPiece = near; }
+      this.raid = this.findRaid(hit);
+      // чужая запертая дверь: с топором в руке её ломают
+      if (near && near.door && !(this.raid?.p === near && this.raid.dmg && !B.canOpen(this.world.me, near))) { this.act = 'door'; this.actPiece = near; }
+      else if (near && near.t === 'heart' && !(this.raid?.p === near && !B.canJoinHeart(this.world.me, near))) { this.act = 'heart'; this.actPiece = near; }
       return;
     }
     const S = SLOTS[this.slot];
@@ -369,7 +451,7 @@ export class Base {
       this.target = hit;
       this.showGhost(hit, 'sel');
       this.showMenu(hit);
-      this.info(hit ? `<b>${B.PIECES[hit.t].name}</b> · ${hit.t === 'heart' ? 'центр лагеря' : B.TIERS[hit.g].name + ' · прочность ' + B.TIERS[hit.g].hp} · опора ${Math.round((this.st.get(hit.id) || 0) * 100)}%` : 'Наведи прицел на деталь, чтобы улучшить или снести');
+      this.info(hit ? `<b>${B.PIECES[hit.t].name}</b> · ${hit.t === 'heart' ? 'центр лагеря' : B.TIERS[hit.g].name} · прочность ${Math.ceil(B.partHp(hit, 'body'))}/${B.partMax(hit, 'body')}${hit.door ? ` · дверь ${Math.ceil(B.partHp(hit, 'door'))}/${B.partMax(hit, 'door')}` : ''} · опора ${Math.round((this.st.get(hit.id) || 0) * 100)}%` : 'Наведи прицел на деталь, чтобы улучшить или снести');
       if (hit && (hit.door || hit.t === 'heart')) { this.act = hit.door ? 'door' : 'heart'; this.actPiece = hit; }
       return;
     }
@@ -512,6 +594,10 @@ export class Base {
     if (!p) { if (this.menuSig !== '') { this.menuSig = ''; this.menuEl.classList.remove('show'); } return; }
     const priv = B.privileged(me, p.x, p.z, [...this.pieces.values()]);
     const rows = [];
+    if (p.hp) {
+      const c = B.repairCost(p), wait = Math.ceil(B.calmLeft(p, this.world.now()) / 1000);
+      rows.push({ cls: 'up', html: wait ? `Починить через ${wait} с` : `Починить · ${costHtml(c)}`, can: priv && !wait && this.canPay(c), run: () => this.world.send({ type: 'bRepair', id: p.id }) });
+    }
     if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart') for (const g of [1, 2]) if (g > p.g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `В ${g === 1 ? 'дерево' : 'камень'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });

@@ -94,7 +94,7 @@ export const RULES = {
   base: { maxPieces: 600 },   // на каждого хозяина
 };
 
-const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth']);
+const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
 
 // Пока сервера нет: решает сама игра и хранит состояние в памяти телефона
 class LocalAuthority {
@@ -115,6 +115,7 @@ class LocalAuthority {
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
     this.salvage = { sites: {}, paid: false };
+    this.isOnline = (id) => id === me || String(id).startsWith('bot:'); // чей дом можно ломать: хозяин сейчас в игре
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
       const d = JSON.parse(store.get('bezdna.world', 'null'));
@@ -352,15 +353,35 @@ class LocalAuthority {
       p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
       return done({ type: 'bChanged', piece: B.pack(p) });
     }
+    // Удар по чужому дому: ev.tool — чем бьют. Сначала страдает дверь или решётка, потом сама деталь
+    if (ev.type === 'bHit') {
+      const part = B.weakPart(p), dmg = B.hitDamage(p, part, ev.tool);
+      if (B.isOwn(me, p, all)) return;
+      if (!this.isOnline(p.by)) return deny('Хозяина нет в игре, его дом не тронуть');
+      if (!dmg) return deny('Этим не сломать');
+      return this.damage(p, part, dmg, now, done);
+    }
     if (!B.privileged(me, p.x, p.z, all)) return deny('Это чужой лагерь: ты не записан в его Сердце');
     if (ev.type === 'bUpgrade' || ev.type === 'bAddon') {
       const why = env.zone?.(p.x,p.z,p.y);
       if (why) return deny(why);
     }
+    if (ev.type === 'bRepair' || ev.type === 'bUpgrade') {
+      const left = B.calmLeft(p, now);
+      if (left) return deny(`Дом ломают: подожди ${Math.ceil(left / 1000)} с`);
+    }
+    if (ev.type === 'bRepair') {
+      if (!p.hp) return;
+      const cost = B.repairCost(p);
+      delete p.hp; delete p.hitAt;
+      return done({ type: 'bChanged', piece: B.pack(p), cost, repaired: true });
+    }
     if (ev.type === 'bUpgrade') {
       const g = ev.g | 0;
       if (p.t === 'heart' || g <= p.g || g > 2) return;
       p.g = g;
+      if (p.hp) delete p.hp.body; // новая ступень — новая стена
+      if (p.hp && !Object.keys(p.hp).length) delete p.hp;
       return done({ type: 'bChanged', piece: B.pack(p), cost: B.cost(p.t, g) });
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
@@ -379,6 +400,22 @@ class LocalAuthority {
       this.base.pieces = all.filter((q) => !gone.has(q.id));
       return done({ type: 'bRemoved', ids: [...gone], refund: B.refund(p), fell: fall.length });
     }
+  }
+  // Деталь теряет прочность. Без прочности ломается, и рушится всё, что на ней держалось
+  damage(p, part, dmg, now, done) {
+    const left = B.partHp(p, part) - dmg;
+    if (left > 0) {
+      p.hp = { ...p.hp, [part]: left }; p.hitAt = now;
+      return done({ type: 'bHurt', id: p.id, part, hp: left, hitAt: now });
+    }
+    if (part !== 'body') {
+      delete p[part];
+      if (p.hp) { delete p.hp[part]; if (!Object.keys(p.hp).length) { delete p.hp; delete p.hitAt; } }
+      return done({ type: 'bChanged', piece: B.pack(p), broke: part });
+    }
+    const all = this.base.pieces, fall = B.collapseAfter(all, [p.id]), gone = new Set([p.id, ...fall.map((q) => q.id)]);
+    this.base.pieces = all.filter((q) => !gone.has(q.id));
+    return done({ type: 'bRemoved', ids: [...gone], broke: 'body', fell: fall.length });
   }
 }
 
@@ -467,6 +504,7 @@ export class World {
       case 'camp': applyCamp(this.camp, out); break;
       case 'bPlaced': S.base.push(out.piece); break;
       case 'bChanged': S.base = S.base.map((p) => (p.id === out.piece.id ? out.piece : p)); break;
+      case 'bHurt': { const p = S.base.find((q) => q.id === out.id); if (p) { p.hp = { ...p.hp, [out.part]: out.hp }; p.hitAt = out.hitAt; } break; }
       case 'bRemoved': S.base = S.base.filter((p) => !out.ids.includes(p.id)); break;
     }
     // добыча гостя: хозяин её только разрешил, в рюкзак кладём сами

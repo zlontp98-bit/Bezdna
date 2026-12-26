@@ -58,6 +58,40 @@ export function cost(t, g) {
   for (const id in c) out[id] = c[id] * P.k;
   return out;
 }
+// ---------- прочность ----------
+// Что ломают: саму деталь, а если на ней дверь или решётка — сначала их (они слабее стены)
+export const PART_HP = { door: 150, bars: 100, heart: 150 };
+export const CALM_MS = 30000; // после удара деталь полминуты нельзя чинить и улучшать
+// урон за один удар: прутья ломает любой инструмент, дерево — только топор, камень — ничто из ручного
+const HIT = { twig: { axe: 5, pickaxe: 4, spear: 3 }, wood: { axe: 1.5 }, stone: {} };
+export const weakPart = (p) => (p.door ? 'door' : p.bars ? 'bars' : 'body');
+export const partMax = (p, part) => part !== 'body' ? PART_HP[part] : p.t === 'heart' ? PART_HP.heart : TIERS[p.g].hp;
+// p.hp — остаток прочности частей; нет записи — часть целая
+export const partHp = (p, part) => p.hp?.[part] ?? partMax(p, part);
+export function hitDamage(p, part, tool) {
+  const kind = part !== 'body' || p.t === 'heart' ? 'wood' : TIERS[p.g].id;
+  return Object.hasOwn(HIT[kind], tool) ? HIT[kind][tool] : 0;
+}
+// насколько видны трещины: 0 — целая, 3 — вот-вот сломается
+export function cracks(p, part) {
+  const k = partHp(p, part) / partMax(p, part);
+  return k >= 1 ? 0 : k > 0.66 ? 1 : k > 0.33 ? 2 : 3;
+}
+// Чинить — половина цены за потерянную долю прочности, не меньше одной штуки
+export function repairCost(p) {
+  const out = {};
+  for (const part in p.hp || {}) {
+    const price = part === 'body' ? cost(p.t, p.g) : ADDONS[part].cost, lost = 1 - partHp(p, part) / partMax(p, part);
+    for (const id in price) out[id] = (out[id] || 0) + Math.max(1, Math.ceil(price[id] * 0.5 * lost));
+  }
+  return out;
+}
+export const calmLeft = (p, now) => (p.hp && p.hitAt ? Math.max(0, p.hitAt + CALM_MS - now) : 0);
+// Своё не ломают, а сносят молотком: ты поставил деталь сам или записан в Сердце над ней
+export function isOwn(me, p, all) {
+  return p.by === me || !!(p.auth || []).includes(me) || all.some((q) => q.t === 'heart' && (q.auth || []).includes(me) && Math.hypot(q.x - p.x, q.z - p.z) < HEART_R);
+}
+
 // при сносе возвращается половина (вниз), у сердца — тоже
 export function refund(p) {
   const c = cost(p.t, p.g), out = {};
@@ -104,6 +138,11 @@ export function bounds(p) {
     case 'heart': return { x: p.x, y: p.y + 0.8, z: p.z, hx: 0.45, hy: 0.8, hz: 0.45, r: p.r };
     default: return { x: p.x, y: p.y + H / 2, z: p.z, hx: S / 2, hy: H / 2, hz: WT / 2 + 0.03, r: p.r };
   }
+}
+// расстояние от точки до детали
+export function distTo(p, x, y, z) {
+  const b = bounds(p), [lx, lz] = rot(x - b.x, z - b.z, -b.r);
+  return Math.hypot(Math.max(0, Math.abs(lx) - b.hx), Math.max(0, Math.abs(y - b.y) - b.hy), Math.max(0, Math.abs(lz) - b.hz));
 }
 // луч (o + d·t) и повёрнутая коробка: t входа или −1
 export function rayBox(o, d, b) {
@@ -292,5 +331,6 @@ export function pack(p) {
   if (p.door) o.door = { open: !!p.door.open, ...(p.door.lock ? { lock: { auth: p.door.lock.auth.slice() } } : {}) };
   if (p.bars) o.bars = 1;
   if (p.auth) o.auth = p.auth.slice();
+  if (p.hp) { o.hp = { ...p.hp }; o.hitAt = p.hitAt; }
   return o;
 }

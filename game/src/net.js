@@ -103,6 +103,8 @@ export class Coop {
   // ---- хозяин ----
   startHost(world, me) {
     this.role = 'host'; this.world = world; this.meInfo = me;
+    this.alone = world.auth.isOnline;
+    world.auth.isOnline = (id) => this.alone(id) || this.peers.has(id);
     world.onOut = (out) => this.broadcast({ t: 'out', out });
     return this.net.host(this.name);
   }
@@ -110,6 +112,7 @@ export class Coop {
     if (this.role !== 'host') return;
     this.net.stopHost();
     this.world.onOut = null;
+    this.world.auth.isOnline = this.alone;
     this.role = 'solo'; this.peers.clear(); this.onRoster();
   }
   broadcast(m, except = 0) {
