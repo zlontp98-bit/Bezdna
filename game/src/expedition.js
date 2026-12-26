@@ -119,6 +119,7 @@ export class Expedition {
         n.shoot = source;
       }
     });
+    this.onValley?.(grove);
   }
   // Шипастые арки ставим последними: они обходят храм, деревья, лианы и добычу.
   plantThorns(grove) {
