@@ -16,6 +16,7 @@ import { Inventory, bindInventoryUI, HOT, durability, withIcons, ITEMS, onTap } 
 import { groundAt, solidAt } from './solids.js';
 import { Woodcutter } from './chop.js';
 import { Bombs } from './bomb.js';
+import { Rivals } from './pvp.js';
 import { World, RULES } from './world.js';
 import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
@@ -61,7 +62,7 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map();
-let bombs, expedition, salvage, workshop, survival, campView, campUI, gameMap;
+let bombs, rivals = null, expedition, salvage, workshop, survival, campView, campUI, gameMap;
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
@@ -315,7 +316,7 @@ async function build() {
     ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
   ] });
-  bombs = new Bombs({ scene: travelers, player, inv, world, toast, bots: () => bots, hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bomb'); } });
+  bombs = new Bombs({ scene: travelers, player, inv, world, toast, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by) : hurtable() && (vitals.hurt(n, 'bomb'), true) });
   campView = new CampView(travelers, survival, base, player);
   campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
   base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
@@ -472,6 +473,8 @@ function die() {
   sfx('hurt');
   showDeath();
 }
+
+const hurtable = () => !creative.on && !falling && !vitals.dead && !survival.state.death;
 
 function reviveAt(id) {
   const bed = survival.beds.find(b => b.id===id);
@@ -896,6 +899,7 @@ function frame(now) {
     lift.before(dt, inp);
     player.update(dt, inp, yaw);
     lift.after();
+    rivals?.update(dt);
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
     base.strike(dt, act === 'raid' && inp.chop, !actHeld);
@@ -1108,6 +1112,12 @@ let coopError = '';
 function setupCoop() {
   remote = new RemotePlayers(travelers, $('peerNames'));
   coop.player = player;
+  // на серверах вместо игроков боты, у них своя драка (openBots)
+  if (!server) {
+    rivals = new Rivals({ coop, player, vitals, can: hurtable, inside: () => expedition.inside });
+    duel = new Duel({ player, bots: rivals });
+  }
+  coop.onPvp = paintCoop;
   coop.onToast = (t) => { if (running) toast(t); };
   coop.onRoster = paintCoop;
   coop.onFound = paintFound;
@@ -1153,8 +1163,8 @@ function paintCoop() {
   const n = coop.count, on = coop.role !== 'solo' && n > 1;
   $('coopPill').hidden = !on;
   if (on) $('coopPill').textContent = '👥 ' + n;
-  if (coop.role === 'host') rosterHtml($('coopRoster'));
-  if (coop.role === 'guest') rosterHtml($('coopRoster2'));
+  if (coop.role === 'host') { rosterHtml($('coopRoster')); $('coopPvp').checked = coop.pvp; }
+  if (coop.role === 'guest') { rosterHtml($('coopRoster2')); $('coopPvpText').textContent = coop.pvp ? '⚔️ Драки между игроками включены' : '🕊️ Драки между игроками выключены'; }
 }
 let foundKey = '';
 function paintFound() {
@@ -1217,6 +1227,7 @@ $('coopFind').addEventListener('click', () => {
 });
 $('coopBack').addEventListener('click', () => { stopFind(); coopView('coopStart'); });
 $('coopJoinIp').addEventListener('click', () => joinGame($('coopIp').value));
+$('coopPvp').addEventListener('change', (e) => coop.setPvp(e.target.checked));
 $('coopClose').addEventListener('click', () => { coop.stopHost(); coopView('coopStart'); paintCoop(); });
 $('coopLeave').addEventListener('click', () => { sessionStorage.removeItem(JOIN_KEY); coop.leave(); store.flush(); location.reload(); });
 for (const id of ['coopGo', 'coopGo2']) $(id).addEventListener('click', () => { coopDialog.close(); start(); });
@@ -1416,7 +1427,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { bombs, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap };
+    window.__game = { coop, duel, bombs, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;

@@ -399,6 +399,7 @@
     <p class="coopHint">Игра открыта. Друзья жмут «Вместе» → «Найти игру».</p>
     <p class="coopAddr">Если не находит, введите адрес вручную: <b id="coopAddr"></b></p>
     <h3>В ИГРЕ</h3><ul id="coopRoster" class="coopList"></ul>
+    <label class="coopSwitch"><span>Драки между игроками<small>Можно ранить друг друга оружием и взрывчаткой</small></span><input id="coopPvp" type="checkbox" role="switch"></label>
     <div class="mrow"><button id="coopClose" class="mbtn ghost">Закрыть игру</button><button id="coopGo" class="mbtn">Играть</button></div>
   </div>
   <div id="coopFinding" hidden>
@@ -409,6 +410,7 @@
   </div>
   <div id="coopGuest" hidden>
     <p class="coopHint">Ты в игре у <b id="coopHostName"></b>. Вещи из рюкзака останутся у тебя.</p>
+    <p id="coopPvpText" class="coopHint"></p>
     <h3>В ИГРЕ</h3><ul id="coopRoster2" class="coopList"></ul>
     <div class="mrow"><button id="coopLeave" class="mbtn ghost">Выйти в свой мир</button><button id="coopGo2" class="mbtn">Играть</button></div>
   </div>
