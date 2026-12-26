@@ -148,9 +148,11 @@ test('Команда живёт в одном доме, чужие дома да
   for (const p of bots.bases) for (const q of bots.bases) if (p !== q) assert.ok(Math.hypot(p.spot.x - q.spot.x, p.spot.z - q.spot.z) > 70);
   const apply = bots.apply.bind(bots);
   let late = 0;
+  // запас команды: сундуки и рюкзаки всех своих (пока один строит, другой мог взять камень из сундука)
+  const stock = (b, id) => b.home.mates.reduce((n, m) => n + (m === b ? 0 : m.inv[id] || 0), bots.total(b, id));
   bots.apply = (b, s) => {
     const c = stepCost(s);
-    if (s.stage > 0) { late++; for (const id in c) assert.ok(bots.total(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${bots.total(b, id)}`); }
+    if (s.stage > 0) { late++; for (const id in c) assert.ok(stock(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${stock(b, id)}`); }
     return apply(b, s);
   };
   // поиск пути делят по времени процессора: на занятой машине боты строят позже, поэтому ждём до 80 минут игры
@@ -254,4 +256,61 @@ test('Драка: удары доходят, побеждённый роняет
   const cow = by('Шишка'); stop(cow, ...bots.porch(cow));
   bots.wound(cow, 10, bots.hero);
   assert.equal(cow.war.run, true); assert.equal(cow.hp, 90);
+});
+
+test('Дорога к сундуку: в каменный дом — через двери, забытая деревянная стена не спасает, снаружи не подойти — рейда нет', async () => {
+  const { breach, barrier } = await import('../game/src/bots/raid.js');
+  for (const name in PLANS) {
+    const at = { x: 0, z: 0, r: 0.4 }, all = [], E = entry(name, at, 1, false);
+    for (const s of houseSteps(name, at, 1, { tier: 2, lock: true })) {
+      if (s.p) { all.push({ ...s.p, g: 1, id: all.length + 1, by: 'a' }); continue; }
+      const q = findPiece(all, s.on);
+      if (s.what === 'door') q.door = {}; else if (s.what === 'lock') q.door.lock = { auth: ['a'] }; else if (s.g) q.g = s.g;
+    }
+    const box = { x: E.box[0][0], y: E.box[0][1], z: E.box[0][2] }, P = breach(all, box, 'b', () => 0.4);
+    assert.ok(P && P.steps.length === E.way.length && P.hits < 100 * E.way.length + 10, `${name}: ${P?.hits}`);
+    assert.ok(breach(all, box, 'a', () => 0.4).hits < 10, 'хозяину открыто');
+    assert.equal(breach(all, box, 'b', () => null), null);
+  }
+  assert.equal(barrier({ t: 'wall', g: 2 }, 'b'), Infinity);
+});
+
+test('Рейд: свои идут вместе, вещи не теряются, хозяева чинят дом; игрока сперва не трогают, на тихом сервере не грабят', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), by = (n) => bots.list.find((b) => b.name === n), now = () => g.world.now();
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  for (const H of bots.bases) bots.grow(H, 900);
+  for (const b of bots.list) { b.truce = 1e15; b.raidAt = 1e15; }
+  const a = by('Уголёк'), v = by('Рысь'), siege = bots.siege, sum = () => bots.wealth({ slots: bots.boxes(v).flatMap((o) => o.slots) });
+  // дом игрока: первые минуты в список целей не попадает
+  assert.ok(!bots.victims(a).some((q) => q.me));
+  assert.ok(!bots.victims(a).some((q) => q.H && bots.friends(a, q.H.mates[0])), 'своих не грабят');
+  g.clock.t += 11 * 60000;
+  assert.ok(bots.victims(a).some((q) => q.me));
+  a.raidAt = 0; bots.raids = false; assert.equal(bots.mayScout(a), false);
+  a.raidAt = 1e15; bots.raids = true;
+  // рейд, пока хозяин не мешает
+  bots.siege = () => {};
+  const before = sum(), P = bots.prize(a, v.home.id);
+  assert.ok(P.loot > 20);
+  bots.place(a, ...P.out); bots.quit(a, (function* () {})());
+  const pal = by('Барсук'); bots.place(pal, ...bots.porch(v)); bots.quit(pal, (function* () {})()); pal.hp = 100; pal.indoor = pal.gone = pal.hidden = false;
+  const R = bots.muster(a, { id: v.home.id, name: v.home.name });
+  assert.ok(bots.party(R).length > 1);
+  for (let k = 0; k < 420 && bots.banded(); k++) g.live(bots, 1);
+  assert.ok(R.taken > 0, 'ничего не унесли');
+  assert.equal(before - sum(), R.taken);
+  assert.ok(!bots.banded());
+  const doors = () => bots.near(v).filter((p) => p.by === v.home.id && p.t === 'doorway' && p.door).length, broken = doors();
+  assert.ok(broken < v.home.entry.way.length);
+  // хозяин ставит двери обратно и чинит побитое
+  bots.siege = siege; v.home.pause = 0; v.inv.log += 60; v.inv.stone += 60;
+  const w = bots.near(v).find((p) => p.by === v.home.id && p.t === 'wall'); w.hp = { body: 9 }; w.hitAt = now() - 1e6;
+  g.live(bots, 300);
+  assert.ok(doors() > broken); assert.equal(bots.pieces().find((p) => p.id === w.id).hp, undefined);
+  // дом ломает игрок: хозяин бежит защищать
+  bots.quit(v, (function* () {})()); bots.place(v, ...bots.porch(v)); v.gone = v.hidden = false; v.hp = 100;
+  v.home.siegeAt = 0; g.player.pos.set(...bots.porch(v)); g.player.pos.x += 3;
+  const door = bots.near(v).find((p) => p.by === v.home.id && p.door);
+  g.world.send({ type: 'bHit', id: door.id, tool: 'axe' });
+  assert.equal(v.war?.foe, bots.hero); assert.ok(v.grudge > now());
 });
