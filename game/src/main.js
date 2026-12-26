@@ -1025,9 +1025,12 @@ async function openBots() {
   if (Array.isArray(at) && at.every(Number.isFinite)) travel(at.slice(0, 3), at[3], 0.2);
   else { expedition.home(); serverKit(); }
   const low = (t) => t.y < -300;
+  const eye = new THREE.Vector3();
   bots = new Bots({
+    // на экране ли точка: за спиной и далеко игрок бота не видит
+    seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
     world, store, player, cast: server.cast, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
-    giants: expedition.grove.trees, lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
+    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
@@ -1038,7 +1041,7 @@ async function openBots() {
 }
 const serverList = new ServerList($('serverDialog'), {
   raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
-  live: (id) => bots?.status(id),
+  live: (id) => bots?.status(id), diary: () => bots?.diary,
   leave: () => { bots?.save(); store.flush(); },
 });
 $('serversOpen').addEventListener('click', () => serverList.open());

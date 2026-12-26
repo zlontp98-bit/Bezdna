@@ -1,89 +1,114 @@
 // Чертежи домов для ботов: из каких шагов складывается дом. Детали и правила те же, что у игрока (build/engine.js).
+// Приёмы — из гайдов Rust: тамбур из двух дверей, Сердце в самой дальней комнате за своей дверью, сундуки отдельно
+// от Сердца, соты (пояс пустых клеток) вокруг ядра. Сперва дешёвое укрытие, потом укрепление от ядра наружу.
 import * as B from '../build/engine.js';
 
-// ground — клетки первого этажа [i, j] (по 3 м), upper — клетки второго (часть первых).
-// ring — крепость: вокруг готового дома пояс пустых клеток с перегородками (соты) и тамбур из двух дверей:
-// чтобы попасть внутрь, надо пройти две стены или две двери подряд
+// map — первый этаж сверху вниз, клетки по 3 м; вход всегда снизу, в клетку A.
+//   A — тамбур, B — сундуки, T — Сердце, L — кладовая, S — спальня, W — мастерская
+// inner — что стоит между комнатами: «D» — проём с дверью, «#» — стена; не указано — открыто.
+// upper — буквы комнат, над которыми есть второй этаж; лестница в кладовой L. ring — соты вокруг и ещё одна дверь снаружи
+const quad = { map: ['BT', 'AL'], inner: { AB: 'D', BT: 'D', LT: 'D', AL: '#' } };
+const nook = { map: ['BT', 'A.'], inner: { AB: 'D', BT: 'D' } };
+const hall = { map: ['LT', 'BS', 'AW'], inner: { AB: 'D', ST: 'D', LT: 'D', SW: 'D', BL: '#', AW: '#' } };
 export const PLANS = {
-  hut: { ground: [[0, 0], [1, 0]], upper: [] },
-  cabin: { ground: [[0, 0], [1, 0], [0, 1], [1, 1]], upper: [] },
-  corner: { ground: [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1]], upper: [] },
-  tower: { ground: [[0, 0], [1, 0], [0, 1], [1, 1]], upper: [[0, 0], [1, 0], [0, 1], [1, 1]] },
-  row: { ground: [[0, 0], [1, 0], [2, 0]], upper: [] },
-  yard: { ground: [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1]], upper: [] },
-  perch: { ground: [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0]], upper: [[0, 0], [0, 1]] },
-  bunker: { ground: [[0, 0], [1, 0]], upper: [], ring: true },
-  fort: { ground: [[0, 0], [1, 0], [0, 1], [1, 1]], upper: [], ring: true },
-  keep: { ground: [[0, 0], [1, 0], [0, 1], [1, 1]], upper: [[0, 0], [1, 0], [0, 1], [1, 1]], ring: true },
-  long: { ground: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]], upper: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+  den: { map: ['T', 'B', 'A'], inner: { AB: 'D', BT: 'D' } },
+  nook, quad, hall,
+  post: { ...quad, upper: 'BTAL' },
+  manor: { ...hall, upper: 'LTBS' },
+  bunker: { ...nook, ring: true },
+  fort: { ...quad, ring: true },
+  keep: { ...quad, upper: 'BTAL', ring: true },
 };
+// Порядок стройки. Между этапами хозяин копит (bots.js)
+export const STAGES = ['строит укрытие', 'обшивает дом деревом', 'меняет стены на камень', 'строит второй этаж', 'строит соты вокруг дома'];
+
 const has = (list, i, j) => list.some((c) => c[0] === i && c[1] === j);
 const SIDES = [[0, 1, 0], [0, -1, 0], [1, 0, Math.PI / 2], [-1, 0, Math.PI / 2]];
 
+// Клетки чертежа: { cells: [[i, j, буква]], size }. mirror — зеркально
+export function layout(name, mirror = false) {
+  const P = PLANS[name] || PLANS.quad, w = P.map[0].length, d = P.map.length, cells = [];
+  P.map.forEach((row, j) => [...row].forEach((c, i) => { if (c !== '.') cells.push([mirror ? w - 1 - i : i, j, c]); }));
+  return { P, cells, room: (c) => cells.find((q) => q[2] === c), mi: (w - 1) / 2, mj: (d - 1) / 2, half: [(w - 1) / 2 + (P.ring ? 1 : 0), (d - 1) / 2 + (P.ring ? 1 : 0)] };
+}
+const placer = ({ mi, mj }, at, y) => (t, i, j, dy, dr = 0) => {
+  const [dx, dz] = B.rot((i - mi) * B.S, (j - mj) * B.S, at.r);
+  return { t, x: at.x + dx, y: y + dy, z: at.z + dz, r: at.r + dr };
+};
+const edge = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[0] === b[0] ? 0 : Math.PI / 2];
+
+// Дорога к сундукам: двери по порядку снаружи внутрь; at — середина проёма, to — где встать за ней.
+// out — куда смотрит вход, box — углы комнаты под сундуки, yaw — как они повёрнуты
+export function entry(name, at, y, mirror) {
+  const L = layout(name, mirror), put = placer(L, at, y), A = L.room('A'), R = L.room('B'), T = L.room('T');
+  const pt = (i, j) => { const p = put('', i, j, 0); return [p.x, y, p.z]; };
+  const way = [];
+  if (L.P.ring) way.push({ gate: true, door: put('doorway', A[0], A[1] + 1.5, 0), to: pt(A[0], A[1] + 1) });
+  way.push({ door: put('doorway', A[0], A[1] + 0.5, 0), to: pt(A[0], A[1]) });
+  way.push({ door: put('doorway', ...edge(A, R).slice(0, 2), 0, edge(A, R)[2]), to: pt(R[0], R[1] + 0.12) });
+  const side = T[0] === R[0] ? 1 : R[0] - T[0];   // у стены напротив двери к Сердцу
+  return { way, heart: put('heart', T[0], T[1], 0), out: B.rot(0, 1, at.r), box: [pt(R[0] + side * 0.27, R[1] - 0.26), pt(R[0] + side * 0.27, R[1] + 0.26)], yaw: at.r - side * Math.PI / 2 };
+}
+
 // Шаги постройки: { p: деталь } — поставить, { on, what } — дверь, решётка или замок на деталь в этом месте,
-// { on, g } — улучшить. at — середина дома { x, z, r }, y — верх фундаментов.
+// { on, g } — улучшить. at — середина дома { x, z, r }, y — верх фундаментов, stage — номер этапа из STAGES.
 // tier: 0 — оставить прутья, 1 — дерево, 2 — камень (кроме крыши). flaw — ошибка хозяина: номер стены, которую
-// он забыл укрепить камнем (слабое место дома). У шагов пояса крепости есть метка ring
-export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, flaw = -1 } = {}) {
-  const { ground, upper, ring } = PLANS[name] || PLANS.cabin;
-  const mi = (Math.min(...ground.map((c) => c[0])) + Math.max(...ground.map((c) => c[0]))) / 2;
-  const mj = (Math.min(...ground.map((c) => c[1])) + Math.max(...ground.map((c) => c[1]))) / 2;
-  const put = (t, i, j, dy, dr = 0) => {
-    const [dx, dz] = B.rot((i - mi) * B.S, (j - mj) * B.S, at.r);
-    return { t, x: at.x + dx, y: y + dy, z: at.z + dz, r: at.r + dr };
-  };
-  const walls = (cells, dy, door) => {
-    const out = [];
-    for (const [i, j] of cells) for (const [a, b, r] of SIDES) if (!has(cells, i + a, j + b)) out.push([i + a / 2, j + b / 2, r]);
-    return out.map(([i, j, r], n) => put(door && n === 0 ? 'doorway' : n % 3 === 1 ? 'window' : 'wall', i, j, dy, r));
-  };
-  const frame = ground.map(([i, j]) => put('fnd', i, j, 0));
-  const low = walls(ground, 0, true), top = [];
+// он забыл укрепить камнем (слабое место дома)
+export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, flaw = -1, mirror = false } = {}) {
+  const L = layout(name, mirror), { P, cells, room } = L, put = placer(L, at, y), steps = [];
+  const add = (stage, ...list) => { for (const s of list) steps.push({ ...s, stage }); };
+  const A = room('A'), T = room('T'), stair = P.upper && room('L');
+  // стены комнаты c: наружные и к соседям; каждая попадает в список один раз, начиная от Сердца
+  const order = 'TBLSAW', rooms = [...cells].sort((p, q) => order.indexOf(p[2]) - order.indexOf(q[2]));
+  const low = [], seen = new Set();
+  for (const c of rooms) for (const [a, b] of SIDES) {
+    const n = cells.find((q) => q[0] === c[0] + a && q[1] === c[1] + b), e = edge(c, n || [c[0] + a, c[1] + b]), k = e.join();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const what = n ? P.inner[[c[2], n[2]].sort().join('')] : c === A && b === 1 ? 'D' : '#';
+    if (what) low.push(put(what === 'D' ? 'doorway' : 'wall', e[0], e[1], 0, e[2]));
+  }
+  const frame = rooms.map(([i, j]) => put('fnd', i, j, 0)), doors = low.filter((p) => p.t === 'doorway');
   // двускатная крыша над парой клеток в глубину, над остальными — плоская
-  const cover = (cells, dy) => cells.map(([i, j]) => has(cells, i, j + 1) && !has(cells, i, j - 1) && !has(cells, i, j + 2) ? put('roof', i, j, dy)
-    : has(cells, i, j - 1) && !has(cells, i, j + 1) && !has(cells, i, j - 2) ? put('roof', i, j, dy, Math.PI) : put('floor', i, j, dy));
-  if (upper.length) {
-    const hole = upper.at(-1);   // клетка с лестницей: над ней пола нет
-    top.push(put('stairs', hole[0], hole[1], 0));
-    for (const [i, j] of ground) if (i !== hole[0] || j !== hole[1]) top.push(put('floor', i, j, B.H));
-    top.push(...walls(upper, B.H, false), ...cover(upper, B.H * 2));
-  } else top.push(...cover(ground, B.H));
-  const heart = put('heart', ground[0][0], ground[0][1], 0), door = low[0];
-  const parts = [...frame, ...low, ...top];
-  const steps = [...frame, ...low].map((p) => ({ p }));
-  steps.push({ on: door, what: 'door' }, { p: heart }, ...top.map((p) => ({ p })));
-  if (tier > 0) for (const p of [...low, ...frame, ...top]) steps.push({ on: p, g: 1 });
-  if (lock) steps.push({ on: door, what: 'lock' });
-  if (bars) for (const p of parts) if (p.t === 'window') steps.push({ on: p, what: 'bars' });
-  const solid = (list) => {
+  const cover = (list, dy) => list.map(([i, j]) => has(list, i, j + 1) && !has(list, i, j - 1) && !has(list, i, j + 2) ? put('roof', i, j, dy)
+    : has(list, i, j - 1) && !has(list, i, j + 1) && !has(list, i, j - 2) ? put('roof', i, j, dy, Math.PI) : put('floor', i, j, dy));
+  const lid = P.upper || P.ring ? rooms.filter((c) => c !== stair).map(([i, j]) => put('floor', i, j, B.H)) : cover(rooms, B.H);
+  // вход последним из дверей в списке, а ставим его первым
+  const front = entry(name, at, y, mirror).way.at(-2).door, first = findPiece(doors, front);
+  add(0, ...[...frame, ...low].map((p) => ({ p })), { on: first, what: 'door' }, { p: put('heart', T[0], T[1], 0) });
+  add(0, ...lid.map((p) => ({ p })), ...doors.filter((p) => p !== first).map((on) => ({ on, what: 'door' })));
+  if (lock) add(0, ...doors.map((on) => ({ on, what: 'lock' })));
+  const wood = (stage, list) => tier > 0 && add(stage, ...list.map((on) => ({ on, g: 1 })));
+  const stone = (stage, list) => {
     const w = list.filter((p) => p.t === 'wall'), weak = flaw >= 0 && w.length ? w[flaw % w.length] : null;
-    for (const p of list) if ((p.t === 'fnd' || B.isWall(p.t)) && p !== weak) steps.push({ on: p, g: 2 });
+    if (tier > 1) add(stage, ...list.filter((p) => p !== weak && (p.t === 'fnd' || p.t === 'floor' || B.isWall(p.t))).map((on) => ({ on, g: 2 })));
   };
-  if (tier > 1) solid(ring ? parts.filter((p) => p.t !== 'heart') : parts);
-  if (ring) {
-    const from = steps.length, belt = [];
-    for (const [i, j] of ground) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++)
-      if (!has(ground, i + a, j + b) && !has(belt, i + a, j + b)) belt.push([i + a, j + b]);
-    // тамбур — клетка перед дверью дома; перед ней вторая дверь
-    const cell = ground[0], [a0, b0] = SIDES.find(([a, b]) => !has(ground, cell[0] + a, cell[1] + b));
-    const lock2 = [cell[0] + a0, cell[1] + b0];
-    const base = belt.map(([i, j]) => put('fnd', i, j, 0)), outer = [], inner = [], seen = new Set();
+  wood(1, [...low, ...frame, ...lid]);
+  stone(2, [...low, ...frame, ...lid]);
+  if (P.upper) {
+    const up = rooms.filter((c) => P.upper.includes(c[2])), walls = [];
+    for (const [i, j] of up) for (const [a, b, r] of SIDES) if (!has(up, i + a, j + b)) walls.push(put(walls.length % 3 === 1 ? 'window' : 'wall', i + a / 2, j + b / 2, B.H, r));
+    const all = [put('stairs', stair[0], stair[1], 0), ...walls, ...cover(up, B.H * 2)];
+    add(3, ...all.map((p) => ({ p })));
+    if (bars) add(3, ...walls.filter((p) => p.t === 'window').map((on) => ({ on, what: 'bars' })));
+    wood(3, all); stone(3, walls);
+  }
+  if (P.ring) {
+    const belt = [], outer = [], inner = [], done = new Set();
+    for (const [i, j] of cells) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++)
+      if (!has(cells, i + a, j + b) && !has(belt, i + a, j + b)) belt.push([i + a, j + b]);
     for (const [i, j] of belt) for (const [a, b, r] of SIDES) {
-      if (has(ground, i + a, j + b)) continue;   // эта стена уже стоит — стена дома
-      const inside = has(belt, i + a, j + b), k = (i + a / 2) + ',' + (j + b / 2);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const gate = i === lock2[0] && j === lock2[1] && a === a0 && b === b0;
-      (inside ? inner : outer).push(put(gate ? 'doorway' : 'wall', i + a / 2, j + b / 2, 0, r));
+      const k = (i + a / 2) + ',' + (j + b / 2);
+      if (has(cells, i + a, j + b) || done.has(k)) continue;   // эта стена уже стоит — стена дома
+      done.add(k);
+      // второй тамбур — клетка перед входом
+      const gate = i === A[0] && j === A[1] + 1 && b === 1;
+      (has(belt, i + a, j + b) ? inner : outer).push(put(gate ? 'doorway' : 'wall', i + a / 2, j + b / 2, 0, r));
     }
-    const gate = outer.find((p) => p.t === 'doorway'), top2 = belt.map(([i, j]) => put('floor', i, j, B.H));
-    for (const p of [...base, ...outer]) steps.push({ p });
-    steps.push({ on: gate, what: 'door' });
-    for (const p of [...inner, ...top2]) steps.push({ p });
-    for (const p of [...outer, ...inner, ...base, ...top2]) steps.push({ on: p, g: 1 });
-    steps.push({ on: gate, what: 'lock' });
-    solid([...outer, ...base]);
-    for (const s of steps.slice(from)) s.ring = true;
+    const base = belt.map(([i, j]) => put('fnd', i, j, 0)), top = belt.map(([i, j]) => put('floor', i, j, B.H)), gate = outer.find((p) => p.t === 'doorway');
+    add(4, ...[...base, ...outer].map((p) => ({ p })), { on: gate, what: 'door' }, ...[...inner, ...top].map((p) => ({ p })));
+    if (lock) add(4, { on: gate, what: 'lock' });
+    wood(4, [...outer, ...inner, ...base, ...top]); stone(4, [...outer, ...base]);
   }
   return steps;
 }
