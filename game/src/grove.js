@@ -2,7 +2,7 @@ import { BLOOMS, insideBole, section, shapeTree, limbPoint, spreadForks, skin } 
 import { addColumn, addCyl, addMeshTop } from './solids.js';
 import { mulberry32 } from './noise.js';
 
-export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000 };
+export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000, blue_egg: 600000 };
 export const GRIP_HEIGHT = 2.1;
 
 export const RESINS = ['amber_shell', 'amber_wing', 'amber_beetle'];
