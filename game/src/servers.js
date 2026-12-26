@@ -57,8 +57,8 @@ const leftText = (ms) => ms === null ? 'Ты тут ещё не был' : ms ===
 
 export class ServerList {
   // traits — имена характеров, openCoop — окно игры с друзьями, leave — сохранить всё перед перезапуском
-  constructor(dialog, { raw, ns, traits, openCoop, leave, play }) {
-    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play });
+  constructor(dialog, { raw, ns, traits, openCoop, leave, play, live = () => null }) {
+    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play, live });
     this.now = currentServer(raw, ns);
     this.pick = this.now || SERVERS[1];
     dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
@@ -80,7 +80,10 @@ export class ServerList {
     for (const c of s?.cast || []) {
       const li = el('li'), dot = el('i');
       dot.style.background = '#' + c.color.toString(16).padStart(6, '0');
-      li.append(dot, document.createTextNode(c.name + ' · бот'), el('small', '', this.traits[c.trait].name));
+      // на своём сервере видно, кто чем занят и сколько накопил
+      const now = s === this.now ? this.live(c.id) : null;
+      li.append(dot, document.createTextNode(c.name + ' · бот'), el('small', '', now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name));
+      if (now) li.className = 'live';
       list.append(li);
     }
     const go = el('button', 'srvGo', s === this.now ? 'Играть' : 'Войти');

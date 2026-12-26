@@ -7,7 +7,7 @@
 // Решает «мир» (authority). Сейчас это LocalAuthority прямо в игре; потом его место займёт
 // сервер, а код игры не изменится: он и сейчас ничего не меняет сам, только просит и слушает.
 
-import { CONTRACT, RESPAWN_MS, SITES, STUDIES, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
+import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
 import { campRule, applyCamp } from './storage.js';
@@ -91,7 +91,7 @@ export const RULES = {
   },
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },
   // стройка как в Rust (build/engine.js): цены деталей, улучшение до дерева и камня, снос с возвратом 50%
-  base: { maxPieces: 600 },
+  base: { maxPieces: 600 },   // на каждого хозяина
 };
 
 const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth']);
@@ -175,6 +175,7 @@ class LocalAuthority {
         if (old && (old.left || now < old.ready)) return;
         const cycle = (old?.cycle || 0) + 1;
         sites[i] = { cycle, left: salvageLoot(i, idRand('barrel:' + i + ':' + cycle)) };
+        if (this.bot && (!old || old.bot)) sites[i].bot = 1;   // открыта только ботами: в задание Бороды не идёт
       } else if (ev.action === 'take' && old?.left) {
         const res = this.inv.collect(old.left);
         got = res.got;
@@ -182,12 +183,12 @@ class LocalAuthority {
         else { delete old.left; old.ready = now + RESPAWN_MS; }
       } else return;
       this.save();
-      emit({ type: 'salvaged', site: i, action: ev.action, state: { ...sites[i] }, got });
+      emit({ type: 'salvaged', site: i, action: ev.action, state: { ...sites[i] }, got, by: this.me });
       return;
     }
     if (ev.type === 'contract') {
       const s = this.salvage;
-      if (s.paid || Object.keys(s.sites).length < 3 || !this.inv.exchange({}, CONTRACT)) return;
+      if (s.paid || openedSites(s) < 3 || !this.inv.exchange({}, CONTRACT)) return;
       s.paid = true;
       this.save();
       emit({ type: 'contractPaid', by: this.me });
@@ -324,7 +325,7 @@ class LocalAuthority {
     const deny = (why) => emit({ type: 'bDenied', why, by: me });
     if (ev.type === 'bPlace') {
       const q = ev.p;
-      if (!q || !B.PIECES[q.t] || all.length >= RULES.base.maxPieces) return deny('Слишком много деталей');
+      if (!q || !B.PIECES[q.t] || all.filter((c) => c.by === me).length >= RULES.base.maxPieces) return deny('Слишком много деталей');
       const p = { t: q.t, g: 0, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
       // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
       const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
@@ -436,8 +437,8 @@ export class World {
   // раз в несколько секунд это делает saveNow (bots.js)
   fromBot(by, ev) {
     const a = this.auth, save = a.save;
-    a.save = () => { this.unsaved = true; };
-    try { this.fromGuest(by, ev); } finally { a.save = save; }
+    a.save = () => { this.unsaved = true; }; a.bot = true;
+    try { this.fromGuest(by, ev); } finally { a.save = save; a.bot = false; }
   }
   saveNow() { if (this.unsaved) { this.unsaved = false; this.auth.save(); } }
   // Гость: входим в мир хозяина. snap — его мир, now — его часы

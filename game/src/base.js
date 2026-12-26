@@ -266,12 +266,13 @@ export class Base {
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
+      let heard = mine;
       for (const id of ev.ids) {
-        const p = this.pieces.get(id);
-        if (p) this.dirtyOf.add(this.owner(p));
+        const p = this.pieces.get(id), me = this.player.pos;
+        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 40; }
         this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id);
       }
-      sfx('land', 1);
+      if (heard) sfx('land', 1);
       if (mine) {
         for (const id in ev.refund || {}) this.inv.add(id, ev.refund[id]);
         const r = costText(ev.refund || {});

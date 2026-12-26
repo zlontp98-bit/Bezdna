@@ -34,3 +34,5 @@
   #srvSide { grid-column:1; grid-row:4; max-height:42vh; }
   .srvHead, .srvRow { grid-template-columns:1fr 74px 84px; padding:0 10px; }
 }
+#srvSide li.live { flex-wrap: wrap; }
+#srvSide li.live small { flex-basis: 100%; margin: 0; padding-left: 20px; text-align: left; white-space: nowrap; }

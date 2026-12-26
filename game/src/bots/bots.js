@@ -2,13 +2,21 @@
 // Рядом с игроком бот — настоящий герой (player.js: бежит, лезет, срывается), вдали — точка, которая
 // скользит по найденной дороге: так восемь ботов почти ничего не стоят телефону.
 import * as THREE from '../../vendor/three.min.js';
-import { Player, U_LURE } from '../player.js';
+import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import { RULES } from '../world.js';
-import { UW, uwGround, meadow, uwCanBuild } from '../underworld.js';
+import { UW, uwGround, uwInside, meadow, uwCanBuild } from '../underworld.js';
+import { caveBounds } from '../cave.js';
+import { groundAt } from '../solids.js';
+import { section, limbPoint } from '../mother-tree.js';
+import { SITES } from '../workshop.js';
+import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
 import { Nav } from './nav.js';
-import { houseSteps, stepCost, stepDone, findPiece } from './house.js';
+import { deepPath, deepKey } from './deepnav.js';
+import * as LIFT from '../lift-plan.js';
+import { ROUTES } from './routes.js';
+import { PLANS, houseSteps, stepCost, stepDone, findPiece } from './house.js';
 
 const DT = 1 / 30;
 const NEAR = 55, SEEN = 150;     // ближе — настоящая физика; дальше SEEN героя не рисуем
@@ -20,17 +28,23 @@ const SWING = 0.42;
 const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-// Характеры. house — чертёж, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
-// roam — как часто гуляет (доля дел), stock — запас, после которого отдыхает
+// Характеры. houses — какие дома умеет, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
+// roam — как часто гуляет, trip — как часто уходит на другие уровни (доля дел), stock — запас, после которого отдыхает,
+// clumsy — как часто ошибается: срывается, хватает не тот инструмент, ставит не ту стену
 export const TRAITS = {
-  builder: { name: 'строитель', house: 'long', tier: 2, bars: true, lock: true, carry: 18, roam: 0.08, stock: 60 },
-  gatherer: { name: 'собиратель', house: 'cabin', tier: 1, lock: true, carry: 24, roam: 0.1, stock: 200 },
-  raider: { name: 'задира', house: 'corner', tier: 1, lock: true, carry: 15, roam: 0.3, stock: 120 },
-  loner: { name: 'одиночка', house: 'hut', tier: 2, bars: true, lock: true, carry: 12, roam: 0.15, stock: 80 },
-  coward: { name: 'трусишка', house: 'hut', tier: 2, bars: true, lock: true, carry: 9, roam: 0.05, stock: 60 },
-  climber: { name: 'скалолаз', house: 'cabin', tier: 1, carry: 12, roam: 0.5, stock: 60 },
-  tower: { name: 'башенник', house: 'tower', tier: 1, lock: true, carry: 18, roam: 0.12, stock: 100 },
+  builder: { name: 'строитель', houses: ['long', 'keep', 'perch'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.08, trip: 0.01, stock: 90, clumsy: 0.4 },
+  gatherer: { name: 'собиратель', houses: ['cabin', 'yard', 'perch', 'row'], tier: 1, lock: true, carry: 24, roam: 0.1, trip: 0.035, stock: 250, clumsy: 0.6 },
+  raider: { name: 'задира', houses: ['corner', 'fort'], tier: 1, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 160, clumsy: 1 },
+  loner: { name: 'одиночка', houses: ['bunker', 'hut'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.12, trip: 0.035, stock: 120, clumsy: 0.5 },
+  coward: { name: 'трусишка', houses: ['fort', 'bunker', 'keep'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.05, trip: 0.01, stock: 90, clumsy: 0.9 },
+  climber: { name: 'скалолаз', houses: ['cabin', 'tower', 'row'], tier: 1, carry: 12, roam: 0.35, trip: 0.07, stock: 80, clumsy: 0.4 },
+  tower: { name: 'башенник', houses: ['tower', 'keep'], tier: 1, lock: true, carry: 18, roam: 0.12, trip: 0.02, stock: 120, clumsy: 0.7 },
 };
+// Дома первой версии: у кого такой уже стоит, тот его и достраивает (у осторожных он дорастёт до крепости)
+const FIRST = { builder: 'long', gatherer: 'cabin', raider: 'corner', loner: 'bunker', coward: 'bunker', climber: 'cabin', tower: 'keep' };
+// деревья у луча, где подъём проверен: у остальных мешают корни
+const TREES = new Set([0, 1, 2, 4, 7, 10, 11, 12, 14]);
+const SAVE_UP = { log: 90, stone: 60 };   // сколько копит, прежде чем строить пояс крепости
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
 export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
@@ -60,8 +74,11 @@ export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
 
 export class Bots {
   // cast — [{ id, name, color, trait }]; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
-  constructor({ world, store, player, trees, rocks, cast, shake = () => {}, rnd = Math.random }) {
-    Object.assign(this, { world, store, player, trees, rocks, shake, rnd });
+  // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
+  // finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, finds = () => [], crack = () => {}, shake = () => {}, rnd = Math.random }) {
+    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, finds, crack, shake, rnd });
+    this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined);
     this.nav = new Nav(player.cells);
     this.taken = new Map();       // дерево или камень → бот, который к нему идёт
     this.peers = new Map();       // для RemotePlayers: рисует их так же, как друзей по Wi-Fi
@@ -89,20 +106,27 @@ export class Bots {
     const lure = U_LURE.value.clone(), av = new Player(this.stage, new THREE.Vector3(spot.x, 0, spot.z), []);
     U_LURE.value.copy(lure);
     av.cells = this.player.cells;
+    const T = TRAITS[c.trait] || TRAITS.gatherer, mine = this.world.auth.base.pieces.filter((p) => p.by === c.id && dist(p, spot) < 30);
+    const house = PLANS[s.house] ? s.house : mine.length ? FIRST[c.trait] || 'cabin' : T.houses[(this.rnd() * T.houses.length) | 0];
     const b = {
-      ...c, T: TRAITS[c.trait] || TRAITS.gatherer, spot, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
-      deaths: s.deaths || 0, denials: 0, pause: 0, skip: new Map(), doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0,
+      ...c, T, spot, av, house, flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), saved: !!s.saved,
+      inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
+      deaths: s.deaths || 0, denials: 0, pause: 0, skip: new Map(), doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0, oops: 0,
     };
-    const y = this.floorOf(spot);
-    b.steps = houseSteps(b.T.house, spot, y, b.T);
-    this.place(b, ...(s.pos || this.porch(b)));
+    this.plan(b);
+    // ушёл в пещеры, а игру закрыли — начнёт от дома
+    this.place(b, ...(s.pos && uwInside(s.pos[0], s.pos[2], s.pos[1] + 1) ? s.pos : this.porch(b)));
     b.mind = this.life(b);
     return b;
   }
-  // верх фундаментов: по самой высокой земле под домом
-  floorOf({ x, z, r }) {
+  plan(b) { b.steps = houseSteps(b.house, b.spot, this.floorOf(b), { ...b.T, flaw: b.flaw }); }
+  // верх фундаментов: как у стоящих, а у нового дома — по самой высокой земле под ним
+  floorOf(b) {
+    const { x, z, r } = b.spot, old = this.world.auth.base.pieces.find((p) => p.t === 'fnd' && p.by === b.id && dist(p, b.spot) < 14);
+    if (old) return old.y;
     let y = -1e9;
-    for (let i = -1.5; i <= 1.5; i += 1.5) for (let j = -1; j <= 1; j++) {
+    const w = PLANS[b.house].ring ? 2 : 1.5, d = PLANS[b.house].ring ? 2 : 1;
+    for (let i = -w; i <= w; i += w / 2) for (let j = -d; j <= d; j += d / 2) {
       const [dx, dz] = B.rot(i * B.S, j * B.S, r);
       y = Math.max(y, B.freeFoundation(x + dx, z + dz, r, uwGround).y);
     }
@@ -126,7 +150,7 @@ export class Bots {
     const b = this.list?.find((c) => c.id === ev.by);
     if (!b) return;
     if (ev.type === 'bDenied') b.denied = ev.why;
-    for (const id in ev.reward || {}) b.inv[id] = (b.inv[id] || 0) + ev.reward[id];
+    for (const got of [ev.reward, ev.got, ev.refund]) for (const id in got || {}) b.inv[id] = (b.inv[id] || 0) + got[id];
     for (const id in ev.cost || {}) b.inv[id] = (b.inv[id] || 0) - ev.cost[id];
   }
   act(b, ev) { b.denied = ''; this.world.fromBot(b.id, ev); return !b.denied; }
@@ -139,8 +163,8 @@ export class Bots {
 
   // ---------- движения (генераторы: каждый yield — ввод на один шаг в 1/30 с) ----------
   *wait(s) { for (let t = 0; t < s; t += DT) yield still; }
-  *search(b, x, z, reach, bad) {
-    const g = this.nav.path(b.av.pos.x, b.av.pos.z, x, z, reach, bad);
+  search(b, x, z, reach, bad) { return this.think(this.nav.path(b.av.pos.x, b.av.pos.z, x, z, reach, bad, dist(b.av.pos, { x, z }) > 200 ? 300000 : 60000)); }
+  *think(g) {
     for (;;) {
       while (this.budget > 0) {
         const t0 = performance.now(), r = g.next();
@@ -164,6 +188,86 @@ export class Bots {
     for (let n = 0; n < 20 && dist(b.av.pos, this.player.pos) < 35; n++) yield* this.wait(3);
     if (b.hp > 0) this.place(b, x, y, z);
   }
+  // Вдали от игрока: скользит к следующей точке. true — дошёл до неё
+  glide(b, q) {
+    const a = b.av, p = a.pos, dx = q[0] - p.x, dy = q[1] - p.y, dz = q[2] - p.z, h = Math.hypot(dx, dz);
+    const move = Math.min(1, DT / Math.max(1e-4, h / WALK + (dy > 0.8 ? dy / CLIMB : 0)));
+    p.set(p.x + dx * move, p.y + dy * move, p.z + dz * move);
+    if (h > 0.01) a.facing = Math.atan2(dx, dz);
+    b.mile += h * move;
+    const done = move >= 0.999 || h < 0.05;
+    if (done && !b.near && Math.abs(dy) > 2.2 && this.rnd() < 0.04 * b.T.clumsy) b.slip = true;
+    return done;
+  }
+  // Сорвался, пока игрок не видел: ушибся, иногда насмерть
+  *tumble(b) {
+    b.slip = false; b.slips = (b.slips || 0) + 1;
+    b.hp -= Math.max(0, 5 + this.rnd() ** 2 * 18 - FALL_SAFE) * FALL_HP; b.rest = 0;
+    if (b.hp > 0) yield* this.wait(3);
+  }
+  // Ввод настоящему герою: к точке q; f2 и f3 — точки дальше по дороге
+  steer(b, q, f2, f3, idle) {
+    const a = b.av, p = a.pos, up = q[1] - p.y, gr = a.grounded, tired = gr && a.st < 45, steep = f3 && f3[1] < p.y - 1.5;
+    let dx = q[0] - p.x, dz = q[2] - p.z;
+    // на ровном месте смотрим чуть вперёд, чтобы не бежать по клеточкам
+    if (gr && f2 && Math.abs(f2[1] - p.y) < 0.6) { dx = f2[0] - p.x; dz = f2[2] - p.z; }
+    const yaw = Math.atan2(-dx, -dz);
+    // ошибки: у края не притормозил и прыгнул, на стене разжал руки
+    b.oops -= DT;
+    if (b.oops < -20 && b.hp > 45) {
+      if (gr && steep && this.rnd() < 0.012 * b.T.clumsy) b.oops = 0.7;
+      else if (a.climbing && this.rnd() < 0.001 * b.T.clumsy) { b.oops = -5; b.slips = (b.slips || 0) + 1; return { mx: 0, my: 0, jump: false, grab: true, sprint: false, yaw }; }
+    }
+    if (b.oops > 0) return { mx: 0, my: 1, jump: gr && b.oops < 0.35, grab: false, sprint: true, yaw };
+    return {
+      mx: 0, my: tired ? 0 : steep ? 0.6 : 1, grab: gr && !tired && !a.climbing && up > 1.2 && a.canGrab,
+      jump: gr && !tired && ((up > 1 && up < 2.2 && idle > 0.5) || idle > 1.6),
+      sprint: up < 0.5 && !steep && b.hurry !== false, yaw,
+    };
+  }
+  // Пройти по готовой дороге из точек (пещеры, шахта, станция). false — погиб по пути
+  *trek(b, line) {
+    const a = b.av, p = a.pos, bad = new Map();
+    let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0;
+    while (i < r.length) {
+      if (b.hp <= 0) return false;
+      let q = r[i];
+      if (!b.near || ghost > 0) {
+        ghost -= DT;
+        if (this.glide(b, q)) i++;
+        idle = 0; best = -1e9;
+        yield null;
+        if (b.slip) yield* this.tumble(b);
+        continue;
+      }
+      for (let k = Math.min(r.length - 1, i + 4); k > i; k--) {
+        const f = r[k];
+        if (Math.hypot(f[0] - p.x, f[2] - p.z) < 0.9 && Math.abs(f[1] - p.y) < 1.5) { i = k; q = f; break; }
+      }
+      if (Math.hypot(q[0] - p.x, q[2] - p.z) < 0.9 && Math.abs(q[1] - p.y) < 1.6) { i++; continue; }
+      const tired = a.grounded && a.st < 45;
+      yield this.steer(b, q, r[i + 2], r[i + 3], idle);
+      if (a.down) continue;
+      const far = Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z), m = i * 10 - far;
+      if (m > best + 0.15) { best = m; idle = 0; } else idle += tired ? DT * 0.3 : DT;
+      if (idle < 4 && far < 9) continue;
+      // застрял или сорвался: короткий обход до точки чуть дальше по дороге
+      again++; idle = 0; best = -1e9;
+      const k = deepKey(q[0], q[2], q[1]);
+      bad.set(k, (bad.get(k) || 0) + 30);
+      const to = Math.min(r.length - 1, i + 6), way = again > 8 ? null : yield* this.think(deepPath(a.cells, [p.x, p.y, p.z], r[to], { limit: 5000, bad }));
+      if (way) { r = [...way, ...r.slice(to + 1)]; i = 0; continue; }
+      // обхода нет: ждёт, пока игрок отойдёт, и выбирается без него
+      for (let n = 0; n < 15 && b.near && p.distanceTo(this.player.pos) < 30; n++) yield* this.wait(3);
+      ghost = 4; again = 0;
+    }
+    return b.hp > 0;
+  }
+  // Подойти к месту там, где нет долинной сетки
+  *deepGo(b, to, reach = 1.6) {
+    const p = b.av.pos, way = yield* this.think(deepPath(b.av.cells, [p.x, p.y, p.z], to, { limit: 4000, reach }));
+    return way ? yield* this.trek(b, way) : false;
+  }
   *walk(b, x, z, reach) {
     const a = b.av, p = a.pos, bad = new Map(), N = this.nav;
     let r = yield* this.search(b, x, z, reach, bad), i = 1, idle = 0, best = -1e9, again = 0, ghost = 0;
@@ -172,33 +276,22 @@ export class Bots {
       let q = N.point(r[i]);
       if (q[1] > 1e8) { r = yield* this.search(b, x, z, reach, bad); i = 1; if (++again > 6) return false; continue; }   // на дороге что-то построили
       if (!b.near || ghost > 0) {
-        // вдали от игрока: скользим по дороге
         ghost -= DT;
-        const dx = q[0] - p.x, dy = q[1] - p.y, dz = q[2] - p.z, h = Math.hypot(dx, dz);
-        const move = Math.min(1, DT / Math.max(1e-4, h / WALK + (dy > 0.8 ? dy / CLIMB : 0)));
-        p.set(p.x + dx * move, p.y + dy * move, p.z + dz * move);
-        if (h > 0.01) a.facing = Math.atan2(dx, dz);
-        b.mile += h * move;
-        if (move >= 0.999 || h < 0.05) i++;
+        if (this.glide(b, q)) i++;
         idle = 0; best = -1e9;
         yield null;
+        if (b.slip) yield* this.tumble(b);
+        if (b.hp <= 0) return false;
         continue;
       }
       for (let k = Math.min(r.length - 1, i + 4); k > i; k--) {
         const f = N.point(r[k]);
         if (Math.hypot(f[0] - p.x, f[2] - p.z) < 0.9 && Math.abs(f[1] - p.y) < 1.5) { i = k; q = f; break; }
       }
-      let dx = q[0] - p.x, dz = q[2] - p.z;
       const up = q[1] - p.y;
-      if (Math.hypot(dx, dz) < 0.8 && Math.abs(up) < 1.6) { i++; continue; }
-      // на ровном месте смотрим чуть вперёд, чтобы не бежать по клеточкам
-      if (a.grounded && i + 2 < r.length) { const f = N.point(r[i + 2]); if (Math.abs(f[1] - p.y) < 0.6) { dx = f[0] - p.x; dz = f[2] - p.z; } }
-      const gr = a.grounded, tired = gr && a.st < 45, steep = i + 3 < r.length && N.point(r[i + 3])[1] < p.y - 1.5;
-      yield {
-        mx: 0, my: tired ? 0 : steep ? 0.6 : 1, grab: gr && !tired && !a.climbing && up > 1.2 && a.canGrab,
-        jump: gr && !tired && ((up > 1 && up < 2.2 && idle > 0.5) || idle > 1.6),
-        sprint: up < 0.5 && !steep && b.hurry !== false, yaw: Math.atan2(-dx, -dz),
-      };
+      if (Math.hypot(q[0] - p.x, q[2] - p.z) < 0.8 && Math.abs(up) < 1.6) { i++; continue; }
+      const tired = a.grounded && a.st < 45;
+      yield this.steer(b, q, i + 2 < r.length && N.point(r[i + 2]), i + 3 < r.length && N.point(r[i + 3]), idle);
       if (b.hp <= 0) return false;
       if (a.down) continue;
       const far = Math.hypot(q[0] - p.x, q[2] - p.z), m = i * 10 - Math.hypot(far, up);
@@ -230,7 +323,17 @@ export class Bots {
       if (b.hp <= 0) { yield* this.fallen(b); continue; }
       if (b.lost > 3) yield* this.rescue(b);
       const all = this.near(b), next = b.pause > this.world.now() ? null : b.steps.find((s) => !stepDone(all, s));
-      if (this.rnd() < b.T.roam * (next ? 0.35 : 1)) { yield* this.roam(b); continue; }
+      const free = next ? 0.35 : 1;
+      const k = this.rnd(), { trip, roam } = b.T, what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
+      b.busy = !!what;
+      if (what) { yield* this[what](b); continue; }
+      if (next?.ring && !b.saved) {   // на крепость сперва копит
+        const kind = Object.keys(SAVE_UP).find((id) => (b.inv[id] || 0) < SAVE_UP[id]);
+        b.aim = 'копит на крепость';
+        if (kind) { yield* this.gather(b, kind); continue; }
+        b.saved = true;
+      }
+      b.aim = next ? next.ring ? 'строит крепость' : 'строит дом' : 'копит запас';
       if (next) { yield* this.work(b, next); continue; }
       const kind = b.inv.log <= b.inv.stone ? 'log' : 'stone';
       if ((b.inv[kind] || 0) < b.T.stock && this.rnd() < 0.7) yield* this.gather(b, kind);
@@ -257,6 +360,10 @@ export class Bots {
       if (!ok || Math.abs(b.av.pos.y - t.y) > 3.5) { b.skip.set(t.id, now + 600000); return; }
       if (!this.ready(kind, t)) return;   // игрок успел раньше
       b.doing = kind === 'log' ? 'рубит дерево' : 'бьёт камень';
+      if (this.rnd() < 0.08 * b.T.clumsy) {   // схватил не то: постучал, задумался, сменил
+        yield* this.swing(b, kind === 'log' ? 'pickaxe' : 'hammer', t, 2);
+        yield* this.wait(1.2);
+      }
       yield* this.swing(b, tool, t, kind === 'log' ? 4 : RULES.boulder.hits(t.s), () => { if (this.ready(kind, t)) this.shake(kind, t, b); });
       if (b.hp > 0 && this.ready(kind, t)) this.act(b, kind === 'log' ? { type: 'chop', id: t.id } : { type: 'mine', id: t.id, s: t.s });
       yield* this.wait(0.8);
@@ -280,7 +387,20 @@ export class Bots {
       if (!(yield* this.go(b, x, z, 1.4))) { yield* this.go(b, ...this.porch(b).filter((_, i) => i !== 1), 2); if (dist(p, b.spot) > 16) return; }
     }
     yield* this.swing(b, 'hammer', t, s.g || s.what ? 2 : 1);
+    if (s.p && B.isWall(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log > 2) yield* this.blunder(b, s);
     if (!this.apply(b, s)) { if (++b.denials > 4) this.settle(b); yield* this.wait(3); } else b.denials = 0;
+  }
+  // Поставил не ту деталь: посмотрел, сломал, поставит как надо
+  *blunder(b, s) {
+    const p = { ...s.p, t: s.p.t === 'wall' ? 'window' : 'wall' };
+    if (!this.act(b, { type: 'bPlace', p })) return;
+    b.blunders = (b.blunders || 0) + 1;
+    b.doing = 'ой, не то поставил';
+    yield* this.wait(2 + this.rnd() * 2);
+    yield* this.swing(b, 'hammer', p, 2);
+    const q = findPiece(this.near(b), p);
+    if (q) this.act(b, { type: 'bDemolish', id: q.id });
+    yield* this.wait(0.8);
   }
   // Стройку не пускают (на поляне поселился игрок): дома ещё нет — ищем другую поляну, есть — займёмся другим
   settle(b) {
@@ -290,7 +410,7 @@ export class Bots {
     const [spot] = pickSpots(1, this.nav, this.trees, [...this.list.filter((c) => c !== b).map((c) => c.spot), ...hearts], this.rnd);
     if (!spot) return;
     b.spot = spot; b.pause = 0;
-    b.steps = houseSteps(b.T.house, spot, this.floorOf(spot), b.T);
+    this.plan(b);
   }
   apply(b, s) {
     if (s.p) return this.act(b, { type: 'bPlace', p: s.p });
@@ -305,7 +425,8 @@ export class Bots {
   *roam(b) {
     const k = this.rnd(), others = this.list.filter((c) => c !== b);
     b.av.held = this.rnd() < 0.5 ? 'spear' : null;
-    if (b.trait === 'climber' ? k < 0.7 : k < 0.25) yield* this.hike(b);
+    if (this.giants.length && this.rnd() < (b.trait === 'climber' ? 0.5 : 0.3)) yield* this.climbTree(b);
+    else if (b.trait === 'climber' ? k < 0.7 : k < 0.25) yield* this.hike(b);
     else if (k < 0.75 && others.length) {
       const o = others[(this.rnd() * others.length) | 0];
       b.doing = 'идёт в гости: ' + o.name;
@@ -315,6 +436,209 @@ export class Bots {
       b.doing = 'гуляет у храма';
       const a = this.rnd() * Math.PI * 2, r = 44 + this.rnd() * 16;
       if (yield* this.go(b, UW.CX + r * Math.cos(a), UW.CZ + r * Math.sin(a), 3)) { this.face(b, { x: UW.CX, z: UW.CZ }); yield* this.wait(4 + this.rnd() * 6); }
+    }
+  }
+  // ---------- бочки, ящики, уровни ----------
+  barrelReady(i) { const s = this.world.auth.salvage.sites[i]; return !s || !!s.left || this.world.now() >= (s.ready || 0); }
+  *scavenge(b) {
+    const p = b.av.pos, me = this.player.pos, now = this.world.now();
+    let best = null, bd = 1e9;
+    for (const t of this.barrels) {
+      const id = 'barrel' + t.i;
+      if (this.taken.has(id) || b.skip.get(id) > now || !this.barrelReady(t.i) || dist(t, me) < POLITE) continue;
+      const d = dist(t, p) + this.rnd() * 160;
+      if (d < bd) { bd = d; best = t; }
+    }
+    if (!best) return;
+    const id = 'barrel' + best.i, site = best.i;
+    this.taken.set(id, b.id);
+    b.doing = 'идёт к бочке';
+    try {
+      if (!(yield* this.go(b, best.x, best.z, 1.5)) || Math.abs(p.y - best.y) > 2.5) { b.skip.set(id, now + 1800000); return; }
+      b.doing = 'ломает бочку';
+      if (!this.world.auth.salvage.sites[site]?.left) {
+        yield* this.swing(b, 'axe', best, 3, () => this.crack(site));
+        if (b.hp <= 0 || !this.barrelReady(site)) return;
+        if (!this.world.auth.salvage.sites[site]?.left) this.act(b, { type: 'salvage', action: 'break', site });
+      }
+      yield* this.wait(1.2);
+      this.act(b, { type: 'salvage', action: 'take', site });
+      b.looted = (b.looted || 0) + 1;
+      yield* this.wait(0.8);
+    } finally { this.taken.delete(id); }
+  }
+  // Поход на другие уровни: пешком через пещеры до колодца, станции или озера и обратно.
+  // На луг у лагеря — со станции по тросу подъёмника, вниз — по камням шахты к озеру
+  *journey(b) {
+    const k = this.rnd(), end = k < 0.15 ? 'well' : k < 0.5 ? 'station' : k < 0.65 ? 'lake' : 'top';
+    const cave = ['bal', 'J', 'well', 'mouth'], way = end === 'well' ? cave.slice(0, 3) : [...cave, end === 'lake' ? 'lake' : 'station'];
+    b.doing = { well: 'идёт в пещеры', station: 'идёт на станцию', lake: 'идёт к озеру', top: 'поднимается на луг' }[end];
+    b.av.held = 'pickaxe';
+    if (!(yield* this.go(b, 72, -193, 2))) return;
+    b.trips = (b.trips || 0) + 1;
+    for (let i = 1; i < way.length; i++) if (!(yield* this.leg(b, way[i - 1], way[i]))) return;
+    let at = end;
+    if (end === 'top') {
+      at = (yield* this.rope(b)) ? 'top' : 'station';
+      if (at === 'top') { yield* this.surface(b); way.splice(-1, 1, 'lake', 'top'); }
+    }
+    b.far = at;
+    if (at === 'station') yield* this.lootStation(b);
+    else if (at !== 'top') yield* this.wait(5 + this.rnd() * 8);
+    if (b.hp <= 0) return;
+    b.doing = 'возвращается домой';
+    for (let i = way.length - 1; i > 0; i--) if (!(yield* this.leg(b, way[i], way[i - 1]))) return;
+    const [x, , z] = this.porch(b);
+    yield* this.go(b, x, z, 2);
+  }
+  // Отрезок дороги; по пути добывает пару кристаллов или грибов у самой тропы
+  *leg(b, from, to) {
+    const line = ROUTES[from + '>' + to], now = this.world.now(), stops = [];
+    if (b.hp < 60) yield* this.wait(12);
+    for (const o of this.finds()) {
+      const rule = RULES.deep[o.kind], at = this.world.auth.dug[o.id];
+      if (!rule || o.hang || (at !== undefined && now - at < rule.respawnMs(o.id) + 3000) || dist(o, this.player.pos) < POLITE) continue;
+      const i = line.findIndex((q) => Math.abs(q[1] - o.y) < 1.5 && Math.hypot(q[0] - o.x, q[2] - o.z) < 3.5);
+      if (i > 0) stops.push([i, o]);
+    }
+    const pick = stops.sort(() => this.rnd() - 0.5).slice(0, 2).sort((p, q) => p[0] - q[0]);
+    let i = 0;
+    for (const [k, o] of pick) {
+      if (!(yield* this.trek(b, line.slice(i, k + 1)))) return false;
+      i = k;
+      if (!(yield* this.deepGo(b, [o.x, o.y, o.z], 1.8))) { if (b.hp <= 0) return false; continue; }
+      const rule = RULES.deep[o.kind];
+      yield* this.swing(b, rule.tool || 'axe', o, rule.hits);
+      if (b.hp > 0) this.act(b, { type: 'harvest', id: o.id, kind: o.kind });
+      b.av.held = 'pickaxe';
+    }
+    return yield* this.trek(b, line.slice(i));
+  }
+  // По тросу подъёмника со станции на луг. На глазах у игрока не лезет: клеть его, и она может ехать
+  *rope(b) {
+    const p = b.av.pos, me = this.player.pos, watched = () => dist(me, { x: LIFT.X, z: LIFT.Z }) < 40;
+    if (!(yield* this.deepGo(b, [LIFT.X - 4, LIFT.ST, LIFT.Z - 3], 1.5))) return false;
+    for (let n = 0; n < 15 && watched(); n++) yield* this.wait(4);
+    if (watched() || b.hp <= 0) return false;
+    b.doing = 'лезет по тросу наверх';
+    b.hidden = true;
+    for (let y = LIFT.ST; y < LIFT.TOP; y += CLIMB * 1.5 * DT) { p.set(LIFT.X, y, LIFT.Z - 1); yield null; }
+    b.hidden = false;
+    this.place(b, LIFT.X - 5, LIFT.TOP, LIFT.Z);
+    const home = ROUTES['top>lake'][0];
+    b.doing = 'гуляет по лугу';
+    return yield* this.deepGo(b, home, 3);
+  }
+  // Станция: ящики и бочки
+  *lootStation(b) {
+    const now = this.world.now();
+    for (const t of this.lift?.boxes || []) {
+      if (b.hp <= 0) return;
+      const spot = { x: t.x, y: -240, z: t.z };
+      if (this.lift.state.loot[t.key]?.until > now || this.taken.has(t.key) || (dist(t, this.player.pos) < POLITE && Math.abs(this.player.pos.y + 240) < 6)) continue;
+      this.taken.set(t.key, b.id);
+      try {
+        b.doing = t.crate ? 'открывает ящик' : 'ломает бочку';
+        if (!(yield* this.deepGo(b, [t.x + (t.x < 161 ? 1.3 : -1.3), -240, t.z], 1.2))) continue;
+        if (t.crate) { this.face(b, spot); yield* this.wait(1.5); } else yield* this.swing(b, 'axe', spot, 3);
+        const got = this.lift.raid(t.key);
+        for (const id in got || {}) b.inv[id] = (b.inv[id] || 0) + got[id];
+        if (got) b.looted = (b.looted || 0) + 1;
+      } finally { this.taken.delete(t.key); }
+    }
+    yield* this.deepGo(b, ROUTES['station>mouth'][0], 2);
+  }
+  // Луг у лагеря: нарубить дров, разбить камень, осмотреться
+  *surface(b) {
+    const home = ROUTES['top>lake'][0];
+    for (const kind of ['log', 'log', 'stone']) {
+      const p = b.av.pos, t = this.up[kind].filter((q) => !this.taken.has(q.id) && this.ready(kind, q) && dist(q, this.player.pos) > POLITE && Math.hypot(q.x - home[0], q.z - home[2]) < 45)
+        .sort((q, w) => dist(q, p) - dist(w, p))[(this.rnd() * 3) | 0];
+      if (!t) continue;
+      this.taken.set(t.id, b.id);
+      b.doing = kind === 'log' ? 'рубит дерево на лугу' : 'бьёт камень на лугу';
+      try {
+        if (!(yield* this.deepGo(b, [t.x, t.y, t.z], kind === 'log' ? 1.7 : t.s * 1.05 + 1.2))) { if (b.hp <= 0) return; continue; }
+        yield* this.swing(b, kind === 'log' ? 'axe' : 'pickaxe', t, kind === 'log' ? 4 : RULES.boulder.hits(t.s), () => { if (this.ready(kind, t)) this.shake(kind, t, b); });
+        if (this.ready(kind, t)) this.act(b, kind === 'log' ? { type: 'chop', id: t.id } : { type: 'mine', id: t.id, s: t.s });
+        yield* this.wait(1);
+      } finally { this.taken.delete(t.id); }
+    }
+    yield* this.deepGo(b, home, 2);
+  }
+  // Большое дерево: лезет по стволу от развилки к развилке, отдыхает, гуляет по ветке и спускается
+  *climbTree(b) {
+    const near = this.giants.filter((_, i) => this.giants.length < 18 || TREES.has(i)).map((t) => [dist(t, b.av.pos) + this.rnd() * 60, t]).sort((p, q) => p[0] - q[0]), t = near[0][1];
+    const a = b.av, p = a.pos, rests = t.arms.filter((q) => q.rest).sort((q, w) => q.y - w.y);
+    if (!rests.length) return;
+    const at = (angle, y, pad) => { const c = section(t, y - t.y); return [c.x + (c.r + pad) * Math.cos(angle), c.z + (c.r + pad) * Math.sin(angle)]; };
+    b.doing = 'идёт к большому дереву';
+    const foot = at(rests[0].angle, t.y + 1, 1.6);
+    if (!(yield* this.go(b, foot[0], foot[1], 2))) return;
+    b.doing = 'лезет на дерево'; a.held = null;
+    const top = 1 + ((this.rnd() * rests.length) | 0);
+    let n = 0;
+    for (; n < top; n++) {
+      if (!(yield* this.shin(b, t, rests[n], at))) break;
+      yield* this.wait(2 + this.rnd() * 4);
+      b.trees = Math.max(b.trees || 0, p.y - t.y);
+    }
+    if (b.hp <= 0) return;
+    if (n === top && this.rnd() < 0.7) {
+      b.doing = 'гуляет по ветке';
+      const arm = rests[n - 1], out = [];
+      for (let k = 0.08; k < 0.45; k += 0.03) out.push(limbPoint(arm, k));
+      if (!(yield* this.trek(b, out.map((q) => [q[0], groundAt(q[0], q[2], q[1] + 1), q[2]])))) return;
+      yield* this.wait(3 + this.rnd() * 5);
+      if (!(yield* this.trek(b, out.reverse().map((q) => [q[0], groundAt(q[0], q[2], q[1] + 1), q[2]])))) return;
+    }
+    b.doing = 'слезает с дерева';
+    yield* this.shinDown(b, t, at);
+  }
+  // Один подъём по коре до развилки arm. false — сорвался или не вышло
+  *shin(b, t, arm, at) {
+    const a = b.av, p = a.pos, y0 = p.y;
+    let high = p.y, stuck = 0;
+    for (let s = 0, low = 0; s < 60; s += DT) {
+      if (b.hp <= 0) return false;
+      if (p.y > arm.y - 0.6 && (a.grounded || !b.near)) return true;
+      if (!b.near) {
+        const y = Math.min(arm.y + 0.1, p.y + CLIMB * DT), [x, z] = y > arm.y - 0.2 ? limbPoint(arm, 0.06).filter((_, i) => i !== 1) : at(arm.angle, y, 0.45);
+        p.set(x, y, z); a.facing = Math.atan2(t.x - x, t.z - z);
+        if (p.y >= arm.y) { p.y = groundAt(p.x, p.z, arm.y + 1); return true; }
+        yield null;
+        continue;
+      }
+      if (a.grounded && s > 1 && p.y < y0 + 1 && (low += DT) > 9) return false;
+      const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
+      // упёрся в корень или сук — обходит его вбок
+      if (a.climbing) { if (p.y > high + 0.2) { high = p.y; stuck = 0; } else stuck += DT; } else high = p.y;
+      let side = stuck > 1 ? (Math.floor(stuck / 3) % 2 ? -1 : 1) : 0, my = side ? 0.4 : 1;
+      // держится стороны, где растёт ветка; проскочил мимо неё — вбок и вниз, на неё
+      const off = Math.atan2(Math.sin(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)), Math.cos(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)));
+      if (a.climbing && p.y > arm.y + 0.7) { side = Math.abs(off) > 0.08 ? -Math.sign(off) : 0; my = side ? 0 : -0.6; }
+      else if (a.climbing && !side && p.y < arm.y - 5 && Math.abs(off) > 0.15) side = -Math.sign(off) * 0.6;
+      yield { mx: side, my: a.grounded && a.st < 80 ? 0 : my, jump: false, grab: a.grounded && a.st >= 80 && !a.climbing && a.canGrab, sprint: false, yaw };
+    }
+    return false;
+  }
+  // Вниз по коре; если далеко от игрока — просто сползает
+  *shinDown(b, t, at) {
+    const a = b.av, p = a.pos, ground = () => uwGround(p.x, p.z);
+    for (let s = 0; s < 120 && b.hp > 0 && p.y > ground() + 1.5; s += DT) {
+      const ang = Math.atan2(p.z - t.z, p.x - t.x);
+      if (!b.near) { const y = p.y - CLIMB * 1.5 * DT, [x, z] = at(ang, y, 0.45); p.set(x, Math.max(y, ground()), z); a.facing = Math.atan2(t.x - x, t.z - z); yield null; continue; }
+      const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
+      // на развилке обходит её край и снова берётся за ствол
+      if (a.climbing) yield { mx: 0, my: -1, jump: false, grab: false, sprint: false, yaw };
+      else if (a.grounded && p.y < ground() + 7) yield { mx: 0, my: 1, jump: false, grab: false, sprint: false, yaw: yaw + Math.PI };   // дальше можно спрыгнуть
+      else if (a.grounded && a.st < 80) yield still;
+      else yield { mx: 0, my: 0.7, jump: false, grab: a.canGrab, sprint: false, yaw: yaw + Math.sin(s * 0.8) * 1.4 };
+    }
+    if (b.hp > 0 && p.y > ground() + 3) {   // не слез сам: ждёт, пока отойдёт игрок
+      for (let n = 0; n < 20 && b.near && dist(p, this.player.pos) < 35; n++) yield* this.wait(3);
+      const [x, z] = at(Math.atan2(p.z - t.z, p.x - t.x), t.y + 1, 2);
+      this.place(b, x, uwGround(x, z), z);
     }
   }
   // Прогулка в горы: по одной из дорог до случайной высоты и обратно тем же путём
@@ -338,7 +662,7 @@ export class Bots {
     yield* this.wait(8);
     for (const id in b.inv) b.inv[id] = Math.ceil(b.inv[id] / 2);
     this.place(b, ...this.porch(b));
-    b.hp = 100; b.gone = false;
+    b.hp = 100; b.gone = b.hidden = false;
   }
 
   // ---------- время ----------
@@ -358,7 +682,8 @@ export class Bots {
   }
   step(b) {
     const me = this.player.pos, a = b.av, d = Math.hypot(a.pos.x - me.x, a.pos.y - me.y, a.pos.z - me.z), was = b.near;
-    b.near = d < (was ? NEAR + 8 : NEAR);
+    // в пещере настоящая физика нужна только с готовой породой, иначе пола под ногами ещё нет
+    b.near = !b.hidden && d < (was ? NEAR + 8 : NEAR) && (uwInside(a.pos.x, a.pos.z, a.pos.y + 1) || a.pos.y > -150 || !!caveBounds());
     if (b.near && !was) this.place(b, a.pos.x, Math.max(a.pos.y, this.groundUnder(a.pos)), a.pos.z);
     // заметил игрока рядом: остановился и посмотрел
     b.lookCd -= DT; b.look -= DT;
@@ -374,7 +699,7 @@ export class Bots {
     } else this.pose(b, !inp);
     if (b.hp > 0 && (b.rest += DT) > 10) b.hp = Math.min(100, b.hp + 2 * DT);
   }
-  groundUnder(p) { const h = this.nav.height(this.nav.cell(p.x, p.z)); return Math.abs(h - p.y) < 2 ? h : p.y; }
+  groundUnder(p) { const h = uwInside(p.x, p.z, p.y + 1) && p.y < UW.Y0 + 60 ? this.nav.height(this.nav.cell(p.x, p.z)) : groundAt(p.x, p.z, p.y + 0.9); return Math.abs(h - p.y) < 2 ? h : p.y; }
   // Простая походка вдали: ноги и руки качаются в такт шагам
   pose(b, moving) {
     const m = b.av.m, k = moving ? 1 : 0;
@@ -411,15 +736,20 @@ export class Bots {
       p.held = b.av.climbing ? null : b.av.held;
       p.pose = [R.position.x, R.position.y, R.position.z, R.rotation.x, R.rotation.y, R.rotation.z,
         m.rig.rotation.x, m.rig.rotation.z, m.rig.position.y, m.armL.rotation.x, m.armL.rotation.z, m.armR.rotation.x, m.armR.rotation.z,
-        m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < SEEN && !b.gone ? 1 : 0];
+        m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < SEEN && !b.gone && !b.hidden ? 1 : 0];
     }
+  }
+  // Чем занят бот и что накопил — для списка серверов
+  status(id) {
+    const b = this.list.find((q) => q.id === id);
+    return b && { doing: b.busy ? b.doing : b.aim || b.doing, log: b.inv.log || 0, stone: b.inv.stone || 0 };
   }
   save() {
     this.saveT = 0;
     const list = {};
     for (const b of this.list) {
       const p = b.av.pos;
-      list[b.id] = { spot: b.spot, inv: b.inv, hp: Math.round(Math.max(1, b.hp)), deaths: b.deaths, pos: b.hp > 0 ? [p.x, p.y, p.z].map((v) => +v.toFixed(2)) : undefined };
+      list[b.id] = { spot: b.spot, house: b.house, flaw: b.flaw, saved: b.saved, inv: b.inv, hp: Math.round(Math.max(1, b.hp)), deaths: b.deaths, pos: b.hp > 0 ? [p.x, p.y, p.z].map((v) => +v.toFixed(2)) : undefined };
     }
     this.store.set('bezdna.bots', JSON.stringify({ at: this.world.now(), list }));
     this.world.saveNow();

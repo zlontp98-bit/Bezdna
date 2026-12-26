@@ -4,7 +4,7 @@ import { heightAt, clearGrass } from './terrain.js';
 import { addBox, removeSolid } from './solids.js';
 import { buildLodge, buildGuild, SPOT, LOT } from './guild.js';
 import { buildModel, SKIN_COLORS } from './player.js';
-import { CONTRACT } from './workshop.js';
+import { CONTRACT, openedSites } from './workshop.js';
 import { RULES } from './world.js';
 
 // Лагерь оживает: у палатки стоит бородатый строитель. За брёвна он ставит на месте палатки
@@ -233,7 +233,7 @@ export class Settlement {
     else if (this.hall === 'built') text = 'В зале слева от входа переработчик, справа стол исследований. Теперь за разбор деталей получишь больше Глуба.';
     else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучать рецепты. На дальней стене задание на постройку зала гильдии.';
     if (!this.salvage.paid) {
-      const n = Math.min(3, Object.keys(this.salvage.sites).length);
+      const n = Math.min(3, openedSites(this.salvage));
       const full = n === 3 && !this.inv.planExchange({}, CONTRACT).slots;
       const label = n < 3 ? `Разбей бочки в долине луча · ${n}/3` : full ? 'Освободи место под награду' : 'Забрать награду';
       acts.push({ label: `${label}  ·  ${CONTRACT.log} 🪵  ${CONTRACT.stone} 🪨`, can: n === 3 && !full,

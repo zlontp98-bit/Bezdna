@@ -1026,6 +1026,8 @@ async function openBots() {
   const low = (t) => t.y < -300;
   bots = new Bots({
     world, store, player, cast: server.cast, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
+    giants: expedition.grove.trees, lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
+    up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
   botsView = new RemotePlayers(travelers, $('peerNames'));
@@ -1035,6 +1037,7 @@ async function openBots() {
 }
 const serverList = new ServerList($('serverDialog'), {
   raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
+  live: (id) => bots?.status(id),
   leave: () => { bots?.save(); store.flush(); },
 });
 $('serversOpen').addEventListener('click', () => serverList.open());

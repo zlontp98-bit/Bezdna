@@ -304,6 +304,16 @@ export class Lift {
     if (b.crate) sfx('chest');
     this.toast(names ? names + (rest ? ' · Остальное не влезло' : '') : 'Рюкзак полон');
   }
+  // Бот обчистил ящик или бочку на станции: возвращает, что там было. Добыча игрока (остаток) не трогается
+  raid(key) {
+    const b = this.boxes.find((q) => q.key === key), now = this.world.now();
+    if (!b || this.state.loot[key]?.until > now) return null;
+    this.state.loot[key] = { until: now + (b.crate ? CRATE_MS : CASK_MS) };
+    this.save(); this.showBox(b);
+    const p = this.player.pos;
+    if (hypot(p.x - b.x, p.y - P.ST, p.z - b.z) < 30) sfx(b.crate ? 'chest' : 'barrelBreak', 0.7);
+    return b.crate ? crateLoot() : caskLoot();
+  }
   hitCask(b) {
     if (this.cd > 0) return;
     const pl = this.player;

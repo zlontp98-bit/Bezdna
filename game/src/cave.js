@@ -428,7 +428,8 @@ export function caveSolid(x, y, z) {
 }
 // смерть: упал в красное облако ямы (в колодце облака нет — там до −350 м спускаются по глыбам)
 export function inDeadlyFog(p) {
-  if (!W || p.y > PIT.cloud + 0.5) return false;
+  // под ямой, на −350 м, проходит дорога от колодца к балкону долины: облака там нет
+  if (!W || p.y > PIT.cloud + 0.5 || p.y < PIT.cloud - 45) return false;
   return Math.hypot((p.x - PIT.x) / PIT.rx, (p.z - PIT.z) / PIT.rz) < 1.3;
 }
 // точки пещеры в мире (для ботов и проверок): пещера уже в мировых координатах

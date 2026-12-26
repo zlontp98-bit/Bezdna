@@ -25,10 +25,13 @@ export class Salvage {
       const s = this.sites.find(q => q.index === ev.site);
       if (!s) return;
       restore(s, ev.state, world.now());
+      // бот открыл бочку: видим и слышим это только рядом, его добыча — не наша
+      const other = ev.by !== undefined && ev.by !== world.me;
+      if (other && Math.hypot(player.pos.x - s.x, player.pos.y - s.y, player.pos.z - s.z) > 40) return;
       if (ev.action === 'break') {
         s.brokenTime = this.t;
         sfx('barrelBreak');
-      } else {
+      } else if (!other) {
         const got = Object.entries(ev.got).map(([id, n]) => '+' + n + ' ' + ITEMS[id].icon).join('  ');
         toast(got ? got + (ev.state.left ? ' · Остаток в мешке' : '  ·  Добыча') : 'Рюкзак полон · Мешок останется здесь');
       }
@@ -49,6 +52,14 @@ export class Salvage {
       this.sites.push(s);
     }
     this.view = new SalvageView(scene, this.sites);
+  }
+
+  // по бочке ударил бот
+  shake(index) {
+    const s = this.sites.find((q) => q.index === index), p = this.player.pos;
+    if (!s || s.stage !== 'barrel') return;
+    s.hitTime = this.t;
+    if (Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < 40) sfx('barrel', 0.7);
   }
 
   update(dt, held, tap) {

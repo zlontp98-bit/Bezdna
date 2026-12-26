@@ -114,3 +114,39 @@ test('У каждого сервера своё сохранение, настр
   assert.equal(raw.getItem('bezdna.world'), 'мой');
   assert.equal(untilWipe(raw, null, s, 8 * day), 7 * day);
 });
+
+test('Дороги по уровням цельные, встык и без смертельных прыжков', async () => {
+  const { ROUTES } = await import('../game/src/bots/routes.js');
+  for (const [k, line] of Object.entries(ROUTES)) for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    assert.ok(Math.max(Math.abs(a[0] - b[0]), Math.abs(a[2] - b[2])) === 1 && a[1] - b[1] < 8.1, k + ' ' + i);
+  }
+  for (const way of [['bal', 'J', 'well', 'mouth', 'station'], ['top', 'lake', 'mouth', 'well', 'J', 'bal']])
+    for (let i = 2; i < way.length; i++) {
+      const end = ROUTES[way[i - 2] + '>' + way[i - 1]].at(-1), start = ROUTES[way[i - 1] + '>' + way[i]][0];
+      assert.ok(Math.hypot(...end.map((v, n) => v - start[n])) < 4, way[i - 1]);
+    }
+});
+
+test('Крепость: сперва дом, потом пояс с тамбуром, забытая стена остаётся слабой', () => {
+  const steps = houseSteps('fort', { x: 0, z: 0, r: 0 }, 1, { tier: 2, lock: true, flaw: 2 });
+  const from = steps.findIndex((s) => s.ring);
+  assert.ok(from > 20 && steps.slice(from).every((s) => s.ring));
+  assert.equal(steps.filter((s) => s.what === 'door').length, 2);
+  assert.equal(steps.filter((s) => s.what === 'lock').length, 2);
+  const full = houseSteps('fort', { x: 0, z: 0, r: 0 }, 1, { tier: 2, lock: true });
+  assert.equal(full.length - steps.length, 2);   // по одной стене в доме и в поясе
+});
+
+test('Бот ломает бочку: добыча его, в задание игрока не засчитана', async () => {
+  const { openedSites } = await import('../game/src/workshop.js');
+  const g = game([]), seen = [];
+  g.world.on((ev) => seen.push(ev));
+  g.world.fromBot('bot:x', { type: 'salvage', action: 'break', site: 0 });
+  g.world.fromBot('bot:x', { type: 'salvage', action: 'take', site: 0 });
+  assert.ok(seen.at(-1).by === 'bot:x' && seen.at(-1).got.glub > 0);
+  assert.ok(g.world.inv.slots.every((s) => !s || s.id !== 'glub'));
+  assert.equal(openedSites(g.world.auth.salvage), 0);
+  g.world.send({ type: 'salvage', action: 'break', site: 1 });
+  assert.equal(openedSites(g.world.auth.salvage), 1);
+});
