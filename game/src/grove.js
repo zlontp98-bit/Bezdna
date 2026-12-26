@@ -5,22 +5,11 @@ import { mulberry32 } from './noise.js';
 export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000, blue_egg: 600000 };
 export const GRIP_HEIGHT = 2.1;
 
+// Древняя смола больше не выпадает. Список нужен альбому тех, кто успел её найти.
 export const RESINS = ['amber_shell', 'amber_wing', 'amber_beetle'];
 const LIFT = 0.48,
   RIDE_SPEED = 11;
 const { sin, cos, PI } = Math;
-
-// Одна проба на весь срок жизни побега. Срок предыдущей рубки сохраняется
-// в picked и служит номером поколения, в том числе после перезапуска.
-export function resinChance(height) {
-  return 0.01 + 0.05 * Math.max(0, Math.min(1, (height - 10) / 50));
-}
-export function resinFor(seed, node, generation = 0) {
-  const rand = mulberry32(seed ^ Math.imul(node.serial + 1, 0x9e3779b1) ^ generation);
-  if (rand() >= resinChance(node.height)) return null;
-  const r = rand();
-  return RESINS[r < 0.62 ? 0 : r < 0.91 ? 1 : 2];
-}
 
 // Одна и та же кривая для верхней поверхности, коллизии и точек сбора.
 // t вдоль ветки, s поперёк от −1 до +1.
@@ -163,20 +152,14 @@ export function groveLayout(cx, cz, ground) {
         });
       }
       nodes.push({
-        id: b.tier % 2 ? 'twig' : 'bellfruit',
-        count: b.tier % 2 ? 3 : 1,
+        id: 'twig',
+        count: 3,
         pos: branchPoint(b, 0.34, -0.53),
         tree: id,
       });
     }
   }
-  trees.forEach((tree, id) => {
-    spreadForks(tree, id);
-    for (const b of tree.forks)
-      if (b.jumpTo) {
-        nodes.push({ id: 'bellfruit', count: 1, tree: id, pos: branchPoint(b.jumpTo, 0.963, 0.48) });
-      }
-  });
+  trees.forEach((tree, id) => spreadForks(tree, id));
   const mother = trees[0];
 
   for (const b of mother.arms.slice(9)) {
@@ -199,7 +182,6 @@ export function groveLayout(cx, cz, ground) {
         size: 3.9 + 0.55 * cos(b.tier + t),
       });
     }
-    nodes.push({ id: 'bellfruit', count: 1, tree: 0, pos: branchPoint(b, 0.25, 0.5) });
   }
   const blooms = BLOOMS.map((h) => {
     const arm = mother.arms.find((b) => Math.abs(b.y - mother.y - h) < 0.01);

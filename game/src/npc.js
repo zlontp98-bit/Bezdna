@@ -226,7 +226,7 @@ export class Settlement {
     const name = 'Борода, строитель', acts = [];
     let text;
     if (this.state === 'none') {
-      text = `За ${cost} брёвен я построю дом с мастерской. Бочки с ромбом ищи у троп. Внутри найдёшь Глуб и катушки для исследований.`;
+      text = `За ${cost} брёвен я построю дом с мастерской. Бочки с ромбом ищи у троп. Внутри найдёшь Глуб для исследований.`;
       acts.push({ label: `Построить дом: ${cost} 🪵 (есть ${have})`, can: have >= cost, run: () => this.accept() });
     } else if (this.state === 'building') text = `Строю, не отвлекай! Осталось ${this.left()} с.`;
     else if (this.hall === 'building') text = `Зал гильдии строим! Осталось ${this.hallLeft()} с. Леса не трогай.`;

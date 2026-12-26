@@ -48,3 +48,43 @@
   #workshop small {letter-spacing:.7px}
   #workshop section {padding:4px 8px}
 }
+
+/* паутина изучения */
+#workshop.web {width:min(800px,96vw);height:min(560px,95vh)}
+#workshop.web section {display:flex;gap:12px;overflow:hidden;padding:2px 14px}
+#workshop .threads {position:relative;flex:1;min-width:0;min-height:0}
+#workshop .threads svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#workshop .threads path {fill:none;vector-effect:non-scaling-stroke;stroke-width:2.5}
+#workshop path.ring {stroke:#b9e6e01f;stroke-width:1.3}
+#workshop path.open {stroke:#6fd8bb}
+#workshop path.free {stroke:#ffcf6e;stroke-dasharray:6 5}
+#workshop path.shut {stroke:#7f94a266;stroke-dasharray:2 6}
+#workshop .hub,#workshop .node {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center}
+#workshop .hub {left:50%;top:50%;width:58px;height:58px;border-radius:50%;background:radial-gradient(#3d6b66,#152b38);border:2px solid #8ce5ce;box-shadow:0 0 22px #6fd8bb55}
+#workshop .hub img {width:42px;height:42px}
+#workshop .node {width:58px;min-width:0;min-height:0;padding:0;background:none;border-radius:12px}
+#workshop .node i {display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#152a36;border:2px solid #7f94a2}
+#workshop .node img {width:30px;height:30px}
+#workshop .node span {position:absolute;top:100%;margin-top:1px;font-size:10px;line-height:1.05;white-space:nowrap;color:#dcebe9;text-shadow:0 1px 3px #0b1626,0 0 4px #0b1626}
+#workshop .node.open i {border-color:#6fd8bb;background:#1d4745}
+#workshop .node.free i {border-color:#ffcf6e;background:#4d3f2b;box-shadow:0 0 14px #ffc45c88}
+#workshop .node.shut img {filter:grayscale(1);opacity:.5}
+#workshop .node.shut span {color:#91a5ad}
+#workshop .node[aria-pressed=true] i {outline:2px solid #fff3cf;outline-offset:2px}
+#workshop.web article {flex:none;width:200px;flex-direction:column;align-items:flex-start;gap:8px;align-self:stretch;overflow-y:auto}
+#workshop.web article button {width:100%;margin:auto 0 0;flex:none}
+@media (max-height:440px) {
+  #workshop.web footer {padding:5px 14px 6px}
+  #workshop.web .hub {width:46px;height:46px}
+  #workshop.web .hub img {width:34px;height:34px}
+  #workshop.web .node i {width:36px;height:36px}
+  #workshop.web .node img {width:25px;height:25px}
+  #workshop.web .seal {width:42px;height:42px}
+  #workshop.web .seal img {width:34px;height:34px}
+}
+@media (max-width:520px) {
+  #workshop.web {height:min(685px,94vh)}
+  #workshop.web section {flex-direction:column;padding:2px 8px}
+  #workshop.web article {display:grid;width:auto;grid-template-columns:44px auto;align-self:auto;min-height:150px}
+  #workshop .node span {white-space:normal;width:66px;text-align:center}
+}

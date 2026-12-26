@@ -6,7 +6,7 @@ import { propMaterial } from './flora.js';
 import { groundAt, rockAt, climbRockAt, addCyl, addBox, removeSolid } from './solids.js';
 import { TUNNELS, tunC, LAKE } from './terrain.js';
 import { caveProgress } from './cave.js';
-import { ITEMS } from './inventory.js';
+import { ITEMS, RETIRED } from './inventory.js';
 import { ST } from './player.js';
 import { U, GLOW_N } from './shaders.js';
 import { loadGLB } from './glb.js';
@@ -24,7 +24,8 @@ const PACK_WAIT = 5 * 60000;
 // Всё, что игрок поставил (огоньки, верёвки, стрелки мелом, полки), и остаток в каждом рюкзаке — в bezdna.starter.
 
 export const STARTER_IDS = ['glow_pebble', 'dried_berries', 'rope_coil', 'grip_resin', 'miners_chalk', 'shelf_spore', 'firefly_amber'];
-const WEIGHTS = [25, 23, 16, 14, 12, 7, 3];
+// Эти семь вещей убраны из игры (26.12): в рюкзаках теперь обычные припасы. Код вещей оставлен для тех, у кого они уже есть.
+const PACK = [[25, { log: 8 }], [25, { stone: 8 }], [20, { berry: 4 }], [15, { glub: 4 }], [10, { dust: 3 }], [5, { gear: 1 }]];
 const SECOND = 0.35;                  // вторая находка в рюкзаке — с такой вероятностью
 export const TUNE = {
   throwV: 11, glowMax: 4, glowFade: 1.2,
@@ -248,7 +249,6 @@ export class Starter {
     this.models = { camp, moss };
     // восстановить поставленное
     for (const g of this.S.glows) this.addGlow(g, false);
-    if (this.S.demoAt) this.addGlow({ ...this.S.demoAt, demo: true }, false);
     for (const r of this.S.ropes) this.addRope(r, false);
     for (const a of this.S.arrows) this.addArrow(a, false);
     for (const sh of this.S.shelves) this.addShelf(sh, false);
@@ -358,12 +358,6 @@ export class Starter {
     else this.deep.extraLights = [...(this.deep.extraLights || []), e];
     this.player.addCollider({ x: p.x, z: p.z, r: 0.45, y0: p.y - 0.3, y1: p.y + 1.3 });
     this.rems.push(r);
-    // демонстрационный камешек: светится на уступе ниже первого рюкзака, в начале хода B
-    if (sp.id === 'lake' && !this.S.demo) {
-      const d = this.spotPos({ tun: 1, t: 17, w: 2.5 });
-      this.S.demo = true;
-      if (d) this.addGlow({ x: d.x, y: d.y + 0.04, z: d.z, demo: true }, true);
-    }
   }
   setFlap(r, k) {
     if (!r.flap || !r.anim) return;
@@ -376,16 +370,14 @@ export class Starter {
   }
   // что лежит в рюкзаке: записываем при первом открытии, до того как вещи попадут в инвентарь
   roll(id) {
-    if (id === 'lake') return { glow_pebble: 2, dried_berries: 1 };
-    const pick = (skip) => {
-      let sum = 0; WEIGHTS.forEach((w, i) => { if (i !== skip) sum += w; });
-      let r = Math.random() * sum;
-      for (let i = 0; i < WEIGHTS.length; i++) { if (i === skip) continue; if ((r -= WEIGHTS[i]) < 0) return i; }
-      return 0;
+    if (id === 'lake') return { ration: 1, berry: 4 };
+    const pick = (list) => {
+      let r = Math.random() * list.reduce((sum, [w]) => sum + w, 0);
+      return list.find(([w]) => (r -= w) < 0) || list[0];
     };
-    const a = pick(-1), out = { [STARTER_IDS[a]]: 1 };
-    if (Math.random() < SECOND) out[STARTER_IDS[pick(a)]] = 1;
-    if (id.startsWith('valley-')) out.glub = 2;
+    const a = pick(PACK), out = { ...a[1] };
+    if (Math.random() < SECOND) Object.assign(out, pick(PACK.filter((x) => x !== a))[1]);
+    if (id.startsWith('valley-')) out.glub = (out.glub || 0) + 2;
     return out;
   }
   refreshPack(r, now) {
@@ -406,6 +398,8 @@ export class Starter {
     if (st?.ready) return this.toast(this.remHint);
     if (!st) { st = this.S.rem[r.id] = { opened: true, left: this.roll(r.id) }; this.save(); }
     if (!r.opened) { r.opening = true; r.t = 0; r.opened = true; sfx('bag', 0.95); }
+    // рюкзак открыли раньше, а вещь с тех пор убрали: заменяем припасами
+    if (Object.keys(st.left).some((id) => RETIRED.has(id))) st.left = this.roll(r.id);
     const got = [], left = [];
     for (const id of Object.keys(st.left)) {
       const n = st.left[id], over = this.inv.add(id, n);

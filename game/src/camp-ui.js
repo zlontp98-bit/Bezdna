@@ -1,19 +1,23 @@
 import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline, BAG, HOT, ITEMS, durability, PICK_MAX, REPAIR } from './inventory.js';
 import { bindDrag } from './drag.js';
+import { CATS } from './craft.js';
 import { RULES } from './world.js';
-import { remaining } from './survival.js';
+import { DEPLOY, remaining } from './survival.js';
+import { FIRE } from './storage.js';
 import { UW } from './underworld.js';
 
-const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик' };
+const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик', bench: 'Верстак', furnace: 'Печь', campfire: 'Костёр' };
+const PLACED = { stash: 'Сундук установлен · ' + BAG + ' ячеек', bench: 'Верстак стоит · подойди, чтобы изучать', furnace: 'Печь стоит · положи брёвна и подожги', campfire: 'Костёр сложен · положи брёвна и подожги' };
 const count = (slots) => slots.filter(Boolean).length;
 const depth = (y) => Math.round(y) + ' м';
 
 export class CampUI {
-  constructor({ survival, view, craft, respawn, toast }) {
-    Object.assign(this, { survival, view, craft, respawn, toast });
+  constructor({ survival, view, craft, respawn, toast, research }) {
+    Object.assign(this, { survival, view, craft, respawn, toast, research });
     this.inv = survival.inv;
     this.selected = 'bedroll';
+    this.cat = ''; // раздел крафта, '' — все
     const d = (this.dialog = document.getElementById('campPanel'));
     d.addEventListener('cancel', (e) => {
       if (survival.state.death) e.preventDefault();
@@ -71,8 +75,9 @@ export class CampUI {
     if (me && out.op === 'place' && obj && obj.kind !== 'lostpack') {
       sfx('build', 0.73);
       if (obj.kind === 'bedroll') this.rename(obj);
-      else this.toast('Сундук установлен · ' + BAG + ' ячеек');
+      else this.toast(PLACED[obj.kind]);
     }
+    if (me && out.op === 'fire' && !out.why) sfx(obj.lit ? 'build' : 'bag', 0.6);
     if (me && out.op === 'fold' && out.gone) {
       this.dialog.close();
       this.toast('Предмет возвращён в рюкзак');
@@ -112,16 +117,20 @@ export class CampUI {
     const d = this.dialog;
     const top = this.open ? d.querySelector('.cards')?.scrollTop || 0 : 0;
     const repair = this.inv.wornPick;
-    const pinned = ['bedroll', 'stash', 'pickaxe', 'hammer', 'axe', 'rope_coil'];
+    const pinned = ['bedroll', 'stash', 'bench', 'furnace', 'campfire', 'pickaxe', 'hammer', 'axe'];
     const rank = ({ what }) => (pinned.includes(what) ? pinned.indexOf(what) : pinned.length);
-    const rows = this.craft.list().sort((a, b) => rank(a) - rank(b));
+    const all = this.craft.list().sort((a, b) => rank(a) - rank(b));
     if (repair >= 0)
-      rows.unshift({
+      all.unshift({
         what: 'repair',
+        cat: 'tool',
         name: 'Ремонт',
         icon: iconHtml('pickaxe'),
         can: !!this.inv.planExchange(REPAIR, {}).slots,
       });
+    const cats = Object.keys(CATS).filter((c) => all.some((r) => r.cat === c));
+    if (!cats.includes(this.cat)) this.cat = '';
+    const rows = this.cat ? all.filter((r) => r.cat === this.cat) : all;
     const row = rows.find((r) => r.what === (selected || this.selected)) || rows[0];
     const id = (this.selected = row.what),
       fixing = id === 'repair';
@@ -143,6 +152,7 @@ export class CampUI {
       'Базовый крафт',
       '',
       `
+      <nav class="cats">${['', ...cats].map((c) => `<button data-cat="${c}" aria-pressed="${c === this.cat}">${CATS[c] || 'Всё'}</button>`).join('')}</nav>
       <div class="bench">
         <div class="cards">${rows.map((r) => `<button data-id="${r.what}" aria-pressed="${row === r}" class="${r.can ? 'ready' : ''}">${r.icon}<span>${r.name}</span></button>`).join('')}</div>
         <div class="detail">
@@ -164,6 +174,12 @@ export class CampUI {
     grid.scrollTop = top;
     const active = grid.querySelector('[aria-pressed=true]');
     if (!selected || (!top && active.offsetTop > grid.offsetHeight)) active.scrollIntoView({ block: 'nearest' });
+    for (const b of d.querySelectorAll('.cats button'))
+      b.onclick = () => {
+        this.cat = b.dataset.cat;
+        grid.scrollTop = 0;
+        this.recipes();
+      };
     for (const b of grid.children) b.onclick = () => this.recipes(b.dataset.id);
     d.querySelector('.make').onclick = () => {
       if (fixing) {
@@ -175,7 +191,7 @@ export class CampUI {
       }
       if (!this.craft.canMake(id)) return;
       this.craft.make(id);
-      if (id === 'stash' || id === 'bedroll') {
+      if (DEPLOY.includes(id)) {
         const i = this.inv.slots.findIndex((s) => s?.id === id);
         if (i < 0) return;
         if (i < HOT) this.inv.active = i;
@@ -206,10 +222,31 @@ export class CampUI {
       if (this.survival.isMine(t)) this.rename(t);
       else this.toast('Чужой спальник. Возродиться на нём может только хозяин');
     }
+    else if (t.kind === 'bench') this.workbench(t);
     else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
   }
   remove(obj) {
     if (!this.survival.packUp(obj)) this.dialog.querySelector('.note').textContent = 'Нужна свободная ячейка в рюкзаке';
+  }
+  workbench(obj) {
+    sfx('page');
+    this.show(
+      'bench',
+      'Дом у луча',
+      this.survival.isMine(obj) ? label.bench : 'Чужой верстак' + (obj.who ? ' · ' + obj.who : ''),
+      iconHtml('bench'),
+      `<p>Изучай новые рецепты за Глуб. Изученное сразу появится в крафте.</p>
+      <p class="note" role="status"></p>
+      <footer>${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
+      <button class="make">Крафт</button><button class="gold study">Изучение</button></footer>`
+    );
+    const d = this.dialog, fold = d.querySelector('.fold');
+    if (fold) fold.onclick = () => this.remove(obj);
+    d.querySelector('.make').onclick = () => this.openCraft();
+    d.querySelector('.study').onclick = () => {
+      d.close();
+      this.research();
+    };
   }
   rename(obj) {
     this.show(
@@ -248,10 +285,12 @@ export class CampUI {
   }
   contents(obj, message = '') {
     this.box = obj;
+    const fire = FIRE[obj.kind];
+    this.survival.burn(obj);
     const pack = obj.kind === 'lostpack',
       d = this.dialog;
     const cells = (slots, deposit) =>
-      `<div class="slots ${slots.length === BAG ? 'box' : 'carry'}">${slots
+      `<div class="slots ${deposit ? 'carry' : 'box'}">${slots
         .map(
           (
             s,
@@ -264,23 +303,24 @@ export class CampUI {
     this.show(
       'storage',
       pack ? obj.area + ' · ' + depth(obj.y) : obj.kind === 'cargo' ? 'Подъёмник' : 'Дом у луча',
-      this.survival.isMine(obj) ? label[obj.kind] : (pack ? 'Рюкзак' : 'Чужой сундук') + (obj.who ? ' · ' + obj.who : ''),
+      this.survival.isMine(obj) ? label[obj.kind] : (pack ? 'Рюкзак' : obj.kind === 'stash' ? 'Чужой сундук' : label[obj.kind] + ' соседа') + (obj.who ? ' · ' + obj.who : ''),
       iconHtml(obj.kind === 'cargo' ? 'stash' : obj.kind),
       `
-      <div class="sub">${pack ? 'На месте гибели' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
+      <div class="sub">${pack ? 'На месте гибели' : fire ? '<b class="burning"></b>' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
       ${cells(obj.slots, false)}
       <div class="sub">С собой <span>${count(this.inv.slots)} / ${this.inv.slots.length}</span></div>
       ${cells(this.inv.slots, true)}
       <p class="note" role="status"></p><footer>
-        ${this.survival.canFold(obj) ? '<button class="fold">Убрать сундук</button>' : ''}
+        ${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
+        ${fire ? `<button class="light">${obj.lit ? 'Погасить' : 'Поджечь'}</button>` : ''}
         <button class="gold take" ${count(obj.slots) ? '' : 'disabled'}>Забрать всё</button>
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
+      message || (fire ? 'Перетащи сюда брёвна и подожги. Из каждого бревна выйдет уголь.' : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
-        d.querySelector('.note').textContent = put ? 'В ящике нет места' : 'Освободи место в рюкзаке';
+        d.querySelector('.note').textContent = put ? (fire && !['log', 'coal'].includes(this.inv.slots[i]?.id) ? 'Сюда кладут только дерево' : 'Здесь нет места') : 'Освободи место в рюкзаке';
       } else this.moved(obj);
     };
     for (const b of d.querySelectorAll('[data-i]')) {
@@ -291,6 +331,22 @@ export class CampUI {
     d.querySelector('.take').onclick = () => transfer('all', false);
     const fold = d.querySelector('.fold');
     if (fold) fold.onclick = () => this.remove(obj);
+    if (!fire) return;
+    d.querySelector('.light').onclick = () => this.survival.fire(obj, !obj.lit);
+    // пока окно открыто, числа меняются на глазах; ячейки пересобираем, только если сменились предметы
+    const look = () => obj.slots.map((s) => s?.id).join() + !!obj.lit, seen = look();
+    const tick = () => {
+      this.survival.burn(obj);
+      if (look() !== seen) {
+        if (!d.querySelector('.dragItem')) this.contents(obj);
+        return;
+      }
+      const logs = obj.slots.reduce((n, s) => n + (s?.id === 'log' ? s.n : 0), 0), sec = Math.ceil((logs * fire.ms) / 1000);
+      d.querySelector('.burning').textContent = !obj.lit ? 'Не горит' : 'Горит · ещё ' + (sec < 60 ? sec + ' с' : Math.ceil(sec / 60) + ' мин');
+      obj.slots.forEach((s, i) => s && (d.querySelector(`.box [data-i="${i}"] b`).textContent = s.n > 1 ? s.n : ''));
+    };
+    tick();
+    this.interval = setInterval(tick, 500);
   }
   death() {
     const { area, y, pack } = this.survival.state.death;

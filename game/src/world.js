@@ -7,10 +7,10 @@
 // Решает «мир» (authority). Сейчас это LocalAuthority прямо в игре; потом его место займёт
 // сервер, а код игры не изменится: он и сейчас ничего не меняет сам, только просит и слушает.
 
-import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
+import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, reachable, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
-import { campRule, applyCamp } from './storage.js';
+import { BENCH, campRule, applyCamp } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -47,22 +47,21 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
-    bedroll: { name:'Спальник', cost:{ fiber:2, log:1 } },
-    stash: { name:'Сундук', cost:{ log:4 } },
-    axe: { name:'Топор', cost:{ stone:2 } },
+    bedroll: { name:'Спальник', cat:'camp', cost:{ log:3 } },
+    stash: { name:'Сундук', cat:'camp', cost:{ log:4 } },
+    bench: { name:'Верстак', cat:'camp', cost:{ log:20, glub:10 } },
+    furnace: { name:'Печь', cat:'camp', cost:{ stone:20, log:5 } },
+    campfire: { name:'Костёр', cat:'camp', cost:{ log:5 } },
+    door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
+    bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
+    axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
     ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
-      .map(([id, s]) => [id, { name: s.name, cost: s.recipe, study: true } ])),
-    spring: { name: 'Прыгучий гриб', cost: { shroom: 1, fiber: 1 } },
-    sail: { name: 'Пузырь-парус', cost: { fiber: 2, jelly: 1 } },
-    echo: { name: 'Эхо-семя', cost: { pollen: 1, dust: 1 } },
-    rope_coil: { name: 'Моток верёвки', cost: { fiber: 3 } },
-    shelf_spore: { name: 'Спора полочного гриба', cost: { shroom: 2, dust: 1 } },
-    grip_resin: { name: 'Липкая смола', cost: { jelly: 1, shroom: 1 } },
-    pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
+      .map(([id, s]) => [id, { name: s.name, cat: s.cat, cost: s.recipe, study: true } ])),
+    pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 2 } },
     charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 } },
-    spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
-    hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
-    log:     { name: 'Бревно', cost: { twig: 3 } },
+    spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 2, stone: 1 } },
+    hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
+    log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
   // постройки: цена и время стройки
   // дом (уровень 1) и его улучшение до мастерской (уровень 2): ресурсы снимает игра, мир проверяет порядок
@@ -118,6 +117,7 @@ class LocalAuthority {
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
+    this.campNow = () => this.camp; // у гостя верстак стоит в мире хозяина (World)
     this.salvage = { sites: {}, paid: false };
     this.bombs = []; this.bombNext = 1; // горящие заряды; живут секунды, в память не пишем
     this.isOnline = (id) => id === me || String(id).startsWith('bot:'); // чей дом можно ломать: хозяин сейчас в игре
@@ -202,7 +202,9 @@ class LocalAuthority {
       return;
     }
     if (ev.type === 'workshop') {
-      const level = workshopLevel(this.built, now, RULES.build);
+      // за верстаком дома доступно всё первого уровня; зал гильдии открывает остальное
+      const bench = ev.bench && ev.action === 'research' && this.campNow().objects.some((o) => o.kind === BENCH);
+      const level = Math.max(workshopLevel(this.built, now, RULES.build), bench ? 1 : 0);
       if (!level) return;
       const what = ev.what;
       if (ev.action === 'recycle') {
@@ -211,7 +213,7 @@ class LocalAuthority {
         emit({ type: 'recycled', what, reward, by: this.me });
       } else if (ev.action === 'research') {
         const study = STUDIES[what], known = this.known[this.me] || [];
-        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what)) return;
+        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what) || !reachable(what, known)) return;
         if (!this.inv.exchange(study.cost, {})) return;
         this.known[this.me] = [...known, what];
         this.save();
@@ -405,7 +407,7 @@ class LocalAuthority {
       if (ev.what === 'door') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
-      return done({ type: 'bChanged', piece: B.pack(p), cost: { ...A.cost } });
+      return done({ type: 'bChanged', piece: B.pack(p), cost: ev.item && RULES.recipes[ev.what] ? { [ev.what]: 1 } : { ...A.cost } }); // готовая вещь из рюкзака или сразу из дерева
     }
     if (ev.type === 'bDemolish') {
       const fall = B.collapseAfter(all, [p.id]);
@@ -463,6 +465,7 @@ export class World {
     this.offset = 0; // поправка к часам телефона; сервер пришлёт свою
     this.listeners = [];
     this.auth = new LocalAuthority(store, me, inv);
+    this.auth.campNow = () => this.camp;
     this.link = null;   // игра вместе, мы гость: куда слать общие события (хозяину)
     this.shared = null; // мы гость: общий мир хозяина (то, что он прислал, и все изменения после)
     this.onOut = null;  // игра вместе, мы хозяин: каждое решение мира — ещё и гостям

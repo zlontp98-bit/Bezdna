@@ -68,7 +68,7 @@ export class Temple {
       toast(s.bits === 3 ? 'Врата сокровищницы открылись!' : 'Печать зажжена · 1/2');
     } else if (t.chest) {
       if (!s.left) sfx('chest');
-      const { left } = inv.collect(s.left ?? { glub: 12, gear: 2, rope_coil: 1, grip_resin: 1 });
+      const { left } = inv.collect(s.left ?? { glub: 16, gear: 2, ration: 2 });
       if (Object.keys(left).length) {
         s.left = left;
         toast('Освободи место · Остаток в сундуке');

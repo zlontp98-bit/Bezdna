@@ -52,6 +52,7 @@ import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
 import { GameMap } from './map.js';
 import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
+import { UpdateNotice } from './updated.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
@@ -72,6 +73,8 @@ function flushStore() {
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
 // ?as=имя — отдельное сохранение в этой вкладке (проверка игры вместе в двух вкладках одного браузера)
+// до первых записей в память: так видно, играли ли здесь раньше
+const notice = window.BezdnaApp ? new UpdateNotice(localStorage, window.BezdnaApp.version()) : null;
 const NS = new URLSearchParams(location.search).get('as');
 // сервер с ботами — тоже отдельное сохранение (servers.js); в гостях у друга свой сервер не открываем
 const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость перезапускает игру уже в его мире
@@ -307,14 +310,15 @@ async function build() {
   survival = new Survival(inv, world);
   expedition.onValley = (grove) => plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
-    ...expedition.nodes.filter((n) => n.patch).map((n) => [n.pos[0], n.pos[2], 1.2]),
+    ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
     ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
     ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
   ] });
   bombs = new Bombs({ scene: travelers, player, inv, world, toast, bots: () => bots, hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bomb'); } });
   campView = new CampView(travelers, survival, base, player);
-  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
+  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
+  base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
   gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
@@ -406,6 +410,7 @@ function showTalk(src) {
   const d = src === 'board' ? town.boardDialog() : src === 'heart' ? base.heartDialog() : src === 'lift' ? lift.dialog() : town.dialog();
   talkOpen = src;
   setCls('talk', 'show', true);
+  setCls('talkActs', 'two', d.acts.length > 3); // четыре кнопки — в два столбца, чтобы все были видны
   setText('talkName', d.name); setText('talkText', d.text);
   const pr = $('talkProg');
   if (pr.hidden !== (d.prog === undefined)) pr.hidden = d.prog === undefined;
@@ -1419,6 +1424,7 @@ requestAnimationFrame(() => setTimeout(async () => {
       $('confirmText').textContent = `Сервер «${server.name}» начнётся заново: пропадут твои вещи и постройки на нём и дома ботов. Твой обычный мир не изменится.`;
     }
     if (location.hash === '#play' || (takeEnter() && !coopError)) start();
+    else if (!coopDialog.open) notice?.show($('updatedDialog'));
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;
