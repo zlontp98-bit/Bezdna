@@ -15,6 +15,7 @@ import { smoothstep, fbm } from './noise.js';
 import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
 import { bindGrid, sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
+import { inLiftMouth } from './lift-plan.js';
 const UW_JX = -64;   // стык с главной локацией (underworld.js JX)
 
 // Пещера одна на всех: seed выбран заранее, проверен ботом (все узлы проходятся пешком)
@@ -102,6 +103,8 @@ function caveSpace(x, z, y) {
 // стены — влажный камень, пол — крошка, верх глыб — корка; в щелях темнее (AO по полю);
 // пятнами светятся прожилки (маска cave-veins). Свет — слабый общий, фонарь героя и красное зарево ямы (applyFog).
 // У устьев туннелей светлее: туда ещё доходит свет из шахты (стык с трубой tunnels.js).
+// та же порода — для станции и ствола «Подъёмника» (lift-view.js)
+export const caveRock = () => (material ||= caveMaterial());
 function caveMaterial() {
   const ld = new THREE.TextureLoader(), tx = (f) => { const t = ld.load('./assets/minegen/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   return mat({
@@ -361,6 +364,7 @@ export function* mineParts(W, J) {
     const cx = (pos[a] + pos[b1] + pos[c1]) / 3, cy = (pos[a + 1] + pos[b1 + 1] + pos[c1 + 1]) / 3, cz = (pos[a + 2] + pos[b1 + 2] + pos[c1 + 2]) / 3;
     if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz, Math.max(pos[a + 1], pos[b1 + 1], pos[c1 + 1]))) continue;
     if (cx > UW_JX + 6 && cy < -335 && Math.abs(cz + 205) < 30) continue;   // конец нижнего хода: дальше щель главной локации (underworld.js)
+    if (inLiftMouth(cx, cy, cz)) continue;   // сюда выходит штольня станции «Подъёмника»
     const key = Math.floor((cx - b.x[0]) / CHUNK) + ',' + Math.floor((cy - b.y[0]) / CHUNK) + ',' + Math.floor((cz - b.z[0]) / CHUNK);
     let l = buckets.get(key); if (!l) buckets.set(key, l = []);
     l.push(idx[t], idx[t + 1], idx[t + 2]);

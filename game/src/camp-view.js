@@ -55,6 +55,14 @@ function equipment(kind) {
     gem.setIndex(Array.from({ length: gem.attributes.position.count }, (_, i) => i));
     part(gem, gold, 0, 0.236, 0.13, 0.28, 0.05, 0.43);
     part(gem, iron, 0, 0.26, 0.13, 0.14, 0.04, 0.22);
+  } else if (kind === 'cargo') {
+    box(dark, 0, 0.34, 0, 1.3, 0.68, 0.62);
+    for (let i = 0; i < 3; i++) box(i % 2 ? 0x1f6a70 : 0x23737a, 0, 0.12 + 0.22 * i, 0, 1.33, 0.2, 0.65);
+    box(gold, 0, 0.7, 0, 1.36, 0.06, 0.68);
+    for (const x of [-0.6, 0, 0.6]) box(0xd78142, x, 0.35, 0, 0.1, 0.72, 0.7);
+    box(gold, 0, 0.48, 0.36, 0.24, 0.24, 0.05);
+    box(0x55efcf, 0, 0.48, 0.39, 0.1, 0.1, 0.03, Math.PI / 4);
+    part(roll, 0xe0c9a0, -0.32, 0.79, 0, 0.12, 0.62, 0.12, Math.PI / 2);
   } else if (kind === 'stash') {
     box(dark, 0, 0.36, 0, 1.21, 0.76, 0.72);
     for (let i = 0; i < 4; i++) box(i % 2 ? 0xb76830 : 0xd18843, 0, 0.095 + 0.18 * i, 0, 1.24, 0.163, 0.75);
@@ -146,7 +154,7 @@ export class CampView {
       if (ev.type !== 'bRemoved') return;
       // После сноса пола опускаем вещи на оставшуюся опору.
       for (const o of survival.objects) {
-        if (o.kind === 'lostpack' && o.y > -350) continue;
+        if (o.kind === 'cargo' || (o.kind === 'lostpack' && o.y > -350)) continue;
         const y = groundAt(o.x, o.z, o.y);
         if (y < o.y - 0.05 && y > -560) o.y = y;
       }
@@ -220,6 +228,7 @@ export class CampView {
     const t = this.target;
     if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить сундук');
     if (t?.kind === 'lostpack') return 'Забрать рюкзак';
+    if (t?.kind === 'cargo') return 'Грузовой ящик';
     return t?.name || ITEMS[t?.kind]?.name || '';
   }
 }

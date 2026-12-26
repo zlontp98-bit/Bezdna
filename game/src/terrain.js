@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { fbm, smoothstep, clamp, hash2 } from './noise.js';
 import { U, mat, LITE } from './shaders.js';
+import * as LIFT from './lift-plan.js';
 
 const TAU = Math.PI * 2;
 
@@ -122,6 +123,10 @@ function mouthFloor(T, t, w, f) {
 const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в стену чуть раньше, чем видна скала (стены неровные, выступы до 1.2 м)
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
+  if (liftSpace && x > 125 && x < 174 && z > -205 && z < -6) {
+    const height = liftSpace(x, z, y);
+    if (height !== undefined) return height;
+  }
   if (sideFloor && y < -415) {
     const height = sideFloor(x, z, y);
     if (height !== undefined) return height;
@@ -149,9 +154,10 @@ export function terrainAt(x, z, y) {
   if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
-let mineSpace = null, uwSpace = null;
+let mineSpace = null, uwSpace = null, liftSpace = null;
 let sideFloor, sideWater;
 export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }
+export function setLiftSpace(fn) { liftSpace = fn; }
 export function setMineSpace(fn) { mineSpace = fn; }
 export function setUwSpace(fn) { uwSpace = fn; }
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
@@ -1039,6 +1045,29 @@ function buildCragPatch(scene, material) {
   scene.add(mesh);
 }
 
+// Земля вокруг ствола «Подъёмника»: кольцо по точной высоте вместо вырезанных ячеек сетки.
+function buildLiftApron(scene, material) {
+  const rr = [LIFT.RS + 0.1, 4.6, 6, 7.5, 9, 10.5], SEG = 40, n = new THREE.Vector3();
+  const pos = [], nor = [], idx = [];
+  rr.forEach((r, k) => {
+    for (let i = 0; i <= SEG; i++) {
+      const a = (i / SEG) * TAU, x = LIFT.X + Math.cos(a) * r, z = LIFT.Z + Math.sin(a) * r;
+      pos.push(x, heightAt(x, z) + (k === rr.length - 1 ? -0.03 : 0.02), z);
+      normalAt(x, z, n, 1.5);
+      nor.push(n.x, n.y, n.z);
+      if (k && i) { const d = pos.length / 3 - 1, c = d - 1, b = d - SEG - 1, a1 = b - 1; idx.push(a1, b, c, b, d, c); }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+  g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, material);
+  mesh.matrixAutoUpdate = false;
+  scene.add(mesh);
+}
+
 // Лента русла: узкая полоса рельефа вдоль ручья, построенная по точной высоте heightAt.
 // По краям она лежит на сетке, в середине — повторяет врезанное русло.
 function buildChannelStrips(scene, material) {
@@ -1400,6 +1429,11 @@ export function buildTerrain(scene, prepareWater) {
   back.uniforms = rockMat.uniforms; back.side = THREE.BackSide;
   rockMat.userData.back = back;
   const SECT = 8, per = COLS / SECT;
+  // расстояние от оси «Подъёмника» до ячейки сетки (по ближайшей точке ячейки)
+  const r0 = (ri, col) => {
+    const r = Math.hypot(LIFT.X, LIFT.Z), a = angDiff(Math.atan2(LIFT.Z, LIFT.X), (col / COLS) * TAU), da = TAU / COLS;
+    return Math.hypot(Math.max(radii[ri] - r, r - radii[ri + 1], 0), Math.max(-a, a - da, 0) * r);
+  };
   const n = new THREE.Vector3();
   for (let s = 0; s < SECT; s++) {
     const pos = new Float32Array(ROWS * (per + 1) * 3);
@@ -1425,6 +1459,7 @@ export function buildTerrain(scene, prepareWater) {
         const a = ri * (per + 1) + ci, b = a + 1, c = a + per + 1, d = c + 1;
         const col = s * per + ci;
         if (wallPatch && ri >= wallPatch.firstRow && ri < wallPatch.lastRow && col >= wallPatch.firstCol && col < wallPatch.lastCol) continue;
+        if (r0(ri, col) < LIFT.RS) continue;   // ствол «Подъёмника»: землю вокруг рисует buildLiftApron
         if (inTunnelBand(ri, col)) continue;   // стену у входа в туннель рисует tunnels.js (с аркой)
         idx.push(a, b, c, b, d, c);
       }
@@ -1441,6 +1476,7 @@ export function buildTerrain(scene, prepareWater) {
   if (wallPatch) buildWaterfallWall(scene, material);
   buildChannelStrips(scene, material);
   buildCragPatch(scene, material);
+  buildLiftApron(scene, material);
   for (const P of PATCHES) buildPatchMesh(scene, material, P);
   bakeHeightTexture();
 }
