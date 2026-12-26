@@ -190,6 +190,7 @@ const CSS = `
 #bCross::before { left: 10px; top: 0; width: 2px; height: 22px; } #bCross::after { top: 10px; left: 0; height: 2px; width: 22px; }
 #bInfo { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 14px; border-radius: 12px; font-size: 14px; text-align: center; max-width: 70vw; pointer-events: none; }
 #bInfo b { color: var(--accent); } #bInfo .bad { color: #ff8f8f; } #bInfo .ok { color: #9be59b; }
+#bUi.one { display: block; } #bUi.one #bBar, #bUi.one #bRot { display: none; }
 #bBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(96px, calc(env(safe-area-inset-bottom) + 90px)); display: flex; gap: 4px; padding: 5px; border-radius: 14px; max-width: calc(100vw - 430px); overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
 #bBar::-webkit-scrollbar { display: none; }
 #bBar button { flex: 0 0 auto; width: 58px; height: 64px; border-radius: 10px; background: rgba(255,255,255,.07); border: 2px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10px; line-height: 1.1; padding: 2px; color: #fff; }
@@ -375,7 +376,7 @@ export class Base {
   // ---------- что мешает поставить ----------
   blocked(p) {
     const b = B.bounds(p), pl = this.player.pos;
-    if (this.campBlocked?.(b)) return 'Мешает спальник или сундук';
+    if (this.campBlocked?.(b)) return 'Мешает вещь лагеря: спальник, сундук или печь';
     // герой внутри детали
     const [lx, lz] = B.rot(pl.x - b.x, pl.z - b.z, -b.r);
     if (Math.abs(lx) < b.hx + 0.25 && Math.abs(lz) < b.hz + 0.25 && pl.y + 1.7 > b.y - b.hy && pl.y < b.y + b.hy - 0.05) return 'Ты стоишь на этом месте';
@@ -412,7 +413,12 @@ export class Base {
     const o = camera.position, d = camera.getWorldDirection(new THREE.Vector3()), pl = this.player.pos;
     // что под прицелом (или прямо перед героем)
     const hit = this.rayPiece(o, d);
-    if (!held) {
+    // готовая дверь или решётка в руке ставится и без молотка
+    const ready = !held && B.ADDONS[this.inv.held?.id] ? this.inv.held.id : '';
+    const fits = ready && hit && this.addonFits(ready, hit);
+    this.el.classList.toggle('one', !!ready);
+    if (ready && !fits) this.info(`<b>${B.ADDONS[ready].name}</b><br>${this.addonHint(ready)}`);
+    if (!held && !fits) {
       this.ghost.visible = false; this.showMenu(null);
       // дверь — открыть/закрыть, Сердце — поговорить
       // прицел может упираться в стену за Сердцем или дверью: тогда берём то, что рядом
@@ -424,7 +430,7 @@ export class Base {
       else if (near && near.t === 'heart' && !(this.raid?.p === near && !B.canJoinHeart(this.world.me, near))) { this.act = 'heart'; this.actPiece = near; }
       return;
     }
-    const S = SLOTS[this.slot];
+    const S = this.S = fits ? { id: ready, addon: true, item: true } : SLOTS[this.slot];
     this.rotEl.classList.toggle('show', S.id === 'stairs' || S.id === 'roof' || S.id === 'fnd' || S.id === 'heart');
     if (S.id === 'hammer') {
       this.target = hit;
@@ -442,12 +448,12 @@ export class Base {
       cost = S.addon ? B.ADDONS[S.id].cost : B.cost(S.id,0);
     } else if (S.addon) {
       const A = B.ADDONS[S.id];
-      cost = A.cost;
-      if (hit && (S.id === 'lock' ? hit.door && !hit.door.lock : hit.t === A.on && !(S.id === 'door' ? hit.door : hit.bars))) {
+      cost = S.item ? { [S.id]: 1 } : A.cost;
+      if (hit && this.addonFits(S.id, hit)) {
         cand = { ...hit, [S.id === 'door' ? 'door' : S.id === 'bars' ? 'bars' : 'lock']: S.id === 'bars' ? 1 : { open: false } };
         if (S.id === 'lock') cand.door = { ...hit.door, open: false, lock: { auth: [] } };
         if (!B.privileged(this.world.me, hit.x, hit.z, all)) why = 'Это чужой лагерь';
-      } else why = S.id === 'door' ? 'Наведи на пустой дверной проём' : S.id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка';
+      } else why = this.addonHint(S.id);
     } else {
       cost = B.cost(S.id);
       cand = this.pickSocket(S.id, all, o, d, yaw);
@@ -461,6 +467,8 @@ export class Base {
     this.info(`<b>${name}</b> · ${withIcons(costText(cost))}${S.addon || S.id === 'heart' ? '' : ' · доски'}<br>${why ? `<span class="bad">${withIcons(why)}</span>` : '<span class="ok">Можно ставить — жми ✔</span>'}`);
     this.act = 'build';
   }
+  addonFits(id, p) { return id === 'lock' ? !!p.door && !p.door.lock : p.t === B.ADDONS[id].on && !(id === 'door' ? p.door : p.bars); }
+  addonHint(id) { return id === 'door' ? 'Наведи на пустой дверной проём' : id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка'; }
   info(html) { if (html !== this._info) { this._info = html; this.infoEl.innerHTML = html; } }
 
   // деталь под прицелом: ближайшая, в которую упирается луч, и не дальше REACH от героя
@@ -523,11 +531,11 @@ export class Base {
 
   // ---------- действия ----------
   place() {
-    const S = SLOTS[this.slot];
-    if (!this.on || S.id === 'hammer') return;
+    const S = this.S;
+    if (!S || S.id === 'hammer') return;
     if (!this.cand || this.why) { this.toast('⛔ ' + (this.why || 'Некуда поставить')); return; }
     const c = this.cand;
-    if (S.addon) this.world.send({ type: 'bAddon', id: c.id, what: S.id });
+    if (S.addon) this.world.send({ type: 'bAddon', id: c.id, what: S.id, item: S.item });
     else this.world.send({ type: 'bPlace', p: { t: c.t, x: c.x, y: c.y, z: c.z, r: c.r } });
   }
   toggleDoor() { if (this.actPiece) this.world.send({ type: 'bDoor', id: this.actPiece.id }); }
@@ -539,8 +547,12 @@ export class Base {
     const n = [...this.pieces.values()].filter((p) => p.t !== 'heart' && Math.hypot(p.x - h.x, p.z - h.z) < B.HEART_R).length;
     return {
       name: '❤️ Сердце лагеря',
-      text: `Центр твоей базы. В круге ${B.HEART_R} м строить, улучшать и сносить могут только записанные. Записаться может любой, кто дошёл до Сердца, поэтому закрывай дом на замок.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nПлатить за содержание пока не нужно: это появится вместе с «Сыростью».`,
+      text: `В круге ${B.HEART_R} м строят только записанные. Записаться может любой, кто дошёл до Сердца, поэтому ставь на дверь замок.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nГотовую дверь или решётку возьми в руку и наведи на проём или окно.`,
       acts: [
+        ...['door', 'bars'].map((id) => ({
+          label: `${B.ADDONS[id].name} · ${costText(B.ADDONS[id].cost)}${this.inv.count(id) ? ` (есть ${this.inv.count(id)})` : ''}`,
+          can: !!this.craft?.canMake(id), run: () => this.craft.make(id),
+        })),
         { label: inList ? 'Ты записан ✓' : 'Записаться', can: !inList && B.canJoinHeart(me, h), run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'add' }) },
         { label: 'Очистить список', can: inList, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'clear' }) },
       ],

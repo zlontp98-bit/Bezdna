@@ -309,13 +309,14 @@ async function build() {
   survival = new Survival(inv, world);
   expedition.onValley = (grove) => plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
-    ...expedition.nodes.filter((n) => n.patch).map((n) => [n.pos[0], n.pos[2], 1.2]),
+    ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
     ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
     ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
   ] });
   campView = new CampView(travelers, survival, base, player);
-  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
+  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
+  base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
   gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
@@ -407,6 +408,7 @@ function showTalk(src) {
   const d = src === 'board' ? town.boardDialog() : src === 'heart' ? base.heartDialog() : src === 'lift' ? lift.dialog() : town.dialog();
   talkOpen = src;
   setCls('talk', 'show', true);
+  setCls('talkActs', 'two', d.acts.length > 3); // четыре кнопки — в два столбца, чтобы все были видны
   setText('talkName', d.name); setText('talkText', d.text);
   const pr = $('talkProg');
   if (pr.hidden !== (d.prog === undefined)) pr.hidden = d.prog === undefined;

@@ -1,14 +1,42 @@
 // Вещи, которые стоят в общем мире: сундуки, спальники и рюкзаки погибших.
 // Здесь только правила (их выполняет мир, world.js): кто что может поставить, взять и убрать.
-//   игра → { type: 'camp', op: 'place' | 'put' | 'take' | 'move' | 'bed' | 'fold', … }
+//   игра → { type: 'camp', op: 'place' | 'put' | 'take' | 'move' | 'bed' | 'fire' | 'fold', … }
 //   мир  → { type: 'camp', op, by, obj, gone?, got?, back?, why? }
 // got и back кладёт к себе тот, кто просил (survival.js): рюкзак у каждого свой.
 import { BAG, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
 import { privileged, heartAt } from './build/engine.js';
 
-export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack';
-export const MAX_OWN = 60; // сундуков и спальников на игрока
-const KINDS = [BOX, BED, PACK];
+export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal';
+// Где горит дерево: сколько ячеек и за сколько мс сгорает одно бревно
+export const FIRE = { furnace: { cells: 6, ms: 2000 }, campfire: { cells: 6, ms: 6000 } };
+export const MAX_OWN = 60; // вещей лагеря на игрока
+const KINDS = [BOX, BED, PACK, BENCH, ...Object.keys(FIRE)];
+// куда можно класть вещи и что именно: в огонь — только дерево и уголь
+export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL));
+
+const coalCell = (slots) => {
+  const i = slots.findIndex((s) => s?.id === COAL && s.n < ITEMS[COAL].max);
+  return i >= 0 ? i : slots.indexOf(null);
+};
+// Дерево в печи и костре сгорает в уголь. Считаем по часам мира, когда на огонь смотрят:
+// поэтому он горит и пока игра закрыта. lit — с какого мига горит следующее бревно, 0 — не горит
+export function burn(obj, now) {
+  if (!obj.lit || !FIRE[obj.kind]) return;
+  const { ms } = FIRE[obj.kind], slots = obj.slots;
+  let left = Math.floor((now - obj.lit) / ms);
+  for (;;) {
+    const log = slots.reduce((a, s) => (s?.id === 'log' && (!a || s.n < a.n) ? s : a), null);
+    if (!log) { obj.lit = 0; return; }
+    if (left <= 0) return;
+    let to = coalCell(slots);
+    if (to < 0 && log.n === 1) to = slots.indexOf(log);
+    if (to < 0) { obj.lit = 0; return; } // углю некуда падать — огонь гаснет
+    const k = Math.min(left, log.n, ITEMS[COAL].max - (slots[to]?.id === COAL ? slots[to].n : 0));
+    log.n -= k; left -= k; obj.lit += k * ms;
+    if (!log.n) slots[slots.indexOf(log)] = null;
+    if (slots[to]) slots[to].n += k; else slots[to] = { id: COAL, n: k };
+  }
+}
 
 // Предмет из чужих рук: только известный и не больше стопки
 export function cleanItem(s) {
@@ -27,10 +55,10 @@ export function stow(slots, item, to = -1) {
 }
 
 // Убрать предмет обратно в рюкзак: спальник — только хозяин,
-// пустой сундук — хозяин или тот, кто записан в Сердце, которое его накрывает
+// пустой сундук, печь, костёр и верстак — хозяин или тот, кто записан в Сердце, которое его накрывает
 export function canFold(obj, me, pieces, now) {
   if (obj.kind === BED) return obj.by === me && !((obj.until || 0) > now);
-  if (obj.kind !== BOX || obj.slots.some(Boolean)) return false;
+  if (obj.kind === PACK || !KINDS.includes(obj.kind) || obj.slots?.some(Boolean)) return false;
   return obj.by === me || !!heartAt(obj.x, obj.z, pieces)?.auth?.includes(me);
 }
 
@@ -51,8 +79,9 @@ export function campRule(camp, ev, { me, now, pieces }) {
     } else {
       const deny = (why) => ({ ...base, why, kind: q.kind });
       if (!privileged(me, q.x, q.z, pieces)) return deny('Это чужой лагерь');
-      if (all.filter((o) => o.by === me && o.kind !== PACK).length >= MAX_OWN) return deny('Слишком много сундуков и спальников');
-      if (q.kind === BOX) obj.slots = Array(BAG).fill(null);
+      if (all.filter((o) => o.by === me && o.kind !== PACK).length >= MAX_OWN) return deny('Слишком много вещей в лагере');
+      if (q.kind === BOX || FIRE[q.kind]) obj.slots = Array(FIRE[q.kind]?.cells || BAG).fill(null);
+      if (FIRE[q.kind]) obj.lit = 0;
     }
     obj.id = camp.next++;
     if (q.kind === BED) { obj.name = 'Спальник ' + obj.id; obj.until = 0; }
@@ -60,11 +89,13 @@ export function campRule(camp, ev, { me, now, pieces }) {
     return { ...base, obj };
   }
   const obj = all.find((o) => o.id === ev.id);
+  if (obj) burn(obj, now);
   if (ev.op === 'put') {
     const item = cleanItem(ev.item);
     if (!item) return null;
     // нет сундука или это рюкзак погибшего (из него можно только забирать) — вещь вернётся хозяину
-    if (obj?.kind !== BOX) return { ...base, back: item, why: 'Сундука уже нет' };
+    if (!obj || (obj.kind !== BOX && !FIRE[obj.kind])) return { ...base, back: item, why: 'Сундука уже нет' };
+    if (!holds(obj.kind, item.id)) return { ...base, obj, back: item, why: 'Сюда кладут только дерево' };
     const to = Number.isInteger(ev.to) && ev.to >= 0 && ev.to < obj.slots.length ? ev.to : -1;
     const box = [item];
     if (to >= 0) moveCell(box, 0, obj.slots, to); // другой предмет в ячейке поменяется местами
@@ -87,7 +118,17 @@ export function campRule(camp, ev, { me, now, pieces }) {
     return { ...base, obj, got, all: !!ev.all, gone };
   }
   if (ev.op === 'move') {
-    if (obj.kind !== BOX || !(ev.i in obj.slots) || !(ev.to in obj.slots) || !moveCell(obj.slots, ev.i, obj.slots, ev.to)) return null;
+    if ((obj.kind !== BOX && !FIRE[obj.kind]) || !(ev.i in obj.slots) || !(ev.to in obj.slots) || !moveCell(obj.slots, ev.i, obj.slots, ev.to)) return null;
+    return { ...base, obj };
+  }
+  if (ev.op === 'fire') {
+    if (!FIRE[obj.kind]) return null;
+    if (!ev.on) obj.lit = 0;
+    else if (!obj.lit) {
+      if (!obj.slots.some((s) => s?.id === 'log')) return { ...base, obj, why: 'Сначала положи брёвна' };
+      if (coalCell(obj.slots) < 0 && !obj.slots.some((s) => s?.id === 'log' && s.n === 1)) return { ...base, obj, why: 'Нет места для угля' };
+      obj.lit = now;
+    }
     return { ...base, obj };
   }
   if (ev.op === 'bed') {
