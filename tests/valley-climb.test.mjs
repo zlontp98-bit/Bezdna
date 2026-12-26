@@ -46,3 +46,18 @@ test('Уступы долины: прыжками можно взять толь
     assert.ok(hop < 4, JSON.stringify([w, hop, goal]));
   }
 });
+test('Долина: сорвался в щели внутри скалы — остаётся в долине, а не на поверхности', () => {
+  let n = 0;
+  for (let a = 0; a < 6.28; a += 0.05) for (const r of [270, 300, 330]) {
+    const x = UW.CX + Math.cos(a) * r, z = UW.CZ + Math.sin(a) * r, y = uwGround(x, z);
+    if (uwSpace(x, z, y - 6) !== null || uwSpace(x, z, y + 0.1) === null) continue;   // нужна сплошная скала под ногами
+    player.safe.set(x, y, z);
+    player.respawn();
+    player.update(1 / 30, { mx: 0, my: 0 }, 0);
+    p.y = y - 6; player.grounded = false; player.climbing = false;
+    for (let k = 0; k < 30; k++) player.update(1 / 30, { mx: 0, my: 0 }, 0);
+    assert.ok(p.y < -300, JSON.stringify([r, a, p.y]));
+    n++;
+  }
+  assert.ok(n > 50, 'проверено ' + n);
+});
