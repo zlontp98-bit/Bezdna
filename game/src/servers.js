@@ -8,9 +8,9 @@ const names = [
 // 'характер' — сам по себе, 'характер@Клан' — живёт с другими из клана в одном доме, 'характер+Клан' — союзник клана, дом свой
 const cast = (...list) => list.map((q, i) => { const [trait] = q.split(/[@+]/), team = q.split('@')[1], clan = q.split(/[@+]/)[1]; return { id: 'bot:' + names[i][0], name: names[i][1], color: names[i][2], trait, ...(team && { team }), ...(clan && { clan }) }; });
 
-// wipe — раз во сколько дней мир начинается заново (0 — никогда)
+// calm — без рейдов: чужие дома не ломают; wipe — раз во сколько дней мир начинается заново (0 — никогда)
 export const SERVERS = [
-  { id: 'quiet', name: 'Тихая поляна', about: 'Мало соседей, много места', wipe: 0, cast: cast('builder@Корни', 'gatherer@Корни', 'climber+Корни', 'coward', 'tower') },
+  { id: 'quiet', name: 'Тихая поляна', about: 'Мало соседей, никто не грабит', wipe: 0, calm: true, cast: cast('builder@Корни', 'gatherer@Корни', 'climber+Корни', 'coward', 'tower') },
   { id: 'beam', name: 'Долина луча', about: 'Обычный сервер, соседи разные', wipe: 7, cast: cast('builder@Корни', 'gatherer@Корни', 'raider@Шипы', 'loner', 'coward+Шипы', 'climber+Корни', 'tower@Корни', 'gatherer@Шипы') },
   { id: 'fog', name: 'Красный туман', about: 'Тесно, лес и камень быстро кончаются', wipe: 3, cast: cast('raider@Шипы', 'gatherer@Корни', 'raider@Шипы', 'loner', 'tower@Угли', 'climber+Угли', 'raider@Шипы', 'gatherer@Угли', 'builder@Корни', 'coward+Корни') },
 ];

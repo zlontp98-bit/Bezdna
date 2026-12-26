@@ -1034,7 +1034,7 @@ async function openBots() {
     hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp }, say: toast,
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
-    world, store, player, cast: server.cast, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
+    world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
     giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
