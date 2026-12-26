@@ -21,8 +21,7 @@ function town(g = 1, store = mem()) {
   return { world, clock, log, find, hit, swings };
 }
 
-test('Прутья ломает любой инструмент, дерево — только топор и долго, камень — ничто', () => {
-  for (const tool of ['axe', 'pickaxe', 'spear']) { const g = town(0); assert.ok(g.swings('w1', tool, () => !g.find('w1')) <= 4, tool); }
+test('Дерево ломает только топор и долго, камень — ничто', () => {
   const wood = town(1);
   wood.hit('w1', 'pickaxe'); wood.hit('w1', undefined); wood.hit('w1', 'constructor');
   assert.equal(wood.find('w1').hp, undefined);
@@ -92,4 +91,18 @@ test('Прочность переживает перезапуск и видна
   g.hit('w1', 'axe');
   guest.fromHost(JSON.parse(JSON.stringify(g.log.at(-1))));
   assert.equal(guest.shared.base.find((p) => p.id === 'w1').hp.body, 247);
+});
+
+test('Деталь сразу ставится из досок, каркасы старых сохранений становятся дощатыми', () => {
+  const store = mem(), g = town(1, store);
+  for (const p of g.world.auth.base.pieces) p.g = 0;
+  g.world.auth.save();
+  const again = new World(store);
+  assert.ok(again.auth.base.pieces.every((p) => p.g === B.WOOD));
+  again.auth.base.pieces = [];
+  const log = [];
+  again.on((e) => log.push(e));
+  again.send({ type: 'bPlace', p: { t: 'fnd', x: 0, y: 0.5, z: 0, r: 0 } });
+  assert.equal(log.at(-1).piece?.g, B.WOOD, log.at(-1).why);
+  assert.deepEqual(log.at(-1).cost, { log: 6 });
 });

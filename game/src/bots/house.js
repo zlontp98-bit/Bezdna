@@ -20,7 +20,7 @@ export const PLANS = {
   keep: { ...quad, upper: 'BTAL', ring: true },
 };
 // Порядок стройки. Между этапами хозяин копит (bots.js)
-export const STAGES = ['строит укрытие', 'обшивает дом деревом', 'меняет стены на камень', 'строит второй этаж', 'строит соты вокруг дома'];
+export const STAGES = ['строит укрытие', 'меняет стены на камень', 'строит второй этаж', 'строит соты вокруг дома'];
 
 const has = (list, i, j) => list.some((c) => c[0] === i && c[1] === j);
 const SIDES = [[0, 1, 0], [0, -1, 0], [1, 0, Math.PI / 2], [-1, 0, Math.PI / 2]];
@@ -52,7 +52,7 @@ export function entry(name, at, y, mirror) {
 
 // Шаги постройки: { p: деталь } — поставить, { on, what } — дверь, решётка или замок на деталь в этом месте,
 // { on, g } — улучшить. at — середина дома { x, z, r }, y — верх фундаментов, stage — номер этапа из STAGES.
-// tier: 0 — оставить прутья, 1 — дерево, 2 — камень (кроме крыши). flaw — ошибка хозяина: номер стены, которую
+// tier: 1 — оставить доски, 2 — камень (кроме крыши). flaw — ошибка хозяина: номер стены, которую
 // он забыл укрепить камнем (слабое место дома)
 export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, flaw = -1, mirror = false } = {}) {
   const L = layout(name, mirror), { P, cells, room } = L, put = placer(L, at, y), steps = [];
@@ -78,20 +78,18 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
   add(0, ...[...frame, ...low].map((p) => ({ p })), { on: first, what: 'door' }, { p: put('heart', T[0], T[1], 0) });
   add(0, ...lid.map((p) => ({ p })), ...doors.filter((p) => p !== first).map((on) => ({ on, what: 'door' })));
   if (lock) add(0, ...doors.map((on) => ({ on, what: 'lock' })));
-  const wood = (stage, list) => tier > 0 && add(stage, ...list.map((on) => ({ on, g: 1 })));
   const stone = (stage, list) => {
     const w = list.filter((p) => p.t === 'wall'), weak = flaw >= 0 && w.length ? w[flaw % w.length] : null;
     if (tier > 1) add(stage, ...list.filter((p) => p !== weak && (p.t === 'fnd' || p.t === 'floor' || B.isWall(p.t))).map((on) => ({ on, g: 2 })));
   };
-  wood(1, [...low, ...frame, ...lid]);
-  stone(2, [...low, ...frame, ...lid]);
+  stone(1, [...low, ...frame, ...lid]);
   if (P.upper) {
     const up = rooms.filter((c) => P.upper.includes(c[2])), walls = [];
     for (const [i, j] of up) for (const [a, b, r] of SIDES) if (!has(up, i + a, j + b)) walls.push(put(walls.length % 3 === 1 ? 'window' : 'wall', i + a / 2, j + b / 2, B.H, r));
     const all = [put('stairs', stair[0], stair[1], 0), ...walls, ...cover(up, B.H * 2)];
-    add(3, ...all.map((p) => ({ p })));
-    if (bars) add(3, ...walls.filter((p) => p.t === 'window').map((on) => ({ on, what: 'bars' })));
-    wood(3, all); stone(3, walls);
+    add(2, ...all.map((p) => ({ p })));
+    if (bars) add(2, ...walls.filter((p) => p.t === 'window').map((on) => ({ on, what: 'bars' })));
+    stone(2, walls);
   }
   if (P.ring) {
     const belt = [], outer = [], inner = [], done = new Set();
@@ -106,13 +104,13 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
       (has(belt, i + a, j + b) ? inner : outer).push(put(gate ? 'doorway' : 'wall', i + a / 2, j + b / 2, 0, r));
     }
     const base = belt.map(([i, j]) => put('fnd', i, j, 0)), top = belt.map(([i, j]) => put('floor', i, j, B.H)), gate = outer.find((p) => p.t === 'doorway');
-    add(4, ...[...base, ...outer].map((p) => ({ p })), { on: gate, what: 'door' }, ...[...inner, ...top].map((p) => ({ p })));
-    if (lock) add(4, { on: gate, what: 'lock' });
-    wood(4, [...outer, ...inner, ...base, ...top]); stone(4, [...outer, ...base]);
+    add(3, ...[...base, ...outer].map((p) => ({ p })), { on: gate, what: 'door' }, ...[...inner, ...top].map((p) => ({ p })));
+    if (lock) add(3, { on: gate, what: 'lock' });
+    stone(3, [...outer, ...base]);
   }
   return steps;
 }
-export const stepCost = (s) => s.p ? B.cost(s.p.t, 0) : s.what ? B.ADDONS[s.what].cost : B.cost(s.on.t, s.g);
+export const stepCost = (s) => s.p ? B.cost(s.p.t) : s.what ? B.ADDONS[s.what].cost : B.cost(s.on.t, s.g);
 // та же деталь среди уже стоящих
 export const findPiece = (all, p) => all.find((q) => q.t === p.t && Math.abs(q.y - p.y) < 0.3 && Math.hypot(q.x - p.x, q.z - p.z) < 0.3);
 // сделан ли шаг (дом мог достроиться раньше или пострадать)

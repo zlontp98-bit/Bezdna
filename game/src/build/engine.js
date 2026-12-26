@@ -7,7 +7,7 @@
 //
 // Деталь: { id, t, g, x, y, z, r, by, at, door?, bars?, lock? }
 //   t — вид (fnd, wall, doorway, window, floor, stairs, roof, heart)
-//   g — уровень: 0 прутья, 1 дерево, 2 камень
+//   g — уровень: 1 дерево (так деталь ставится), 2 камень
 //   x, z — середина (у стен — середина ребра клетки), y — см. ниже, r — поворот вокруг вертикали (рад)
 //   фундамент и пол: y — верх; стены, лестница, крыша, сердце: y — низ
 //   door: { open } у проёма с дверью; bars: 1 у окна с решёткой; lock: { auth: [...] } у двери с замком
@@ -25,13 +25,13 @@ export const REACH = 7;  // как далеко от героя можно ст�
 export const HEART_R = 25; // круг Сердца лагеря
 export const MIN_STAB = 0.1;
 
-export const TIERS = [
-  { id: 'twig', name: 'Прутья', hp: 10 },
-  { id: 'wood', name: 'Дерево', hp: 250 },
-  { id: 'stone', name: 'Камень', hp: 500 },
-];
+export const WOOD = 1, STONE = 2;
+export const TIERS = {
+  [WOOD]: { id: 'wood', name: 'Дерево', hp: 250 },
+  [STONE]: { id: 'stone', name: 'Камень', hp: 500 },
+};
 // цена детали каждого уровня; фундамент вдвое дороже
-const TIER_COST = [{ log: 1 }, { log: 3 }, { stone: 6 }];
+const TIER_COST = { [WOOD]: { log: 3 }, [STONE]: { stone: 6 } };
 export const PIECES = {
   fnd:     { name: 'Фундамент', icon: '⬛', k: 2 },
   wall:    { name: 'Стена', icon: '▮', k: 1 },
@@ -51,7 +51,7 @@ export const ADDONS = {
 export const WALLS = new Set(['wall', 'doorway', 'window']);
 export const isWall = (t) => WALLS.has(t);
 
-export function cost(t, g) {
+export function cost(t, g = WOOD) {
   const P = PIECES[t];
   if (P.cost) return { ...P.cost };
   const c = TIER_COST[g], out = {};
@@ -62,8 +62,8 @@ export function cost(t, g) {
 // Что ломают: саму деталь, а если на ней дверь или решётка — сначала их (они слабее стены)
 export const PART_HP = { door: 150, bars: 100, heart: 150 };
 export const CALM_MS = 30000; // после удара деталь полминуты нельзя чинить и улучшать
-// урон за один удар: прутья ломает любой инструмент, дерево — только топор, камень — ничто из ручного
-const HIT = { twig: { axe: 5, pickaxe: 4, spear: 3 }, wood: { axe: 1.5 }, stone: {} };
+// урон за один удар: дерево берёт только топор, камень — ничто из ручного
+const HIT = { wood: { axe: 1.5 }, stone: {} };
 export const weakPart = (p) => (p.door ? 'door' : p.bars ? 'bars' : 'body');
 export const partMax = (p, part) => part !== 'body' ? PART_HP[part] : p.t === 'heart' ? PART_HP.heart : TIERS[p.g].hp;
 // p.hp — остаток прочности частей; нет записи — часть целая

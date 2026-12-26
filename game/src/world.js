@@ -132,6 +132,7 @@ class LocalAuthority {
       if (d && d.treasury) this.treasury = d.treasury;
       if (d && d.project) this.project = d.project;
       if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
+      for (const p of this.base.pieces) p.g ||= B.WOOD; // каркасы из прутьев старых сохранений стали дощатыми
       if (d && d.camp && Array.isArray(d.camp.objects)) this.camp = d.camp;
     } catch (_) { /* пустой мир */ }
   }
@@ -327,7 +328,7 @@ class LocalAuthority {
     if (ev.type === 'bPlace') {
       const q = ev.p;
       if (!q || !B.PIECES[q.t] || all.filter((c) => c.by === me).length >= RULES.base.maxPieces) return deny('Слишком много деталей');
-      const p = { t: q.t, g: 0, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
+      const p = { t: q.t, g: B.WOOD, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
       // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
       const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
       const why = B.check(p, by, B.stability(by), env);
@@ -335,7 +336,7 @@ class LocalAuthority {
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
       all.push(p);
-      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t, 0) });
+      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t) });
     }
     const p = find(ev.id);
     if (!p) return deny('Детали уже нет');
