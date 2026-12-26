@@ -290,6 +290,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   const before = sum(), P = bots.prize(a, v.home.id);
   assert.ok(P.loot > 20);
   bots.place(a, ...P.out); bots.quit(a, (function* () {})());
+  const pal = by('Барсук'); bots.place(pal, ...bots.porch(v)); bots.quit(pal, (function* () {})()); pal.hp = 100; pal.indoor = pal.gone = pal.hidden = false;
   const R = bots.muster(a, { id: v.home.id, name: v.home.name });
   assert.ok(bots.party(R).length > 1);
   for (let k = 0; k < 420 && bots.banded(); k++) g.live(bots, 1);
