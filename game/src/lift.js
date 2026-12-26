@@ -148,7 +148,7 @@ export class Lift {
         p.y += this.y - was;
         if (p.y < this.y) p.y = this.y;
         const dx = p.x - P.X, dz = p.z - P.Z, r = hypot(dx, dz);
-        if (r > 1.75) { p.x = P.X + dx / r * 1.75; p.z = P.Z + dz / r * 1.75; }
+        if (r > 1.6) { p.x = P.X + dx / r * 1.6; p.z = P.Z + dz / r * 1.6; }
         this.player.fallTop = p.y;
         inp.grab = false; inp.sprint = false;
         if ((this.tick += abs(this.y - was)) > 6) { this.tick = 0; sfx('climb', 0.16); }
