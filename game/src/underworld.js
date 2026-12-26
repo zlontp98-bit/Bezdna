@@ -12,6 +12,7 @@
 // (terrainAt → uwSpace; лазание — solids.js mineRockIn). Свет свой: тёплый от луча, бирюзовый туман.
 import { RIDGES, ridgePoint } from './valley-plan.js';
 import * as THREE from '../vendor/three.min.js';
+import * as LIFT from './lift-plan.js';
 import { fbm as fbm2 } from './noise.js';
 import { rng } from './minegen/fused.js';
 import { mat, U, LITE, VALLEY_EXT } from './shaders.js';
@@ -316,6 +317,11 @@ function fern(Rn, x, y, z, s, out) {
 // ---- сборка ----
 let group = null, beamGroup = null;
 function toWorld(g) { g.translate(UW.CX, UW.Y0, UW.CZ); return g; }
+// от оси «Подъёмника» до ближайшей точки клетки сетки
+const holeDist = (i, j) => {
+  const u = LIFT.X - UW.CX + EXT - i * GC, v = LIFT.Z - UW.CZ + EXT - j * GC;
+  return Math.hypot(Math.max(-u, u - GC, 0), Math.max(-v, v - GC, 0));
+};
 function gridGeo(A, down, trim) {
   const pos = new Float32Array(GN * GN * 3), col = new Float32Array(GN * GN * 3), idx = [];
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i; pos[k * 3] = -EXT + i * GC; pos[k * 3 + 1] = A[k]; pos[k * 3 + 2] = -EXT + j * GC; }
@@ -325,6 +331,8 @@ function gridGeo(A, down, trim) {
     if (-EXT + (i + 0.5) * GC + UW.CX < JX - 3) continue;
     // пол там, где он слился со сводом (внутри скалы), — тоже
     if (trim && A[a] >= CE[a] - 1.2 && A[b] >= CE[b] - 1.2 && A[c] >= CE[c] - 1.2 && A[d] >= CE[d] - 1.2) continue;
+    // ствол «Подъёмника» выходит сквозь свод: край дыры закрывает каменный воротник (lift-view.js)
+    if (down && holeDist(i, j) < LIFT.RS) continue;
     if (down) idx.push(a, b, d, a, d, c); else idx.push(a, d, b, a, c, d);
   }
   const g = new THREE.BufferGeometry();

@@ -1,6 +1,7 @@
 // Карта как в Rust: три вкладки по уровням, метки игрока (до 5) и полоска-компас сверху экрана.
 // Поверхность видна вся сразу (рисуется по карте высот). Пещеры и Долина луча сначала тёмные:
 // клетки открываются там, где герой прошёл (туман), и запоминаются в сохранении.
+import * as LIFT from './lift-plan.js';
 import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
 import { UW, JX, uwGround, uwInside } from './underworld.js';
@@ -307,6 +308,8 @@ export class GameMap {
     const out = [];
     const add = (x, y, z, ic, name) => { if (levelOf(x, y, z) === lvl) out.push({ x, z, ic, name }); };
     add(CAMP.x, 1, CAMP.z, '🏕️', 'Лагерь');
+    add(LIFT.X, LIFT.TOP, LIFT.Z, '⚙️', 'Подъёмник');
+    if (this.expedition?.state.visited) add(LIFT.X, LIFT.BOT, LIFT.Z, '⚙️', 'Подъёмник');
     for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
     const objs = this.survival?.objects || [];
     for (const o of objs) if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
