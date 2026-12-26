@@ -5,8 +5,8 @@ import { sparseJob } from './minegen/sparse.js';
 
 function sendUnderworld() {
   const underworld = generateUnderworld();
-  const { FL, CE, RT, shade, parts } = underworld;
-  const buffers = [FL.buffer, CE.buffer, RT.buffer, shade.buffer];
+  const { FL, CE, RT, GL, GH, shade, parts } = underworld;
+  const buffers = [FL.buffer, CE.buffer, RT.buffer, GL.buffer, GH.buffer, shade.buffer];
   for (const { attrs, index } of parts) {
     for (const a of Object.values(attrs)) buffers.push(a.buffer);
     if (index) buffers.push(index.buffer);

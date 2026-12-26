@@ -201,6 +201,7 @@ export const SWING = 0.42; // длительность взмаха топоро
 const WALK = 5.2, RUN = 8.6, GRAV = 27, JUMP = 9.4;
 // Пешком — до ~42°. Съезжать начинаем только круче ~46°, а останавливаемся положе ~40°:
 // так герой не попадает в петлю «зашёл — съехал — зашёл», от которой его дёргало
+const MANTLE_NEAR = [0.55], MANTLE_FAR = [0.55, 0.9, 1.25];
 const MAX_SLOPE = 0.9;
 const SLIDE_IN = 1.05, SLIDE_OUT = 0.8;
 const SLICK_IN = 0.58, SLICK_OUT = 0.42, SLICK_ST = 2;   // гладкий скат: tg 30° / 23°, руки устают вдвое
@@ -383,6 +384,16 @@ export class Player {
     if (hitSolid && !solidNormal(x, z, out)) out.set(0, 1, 0);
     return out;
   }
+  // Наклон для лазания. В глубинах N() всегда «ровно», поэтому крутой, но не отвесный бок глыбы
+  // нельзя было ни пройти, ни схватить. Меряем сам камень вокруг.
+  climbN(x, z, out, e) {
+    this.N(x, z, out, e);
+    if (this.pos.y > -165 || hitSolid) return out;
+    const y = this.pos.y, h = (u, v) => Math.max(y - 4, Math.min(y + 4, this.G(u, v)));
+    const nx = h(x - e, z) - h(x + e, z), nz = h(x, z - e) - h(x, z + e);
+    this.G(x, z);
+    return out.set(nx, 2 * e, nz).normalize();
+  }
 
   // новое препятствие-круг (житель, постройка), появившееся после старта
   addCollider(c) {
@@ -505,23 +516,28 @@ export class Player {
     const p = this.pos, l = Math.hypot(mx, mz), ux = mx / l, uz = mz / l;
     // Пологий подъём (берег, осыпь), по которому и так можно идти, — не уступ: на бегу герой
     // раньше «прыгал» по нему серией перелезаний. Перелезаем, только если по дороге есть крутая ступень.
-    let hp = p.y, dp = 0, steep = false;
+    // slack: в глубинах скат круче MAX_SLOPE — уже ступень, иначе по нему ни пройти, ни перелезть
+    let hp = p.y, dp = 0, steep = false; const slack = p.y < -165 ? 0.003 : 0.03;
     for (let d = 0.25; d <= 0.95; d += 0.1) {
       const h = this.G(p.x + ux * d, p.z + uz * d);
-      if (h - hp > (d - dp) * MAX_SLOPE + 0.03) steep = true;
+      if (h - hp > (d - dp) * MAX_SLOPE + slack) steep = true;
       hp = h; dp = d;
       if (h - p.y < MANTLE_MIN) continue;
       if (!steep) return false;
       if (h - p.y > MANTLE_MAX + 0.4) return false;
       // верхняя кромка найдена: смотрим площадку за ней
-      const tx = p.x + ux * (d + 0.55), tz = p.z + uz * (d + 0.55), ty = this.G(tx, tz), up = ty - p.y;
-      if (up < MANTLE_MIN || up > MANTLE_MAX) return false;
-      this.N(tx, tz, this._n2, 0.35);
-      if (this._n2.y < 0.75) return false;                          // наверху не ровно
-      if (Math.abs(this.G(tx + ux * 0.4, tz + uz * 0.4) - ty) > 0.5) return false; // там обрыв или шип
-      this.mantle = { sx: p.x, sy: p.y, sz: p.z, tx, ty, tz, t: 0, dur: 0.28 + up * 0.12 };
-      this.mantleCd = 0.5; this.speed = 0;
-      return true;
+      // На скалах глубин карта высот шагом 1 м растягивает кромку в крутой скат: площадка начинается дальше
+      for (const far of p.y < -165 ? MANTLE_FAR : MANTLE_NEAR) {
+        const tx = p.x + ux * (d + far), tz = p.z + uz * (d + far), ty = this.G(tx, tz), up = ty - p.y;
+        if (up < MANTLE_MIN || up > MANTLE_MAX) return false;
+        this.N(tx, tz, this._n2, 0.35);
+        if (this._n2.y < 0.75) continue;                              // тут не ровно
+        if (Math.abs(this.G(tx + ux * 0.4, tz + uz * 0.4) - ty) > 0.5) continue; // там обрыв или шип
+        this.mantle = { sx: p.x, sy: p.y, sz: p.z, tx, ty, tz, t: 0, dur: 0.28 + up * 0.12 };
+        this.mantleCd = 0.5; this.speed = 0;
+        return true;
+      }
+      return false;
     }
     return false;
   }
@@ -574,17 +590,19 @@ export class Player {
   }
 
   // Ищем рядом крутую стену, за которую можно схватиться (по кнопке «Хват»)
-  findWall() {
+  findWall(fx = Math.sin(this.facing), fz = Math.cos(this.facing)) {
     const p = this.pos, n = this.n;
-    const dirs = [[Math.sin(this.facing), Math.cos(this.facing)]];
-    this.N(p.x, p.z, n, 0.35);
+    const dirs = [[fx, fz]];
+    this.climbN(p.x, p.z, n, 0.35);
     const hl = Math.hypot(n.x, n.z);
     if (hl > 0.08) dirs.push([-n.x / hl, -n.z / hl]); // в сторону подъёма
     for (const [dx, dz] of dirs) {
       for (let d = 0; d <= 1.25; d += 0.25) {
         const x = p.x + dx * d, z = p.z + dz * d;
-        this.N(x, z, n, 0.35);
+        this.climbN(x, z, n, 0.35);
         if (n.y >= STEEP) continue;
+        // в глубинах хватаемся только за склон, что поднимается туда, куда идём, а не за тот, с которого уходим
+        if (p.y < -165 && !hitSolid && n.x * fx + n.z * fz > 0.1) continue;
         const dh = this.G(x, z) - p.y;
         if (dh > -0.6 && dh < 1.9) return { x, z };
       }
@@ -594,7 +612,7 @@ export class Player {
 
   grab(fx = Math.sin(this.facing), fz = Math.cos(this.facing)) {
     if (this.grabFace(fx, fz)) return true;
-    const w = this.findWall();
+    const w = this.findWall(fx, fz);
     if (!w) return false;
     const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z;
     this.pos.set(w.x, this.G(w.x, w.z), w.z);
@@ -714,6 +732,14 @@ export class Player {
       b = seat(p.x - uz * ml * kl, p.z + ux * ml * kl, p.y + dy * kv, kl === 0 && kv === 0);
       if (b) { ny = p.y + dy * kv; break; }
     }
+    // Стенка переходит в покатый верх: ногам тесно, но край уже по грудь — вылезаем на него, а не висим
+    if (inp.my > 0.2 && (!b || ny === p.y) && f.s && f.s.mine) for (let d = 0.3; d <= 1.2; d += 0.15) {
+      const tx = p.x + ux * d, tz = p.z + uz * d, ty = groundAt(tx, tz, p.y + 1.7);
+      if (ty < p.y + 0.2 || ty > p.y + 1.9 || terrainAt(tx, tz, ty + 1.5) > ty + 0.3) continue;
+      this.mantle = { sx: p.x, sy: p.y, sz: p.z, tx, ty, tz, t: 0, dur: 0.55 };
+      this.mantleCd = 0.5; this.climbCd = 0.5; this.slideGrace = 1; this.face = null; this.climbing = false; this.speed = 0;
+      return;
+    }
     if (!b) {
       // Упёрлись головой в навес (или грудью в его край), а стена перед нами на месте — просто висим,
       // а не срываемся вниз. Срываемся, только если держаться и правда не за что.
@@ -788,7 +814,7 @@ export class Player {
   climbStep(dt, inp) {
     if (this.face) return this.faceStep(dt, inp);
     const p = this.pos, v = this.vel;
-    const n = this.N(p.x, p.z, this.n, 0.35), hl = Math.hypot(n.x, n.z);
+    const n = this.climbN(p.x, p.z, this.n, 0.35), hl = Math.hypot(n.x, n.z);
     if (n.y > 0.8 || hl < 1e-3) { // вылезли на ровное
       this.climbing = false; this.grounded = true;
       { const g = this.G(p.x, p.z); if (g - p.y < 0.6) p.y = g; }
@@ -831,7 +857,8 @@ export class Player {
       p.y = cy0; this.climbing = false; this.grounded = false;
       this.climbCd = .3; this.airT = 0; v.set(0, 0, 0); return;
     }
-    if (hitSolid && p.y - cy0 > 0.6) { p.x = cx0; p.z = cz0; p.y = cy0; } // над головой чужая скала: упираемся
+    // > 2 — под ногами сплошная порода без пустоты: рельеф там отвечает высотой поверхности, и героя выкидывало наверх
+    if ((hitSolid && p.y - cy0 > 0.6) || p.y - cy0 > 2) { p.x = cx0; p.z = cz0; p.y = cy0; } // над головой чужая скала: упираемся
     // лицом к стене: поворачиваемся плавно (нормаль на гранях скалы чуть «дрожит»)
     { let d = Math.atan2(ux, uz) - this.facing; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.facing += d * Math.min(1, dt * 8); }
     this.climbLean = Math.asin(Math.min(1, n.y));
@@ -1126,6 +1153,7 @@ export class Player {
         : this.grabFace(Math.sin(this.facing), Math.cos(this.facing)) ||
           (this.grounded && this.grabEdge(Math.sin(this.facing), Math.cos(this.facing))) || this.grab()
     )) { this.manualHold = true; }
+    else if (!this.down && inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }   // хвататься не за что — перелезаем уступ
     else if (!this.down && this.autoGrab(ml, dt) && this.grab(mx/ml, mz/ml)) { this.manualHold = false; }
     else if (!this.down && !this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
     const top = (inp.sprint ? RUN : WALK) * (this.slow || 1);   // slow < 1 — вязнем в жиже (deep.js)

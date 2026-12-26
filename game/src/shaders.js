@@ -256,7 +256,7 @@ vec3 applyFog(vec3 c, vec3 w){
       float glow=exp(-length(a+b*t)*.016)*smoothstep(0.,70.,d*t+12.);
       vec3 haze=mix(vec3(.33,.53,.52),vec3(.66,.84,.76),smoothstep(-530.,-350.,w.y));
       haze=mix(haze,vec3(1.,.86,.60),glow*.8);
-      float near=exp(-d*mix(.0034,.0085,smoothstep(-440.,-330.,w.y)));   // свод тонет в светлой дымке, как небо
+      float near=exp(-d*mix(.0024,.0056,smoothstep(-420.,-325.,w.y)));   // свод тонет в светлой дымке, как небо
       c=(c-.12)*1.06+.12;
       return grade(mix(max(c,vec3(.018)), haze, 1.-near));
     }
