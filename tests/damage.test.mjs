@@ -106,3 +106,31 @@ test('Деталь сразу ставится из досок, каркасы �
   assert.equal(log.at(-1).piece?.g, B.WOOD, log.at(-1).why);
   assert.deepEqual(log.at(-1).cost, { log: 6 });
 });
+
+test('Взрывчатка: деревянную стену один заряд, каменную два, фундамент цел', () => {
+  for (const [g, n] of [[1, 1], [2, 2]]) {
+    const G = town(g), set = () => { G.world.send({ type: 'bomb', x: 0, y: 0.4, z: 2 }); assert.equal(G.log.at(-1).type, 'bombSet'); G.world.tickBombs(); };
+    for (let i = 0; i < n; i++) {
+      assert.ok(G.find('w1'), `ступень ${g}, заряд ${i + 1}`);
+      set();
+      G.clock.t += 3000; G.world.tickBombs();
+      assert.equal(G.log.at(-1).type, 'bombSet', 'рано');
+      G.clock.t += 3001; G.world.tickBombs();
+    }
+    assert.ok(G.log.some((e) => e.type === 'bombBoom') && !G.find('w1') && G.find('f') && G.find('d').door);
+  }
+});
+
+test('Взрыв сносит дверь, проём остаётся; дом того, кого нет в игре, цел; мимо — ничего', () => {
+  const g = town(2), boom = (at) => { g.world.send({ type: 'bomb', ...at }); g.clock.t += 6001; g.world.tickBombs(); };
+  boom({ x: 0, y: 0.4, z: -2 });
+  assert.ok(g.find('d') && !g.find('d').door);
+  const was = JSON.stringify(g.world.auth.base.pieces);
+  boom({ x: 40, y: 0.4, z: 0 });
+  assert.equal(JSON.stringify(g.world.auth.base.pieces), was);
+  g.world.auth.isOnline = () => false;
+  boom({ x: 0, y: 0.4, z: 2 });
+  assert.equal(JSON.stringify(g.world.auth.base.pieces), was);
+  g.world.send({ type: 'bomb', x: NaN, y: 0, z: 0 });
+  assert.equal(g.log.at(-1).type, 'bDenied');
+});

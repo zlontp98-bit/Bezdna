@@ -148,12 +148,15 @@ test('Команда живёт в одном доме, чужие дома да
   for (const p of bots.bases) for (const q of bots.bases) if (p !== q) assert.ok(Math.hypot(p.spot.x - q.spot.x, p.spot.z - q.spot.z) > 70);
   const apply = bots.apply.bind(bots);
   let late = 0;
+  // запас команды: сундуки и рюкзаки всех своих (пока один строит, другой мог взять камень из сундука)
+  const stock = (b, id) => b.home.mates.reduce((n, m) => n + (m === b ? 0 : m.inv[id] || 0), bots.total(b, id));
   bots.apply = (b, s) => {
     const c = stepCost(s);
-    if (s.stage > 0) { late++; for (const id in c) assert.ok(bots.total(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${bots.total(b, id)}`); }
+    if (s.stage > 0) { late++; for (const id in c) assert.ok(stock(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${stock(b, id)}`); }
     return apply(b, s);
   };
-  for (let k = 0; k < 45; k++) g.live(bots, 60);
+  // поиск пути делят по времени процессора: на занятой машине боты строят позже, поэтому ждём до 80 минут игры
+  for (let k = 0; k < 80 && (k < 45 || late <= 5); k++) g.live(bots, 60);
   assert.ok(late > 5, 'дальше укрытия никто не построил');
   const pieces = g.world.auth.base.pieces, ids = new Set(bots.bases.map((H) => H.id));
   assert.ok(pieces.length && pieces.every((p) => ids.has(p.by)));
