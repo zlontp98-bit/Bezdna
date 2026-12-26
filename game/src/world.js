@@ -316,7 +316,9 @@ class LocalAuthority {
       const q = ev.p;
       if (!q || !B.PIECES[q.t] || all.length >= RULES.base.maxPieces) return deny('Слишком много деталей');
       const p = { t: q.t, g: 0, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
-      const why = B.check(p, all, B.stability(all), env);
+      // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
+      const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
+      const why = B.check(p, by, B.stability(by), env);
       if (why) return deny(why);
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
@@ -414,6 +416,14 @@ export class World {
     a.me = by; a.inv = GUEST_INV;
     try { a.handle(ev, this.now(), (out) => { this.emit(out); this.onOut?.(out); }); } finally { a.me = me; a.inv = inv; }
   }
+  // Бот на сервере: тот же путь, что у гостя. Мир при этом не пишется в память на каждый удар топора —
+  // раз в несколько секунд это делает saveNow (bots.js)
+  fromBot(by, ev) {
+    const a = this.auth, save = a.save;
+    a.save = () => { this.unsaved = true; };
+    try { this.fromGuest(by, ev); } finally { a.save = save; }
+  }
+  saveNow() { if (this.unsaved) { this.unsaved = false; this.auth.save(); } }
   // Гость: входим в мир хозяина. snap — его мир, now — его часы
   joinShared(snap, hostNow, link) {
     this.shared = JSON.parse(JSON.stringify(snap));

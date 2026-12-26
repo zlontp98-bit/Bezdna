@@ -229,7 +229,7 @@ export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
     this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
     this.pieces = new Map(); this.solids = new Map(); this.geo = new Map();
-    this.st = new Map(); this.dirty = true;
+    this.dirty = true; this.dirtyOf = new Set(); this.stOld = true;
     this.zone = residence;
     this.loadedValley = UW.ready;
     this.env = { ground: buildGround, zone: this.zone, blocked: (p) => this.blocked(p) };
@@ -237,6 +237,7 @@ export class Base {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), propMaterial());
     this.mesh.frustumCulled = false; this.mesh.visible = false;
     scene.add(this.mesh);
+    this.meshes = new Map([['', this.mesh]]);
     this.ghostMat = { ok: ghostMat(0x5dff7a), bad: ghostMat(0xff4a4a), sel: ghostMat(0xffd060, 0.3) };
     this.ghost = new THREE.Mesh(new THREE.BufferGeometry(), this.ghostMat.ok);
     this.ghost.visible = false; this.ghost.frustumCulled = false; this.ghost.renderOrder = 5;
@@ -258,15 +259,18 @@ export class Base {
       if (old) this.dropSolids(old.id);
       this.pieces.set(ev.piece.id, ev.piece);
       this.addSolids(ev.piece);
-      this.dirty = true;
+      this.dirtyOf.add(this.owner(ev.piece));
       if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
       if (mine && ev.type === 'bPlaced') { sfx('build', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g === 2 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
-      for (const id of ev.ids) { this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id); }
-      this.dirty = true;
+      for (const id of ev.ids) {
+        const p = this.pieces.get(id);
+        if (p) this.dirtyOf.add(this.owner(p));
+        this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id);
+      }
       sfx('land', 1);
       if (mine) {
         for (const id in ev.refund || {}) this.inv.add(id, ev.refund[id]);
@@ -278,21 +282,35 @@ export class Base {
   addSolids(p) { const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
   dropSolids(id) { for (const s of this.solids.get(id) || []) removeSolid(s); this.solids.delete(id); }
 
+  // У каждого хозяина своя сетка: сосед ставит стену — пересобирается только его дом
   rebuild() {
-    this.dirty = false;
-    const all = [...this.pieces.values()];
-    this.st = B.stability(all);
-    const parts = [];
-    for (const p of all) {
+    const owners = this.dirty ? null : this.dirtyOf;
+    this.dirty = false; this.dirtyOf = new Set(); this.stOld = true;
+    const groups = new Map(owners ? [...owners].map((by) => [by, []]) : [...this.meshes.keys()].map((by) => [by, []]));
+    for (const p of this.pieces.values()) {
+      const by = this.owner(p);
+      if (owners && !owners.has(by)) continue;
       const key = JSON.stringify(B.pack(p));
       let c = this.geo.get(p.id);
       if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground) }; this.geo.set(p.id, c); }
-      parts.push(...c.parts);
+      (groups.get(by) || groups.set(by, []).get(by)).push(...c.parts);
     }
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = parts.length ? merge(parts) : new THREE.BufferGeometry();
-    this.mesh.visible = parts.length > 0;
+    for (const [by, parts] of groups) {
+      let m = this.meshes.get(by);
+      if (!m) {
+        m = new THREE.Mesh(new THREE.BufferGeometry(), this.mesh.material);
+        m.layers.mask = this.mesh.layers.mask;
+        this.scene.add(m); this.meshes.set(by, m);
+      }
+      m.geometry.dispose();
+      m.geometry = parts.length ? merge(parts) : new THREE.BufferGeometry();
+      if (parts.length && m !== this.mesh) m.geometry.computeBoundingSphere();   // чужой дом за спиной не рисуем
+      m.visible = parts.length > 0;
+    }
   }
+  owner(p) { return p.by === this.world.me || p.by === undefined ? '' : p.by; }
+  // опора всех деталей нужна только с молотком в руке
+  get st() { if (this.stOld) { this.stOld = false; this._st = B.stability([...this.pieces.values()]); } return this._st; }
 
   // ---------- что мешает поставить ----------
   blocked(p) {
@@ -327,7 +345,7 @@ export class Base {
         this.addSolids(p); this.geo.delete(p.id); this.dirty = true;
       }
     }
-    if (this.dirty) this.rebuild();
+    if (this.dirty || this.dirtyOf.size) this.rebuild();
     const held = this.inv.held && this.inv.held.id === 'hammer';
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); this.slotSig = ''; }
     this.act = ''; this.cand = null; this.target = null;

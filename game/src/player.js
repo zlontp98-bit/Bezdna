@@ -327,6 +327,7 @@ class KnockFx {
   }
 }
 
+export const U_LURE = U.uLure; // свет фонарика героя: боты (bots.js) возвращают его на место
 export class Player {
   constructor(scene, spawn, colliders) {
     this.pos = new THREE.Vector3(spawn.x, heightAt(spawn.x, spawn.z), spawn.z);
