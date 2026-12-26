@@ -4,6 +4,7 @@ import { propMaterial, rockSolid, stoneTint, T } from './flora.js';
 import { UW, VALLEY_LAYER, uwGround, uwSpace, meadow, onRamp, stampShade, commitShade } from './underworld.js';
 import { solidObjectAt } from './solids.js';
 import { branchPoint } from './grove.js';
+import { roadsNear } from './valley-alps.js';
 
 const { sin, cos, PI, hypot } = Math,
   TAU = 2 * PI;
@@ -58,6 +59,15 @@ export function planValley(grove, busy = []) {
       around('rock', 1, 4, 10, () => 0.6 + rnd() * 0.4, 0.8);
       around('bush', 3, 2.6, 9, () => 0.8 + rnd() * 0.7, 1);
     }
+  }
+  // Одинокие ёлки на макушках скал: по ним видно, насколько велики глыбы.
+  for (let n = 0, tries = 0; n < 46 && tries < 5000; tries++) {
+    const a = rnd() * TAU, r = 175 + rnd() * 250, x = UW.CX + r * cos(a), z = UW.CZ + r * sin(a);
+    // Дороги склона и балкон пещеры остаются свободны.
+    let road = r > 385 && Math.abs(z - UW.CZ) < 40 && x < UW.CX;
+    roadsNear(x - UW.CX, z - UW.CZ, (q, { half }) => { if (hypot(q[0] - x + UW.CX, q[2] - z + UW.CZ) < half + 3) road = true; });
+    if (road) continue;
+    if ((uwGround(x, z) ?? -1e9) - UW.Y0 > 48 + rnd() * 30 && put('pine', x, z, 1.1 + rnd() * 0.9, 2.4)) n++;
   }
   return out;
 }
