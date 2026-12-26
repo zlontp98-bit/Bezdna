@@ -73,10 +73,11 @@ export function thornLayout(cx, cz, ground, taken, spans) {
     const g = ground(x + i, z + j);
     return g != null && Math.abs(g - ground(x, z)) < 1.6;
   });
-  const clear = (rings, walk) => rings.every(({ c, r }) => {
+  const clear = (rings, walk) => rings.every(({ c, r }, i) => {
     const g = ground(c[0], c[2]);
     if (g == null) return false;
-    if (c[1] < g + 0.4) return true;
+    // в землю уходят только концы: середина арки не должна тонуть в скале
+    if (c[1] < g + 0.4) return !walk || i < rings.length * 0.2 || i > rings.length * 0.8;
     if (solidObjectAt(...c, r + 0.7)) return false;
     // верхом бегут во весь рост: над аркой не должно быть ветвей
     if (walk && [1.8, 3, 4.2, 5.4].some((h) => solidObjectAt(c[0], c[1] + h, c[2], 0.7))) return false;

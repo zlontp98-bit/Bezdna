@@ -1,3 +1,5 @@
+// Центр долины (мир): ось луча.
+export const VALLEY = { x: 452, z: -205 };
 // Координаты в метрах от луча. Вход в храм со стороны жилой поляны (+X).
 export const TEMPLE_FLOOR = 13.8;
 export const RIDGES = [0, 2.13, -1.8];
