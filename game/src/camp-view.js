@@ -5,6 +5,13 @@ import { rot, privileged } from './build/engine.js';
 import { DEPLOY } from './survival.js';
 import { ITEMS } from './inventory.js';
 
+// половина ширины и глубины: по ним проверяем ровность места; r — чтобы вещи не стояли друг в друге
+const SIZE = {
+  bedroll: { hx: 0.46, hz: 0.95, r: 1.04 }, stash: { hx: 0.64, hz: 0.42, r: 0.76 }, bench: { hx: 0.8, hz: 0.42, r: 0.88 },
+  furnace: { hx: 0.5, hz: 0.5, r: 0.7 }, campfire: { hx: 0.45, hz: 0.45, r: 0.62 },
+};
+const FLAME = { furnace: [0, 0.3, 0.42, 0.5], campfire: [0, 0.1, 0, 1] }; // x, y, z и размер пламени
+
 // Одна геометрия на вид предмета, с освещением, запечённым в цвета вершин.
 function equipment(kind) {
   const pos = [],
@@ -76,6 +83,46 @@ function equipment(kind) {
       box(dark, 0, 0.515, s * 0.445, 0.052, 0.115, 0.025);
       box(0x55efcf, 0, 0.565, s * 0.457, 0.095, 0.095, 0.022, Math.PI / 4);
     }
+  } else if (kind === 'bench') {
+    for (const x of [-0.72, 0.72]) for (const z of [-0.3, 0.3]) box(0x6b3f22, x, 0.41, z, 0.13, 0.82, 0.13);
+    for (const z of [-0.3, 0.3]) box(0x7d4a28, 0, 0.2, z, 1.4, 0.1, 0.08);
+    box(0x8a5530, 0, 0.27, 0, 1.36, 0.05, 0.6);
+    for (let i = 0; i < 4; i++) box(i % 2 ? 0xc07a3e : 0xd18f4e, 0, 0.87, -0.3 + i * 0.2, 1.66, 0.1, 0.19);
+    box(iron, 0, 0.8, 0.41, 1.66, 0.06, 0.03);
+    box(iron, 0.56, 1.0, 0.1, 0.24, 0.16, 0.3); // тиски
+    box(gold, 0.56, 1.1, 0.1, 0.26, 0.05, 0.1);
+    part(roll, 0x8b99a0, 0.56, 1.0, 0.33, 0.05, 0.3, 0.05, Math.PI / 2);
+    box(0x7d4a28, -0.25, 0.955, 0.12, 0.42, 0.06, 0.06); // молоток
+    box(0x8b99a0, -0.05, 0.965, 0.12, 0.1, 0.1, 0.2);
+    box(0x1d4c57, -0.5, 0.93, -0.12, 0.5, 0.02, 0.36); // чертёж
+    box(0x7fe9d2, -0.5, 0.945, -0.12, 0.3, 0.01, 0.03);
+    box(0x7fe9d2, -0.56, 0.945, -0.12, 0.03, 0.01, 0.22);
+    part(roll, strap, 0.1, 0.36, 0, 0.13, 0.7, 0.13, Math.PI / 2);
+  } else if (kind === 'furnace') {
+    const rock = [0x8f8b84, 0xa29e95, 0x7c7871];
+    for (let r = 0; r < 5; r++) {
+      const w = 1 - r * 0.075, y = 0.12 + r * 0.22;
+      for (let i = 0; i < 3; i++) {
+        const u = (i - 1) * w * 0.33, c = rock[(r + i) % 3];
+        box(c, u, y, -w * 0.4, w * 0.32, 0.205, 0.2);
+        for (const s of [-1, 1]) box(rock[(r + i + 1) % 3], s * w * 0.4, y, u, 0.2, 0.205, w * 0.32);
+        if (i !== 1 || r > 2) box(c, u, y, w * 0.4, w * 0.32, 0.205, 0.2);
+      }
+    }
+    box(0x15100f, 0, 0.36, 0.2, 0.4, 0.7, 0.3); // топка
+    box(0x5d5a54, 0, 0.06, 0.05, 0.98, 0.12, 1);
+    box(iron, 0, 0.71, 0.52, 0.46, 0.07, 0.06);
+    for (const x of [-0.12, 0, 0.12]) box(iron, x, 0.16, 0.5, 0.035, 0.1, 0.05);
+    box(0x5d5a54, 0, 1.18, 0, 0.74, 0.08, 0.74);
+    part(roll, 0x7c7871, 0, 1.4, 0, 0.36, 0.4, 0.36);
+    part(roll, 0x15100f, 0, 1.605, 0, 0.24, 0.02, 0.24);
+  } else if (kind === 'campfire') {
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      box([0x8f8b84, 0xa29e95, 0x7c7871][i % 3], Math.cos(a) * 0.4, 0.07, Math.sin(a) * 0.4, 0.21, 0.17, 0.2, i * 0.4);
+    }
+    part(roll, 0x241a17, 0, 0.02, 0, 0.72, 0.04, 0.72);
+    for (let i = 0; i < 3; i++) part(roll, i % 2 ? 0x7d4a28 : 0x8f5a31, (i - 1) * 0.1, 0.13 + i * 0.05, (i - 1) * 0.09, 0.11, 0.62, 0.11, Math.PI / 2 + (i - 1) * 0.5);
   } else {
     box(0x854125, 0, 0.395, 0, 0.69, 0.78, 0.49);
     box(0xc67637, 0, 0.63, 0, 0.72, 0.26, 0.54);
@@ -98,7 +145,28 @@ function equipment(kind) {
   return g;
 }
 
-const radius = (obj) => (obj.kind === 'bedroll' ? 1.04 : 0.76);
+// Пламя: несколько язычков одной сеткой, внутри светлее
+function flame() {
+  const pos = [], colors = [];
+  for (const [r, h, hex, lean] of [[0.26, 0.62, 0xff6a1f, 0], [0.17, 0.46, 0xffae33, 0.5], [0.09, 0.28, 0xfff0a8, 1]])
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * 6.2832 + lean, b = ((i + 1) / 6) * 6.2832 + lean, c = new T.Color(hex), up = i % 2 ? h : h * 0.72;
+      pos.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos((a + b) / 2) * r * 0.25, up, Math.sin((a + b) / 2) * r * 0.25, Math.cos(b) * r, 0, Math.sin(b) * r);
+      for (const k of [1, 0.8, 1]) colors.push(c.r, c.g * k, c.b * k, 0.92);
+    }
+  // отсвет на земле: круг, который гаснет к краю
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * 6.2832, b = ((i + 1) / 16) * 6.2832;
+    pos.push(0, 0.02, 0, Math.cos(b) * 1.5, 0.02, Math.sin(b) * 1.5, Math.cos(a) * 1.5, 0.02, Math.sin(a) * 1.5);
+    colors.push(1, 0.6, 0.2, 0.42, 1, 0.5, 0.1, 0, 1, 0.5, 0.1, 0);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 4)); // четвёртое число — прозрачность
+  return g;
+}
+
+const radius = (obj) => (SIZE[obj.kind] || SIZE.stash).r;
 export function overlapsPiece(obj, b) {
   if (obj.kind === 'lostpack' || b.y - b.hy > obj.y + 1.7 || b.y + b.hy <= obj.y + 0.025) return false;
   const [x, z] = rot(obj.x - b.x, obj.z - b.z, -b.r);
@@ -119,8 +187,7 @@ export function previewSpot(player, yaw, kind, objects, base) {
     const y = groundAt(x, z, p.y);
     if (Math.abs(y - p.y) > 0.65) return 'Выбери ровное место';
     spot.y = y;
-    const hx = kind === 'bedroll' ? 0.46 : 0.64,
-      hz = kind === 'bedroll' ? 0.95 : 0.42;
+    const { hx, hz } = SIZE[kind];
     for (const u of [-hx, 0, hx])
       for (const v of [-hz, 0, hz]) {
         const [dx, dz] = rot(u, v, yaw);
@@ -146,6 +213,8 @@ export class CampView {
     );
     this.ghost.visible = false;
     scene.add(this.ghost);
+    this.fireMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide });
+    this.fires = new Map();
     this.models = new Map();
     this.meshes = new Map();
     this.sync();
@@ -175,6 +244,13 @@ export class CampView {
         m = new T.Mesh(this.geometry(obj.kind), this.mat);
         this.meshes.set(obj.id, m);
         this.scene.add(m);
+        if (FLAME[obj.kind]) {
+          const [x, y, z, s] = FLAME[obj.kind], f = new T.Mesh((this.flame ??= flame()), this.fireMat);
+          f.position.set(x, y, z);
+          f.scale.setScalar(s);
+          m.add(f);
+          this.fires.set(obj.id, f);
+        }
       }
       m.position.set(obj.x, obj.y + 0.03, obj.z);
       m.rotation.y = obj.yaw;
@@ -184,6 +260,7 @@ export class CampView {
       if (!ids.has(id)) {
         this.scene.remove(m);
         this.meshes.delete(id);
+        this.fires.delete(id);
       }
   }
   update(yaw, creative) {
@@ -199,6 +276,13 @@ export class CampView {
         dy = o.y - p.y;
       const d = Math.hypot(dx, dy, dz);
       this.meshes.get(o.id).visible = d < 72;
+      const fire = this.fires.get(o.id);
+      if (fire && d < 72) {
+        this.survival.burn(o);
+        fire.visible = !!o.lit;
+        const t = performance.now() / 1000 + o.id, s = FLAME[o.kind][3];
+        fire.scale.set(s * (1 + 0.06 * Math.sin(t * 9)), s * (1 + 0.14 * Math.sin(t * 13) + 0.07 * Math.sin(t * 29)), s);
+      }
       if (o.kind === 'lostpack' && d < bestPack && this.survival.isMine(o)) {
         this.pack = o;
         bestPack = d;
@@ -227,9 +311,9 @@ export class CampView {
   }
   get hint() {
     const t = this.target;
-    if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить сундук');
+    if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить: ' + ITEMS[t.kind].name.toLowerCase());
     if (t?.kind === 'lostpack') return this.survival.isMine(t) ? 'Забрать рюкзак' : 'Обыскать рюкзак' + (t.who ? ' · ' + t.who : '');
-    if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? 'Чужой спальник' : 'Открыть чужой сундук') + (t.who ? ' · ' + t.who : '');
+    if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? 'Чужой спальник' : t.kind === 'stash' ? 'Открыть чужой сундук' : ITEMS[t.kind].name + ' соседа') + (t.who ? ' · ' + t.who : '');
     if (t?.kind === 'cargo') return 'Грузовой ящик';
     return t?.name || ITEMS[t?.kind]?.name || '';
   }

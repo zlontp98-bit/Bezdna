@@ -2,10 +2,10 @@
 // их видят и могут открыть все игроки. Здесь — действия своего героя: просим мир, а вещи
 // убираем и кладём в свой рюкзак. Только ящик подъёмника хранится вместе с инвентарём.
 import { BAG, HOT, ITEMS, moveStack, moveCell } from './inventory.js';
-import { stow, canFold } from './storage.js';
+import { stow, canFold, holds, burn } from './storage.js';
 
 export const BED_CD = 60_000;
-export const DEPLOY = ['bedroll', 'stash'];
+export const DEPLOY = ['bedroll', 'stash', 'bench', 'furnace', 'campfire'];
 const WAIT_MS = 4000; // столько гость ждёт ответа хозяина, прежде чем просить снова
 const sameId = (a, b) => !a || (a.id === b.id && a.n < ITEMS[a.id].max);
 export function remaining(bed, now = Date.now()) {
@@ -116,6 +116,13 @@ export class Survival {
   get pieces() {
     return this.world.shared ? this.world.shared.base : this.world.auth.base.pieces;
   }
+  // сгоревшее с прошлого взгляда: печь работает по часам мира
+  burn(obj) {
+    burn(obj, this.world.now());
+  }
+  fire(obj, on) {
+    if (!this.waiting) this.ask({ op: 'fire', id: obj.id, on });
+  }
   packUp(obj) {
     if (this.waiting || !this.canFold(obj) || !this.inv.planExchange({}, { [obj.kind]: 1 }).slots) return false;
     const out = this.ask({ op: 'fold', id: obj.id });
@@ -143,11 +150,13 @@ export class Survival {
   }
   transfer(obj, index, deposit = false) {
     if (!this.has(obj) || !obj.slots || this.state.death || this.waiting) return false;
+    this.burn(obj);
     const pack = obj.kind === 'lostpack', inv = this.inv;
     if (deposit && pack) return false;
     if (deposit) {
       const item = inv.slots[index];
       if (!item) return false;
+      if (!this.local(obj) && !holds(obj.kind, item.id)) return false;
       if (this.local(obj)) return this.done(moveStack(inv.slots, index, obj.slots));
       if (!moveStack([{ ...item }], 0, obj.slots.map((s) => s && { ...s }))) return false;
       return this.put(obj, index, -1);
@@ -182,7 +191,11 @@ export class Survival {
   // Перетащили между ячейками сундука и рюкзака. В рюкзак с места гибели класть нельзя, из него — только забирать.
   canDrag(obj, from, to) {
     if (!this.has(obj) || !obj.slots || this.state.death || this.waiting) return false;
-    if (obj.kind !== 'lostpack') return true;
+    this.burn(obj);
+    if (obj.kind !== 'lostpack') {
+      const into = from.bag === to.bag ? null : this.inv.slots[from.bag ? from.i : to.i];
+      return !into || this.local(obj) || holds(obj.kind, into.id) || (!from.bag && into.id === obj.slots[from.i]?.id);
+    }
     const a = obj.slots[from.i], b = this.inv.slots[to.i];
     return !from.bag && to.bag && !!a && sameId(b, a);
   }

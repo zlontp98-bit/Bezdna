@@ -65,6 +65,7 @@ function patch(id) {
 export function valleyFlora(exp) {
   const rng = mulberry32(782),
     groups = { shroom: [], pollen: [], stone: [] };
+  exp.blossoms = []; // цветы-украшения: рядом с ними не сажаем деревья и камни
   function place(id, dx, dz, size) {
     const x = UW.CX + dx,
       z = UW.CZ + dz,
@@ -79,9 +80,12 @@ export function valleyFlora(exp) {
       ].some(([i, j]) => Math.abs(uwGround(x + i, z + j) - y) > 0.37)
     )
       return;
-    exp.node([x, y, z], id, id === 'stone' ? 3 : 2);
-    const node = exp.nodes.at(-1);
-    node.patch = true;
+    let node = { pos: [x, y, z] }; // розовые цветы — просто украшение, их не собирают
+    if (id !== 'pollen') {
+      exp.node([x, y, z], id, id === 'stone' ? 3 : 2);
+      node = exp.nodes.at(-1);
+      node.patch = true;
+    } else exp.blossoms.push(node);
     groups[id].push({ node, matrix: T(x, y, z, size, size, size, rng() * tau) });
   }
   for (const sign of [-1, 1]) {

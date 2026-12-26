@@ -2,6 +2,9 @@ import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
+// Разделы окна крафта. Раздел без рецептов не показываем.
+export const CATS = { weapon: 'Оружие', tool: 'Инструменты', camp: 'Лагерь', build: 'Дом', food: 'Еда', parts: 'Материалы' };
+
 // Базовые рецепты остаются у всех игроков, исследования дополняют их.
 export class Crafting {
   constructor(inv, world, toast) {
@@ -44,7 +47,7 @@ export class Crafting {
       const r = RULES.recipes[what];
       const need = Object.keys(r.cost).map((id) => `${iconInline(id)} ${this.inv.count(id)}/${r.cost[id]}`).join('  ');
       const { slots, have, full } = this.inv.planCraft(what, r.cost);
-      return { what, name: r.name, icon: iconHtml(what), need, can: !!slots, have, full };
+      return { what, cat: r.cat, name: r.name, icon: iconHtml(what), need, can: !!slots, have, full };
     });
   }
 }

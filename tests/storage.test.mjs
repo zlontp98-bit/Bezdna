@@ -153,3 +153,73 @@ test('Сердце: друг записывается, после очистки
   assert.deepEqual(bot.auth, ['bot:x']);
   assert.deepEqual(denied, ['друг', me]);
 });
+
+// Печь: брёвна сгорают в уголь по часам мира
+function hearth(kind, items, p = solo()) {
+  let now = 1e12;
+  p.world.now = () => now;
+  p.inv.slots[p.inv.active] = { id: kind, n: 1 };
+  p.camp.place(at, kind);
+  const obj = p.camp.mine.at(-1);
+  for (const id in items) { p.inv.add(id, items[id]); p.camp.transfer(obj, p.inv.slots.findIndex((s) => s?.id === id), true); }
+  return { ...p, obj, wait: (ms) => { now += ms; } };
+}
+
+test('Печь пережигает дерево в уголь, огонь гаснет сам, пустую печь можно забрать', () => {
+  const h = hearth('furnace', { log: 10, stone: 3 });
+  assert.equal(inBox(h.obj, 'stone'), 0);
+  assert.equal(h.inv.count('stone'), 3); // камень в печь не лезет и остаётся у героя
+  h.wait(60000);
+  h.camp.burn(h.obj);
+  assert.equal(inBox(h.obj, 'log'), 10); // без огня ничего не сгорает
+  h.camp.fire(h.obj, true);
+  h.wait(7000);
+  h.camp.burn(h.obj);
+  assert.deepEqual([inBox(h.obj, 'log'), inBox(h.obj, 'coal'), h.obj.lit > 0], [7, 3, true]);
+  assert.equal(h.camp.packUp(h.obj), false);
+  h.wait(3600000);
+  assert.ok(h.camp.transfer(h.obj, 'all'));
+  assert.deepEqual([h.inv.count('coal'), h.inv.count('log'), h.obj.lit], [10, 0, 0]);
+  assert.ok(h.camp.packUp(h.obj));
+  assert.equal(h.inv.count('furnace'), 1);
+});
+
+test('Печь горит и пока игра закрыта; погашенная не горит', () => {
+  const store = mem(), h = hearth('furnace', { log: 500 }, solo(store));
+  h.camp.fire(h.obj, true);
+  h.wait(20000);
+  h.camp.fire(h.obj, false);
+  h.wait(20000);
+  h.camp.fire(h.obj, true);
+  const again = solo(store), box = again.camp.mine[0];
+  again.world.now = () => 1e12 + 40000 + 100000;
+  again.camp.burn(box);
+  assert.deepEqual([inBox(box, 'log'), inBox(box, 'coal')], [440, 60]);
+});
+
+test('Полная печь: углю нет места, дерево не пропадает', () => {
+  const h = hearth('furnace', {}), max = ITEMS.log.max;
+  h.obj.slots.fill(null).forEach((_, i) => { h.obj.slots[i] = { id: 'log', n: max }; });
+  h.camp.fire(h.obj, true);
+  assert.equal(h.obj.lit, 0);
+  h.obj.slots[0] = { id: 'coal', n: ITEMS.coal.max - 2 };
+  h.camp.fire(h.obj, true);
+  h.wait(60000);
+  h.camp.burn(h.obj);
+  assert.deepEqual([inBox(h.obj, 'log'), inBox(h.obj, 'coal'), h.obj.lit], [5 * max - 2, ITEMS.coal.max, 0]);
+});
+
+test('Гость топит печь хозяина: у обоих внутри одно и то же', async () => {
+  const { host, guest, flush, enter } = await pair();
+  host.inv.slots[host.inv.active] = { id: 'furnace', n: 1 };
+  host.camp.place(at, 'furnace');
+  await enter();
+  const box = guest.camp.objects[0];
+  guest.inv.add('log', 5);
+  guest.camp.transfer(box, guest.inv.slots.findIndex((s) => s?.id === 'log'), true);
+  flush();
+  guest.camp.fire(box, true);
+  flush();
+  assert.equal(inBox(host.camp.mine[0], 'log'), 5);
+  assert.ok(host.camp.mine[0].lit > 0 && guest.camp.objects[0].lit === host.camp.mine[0].lit);
+});

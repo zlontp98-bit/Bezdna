@@ -19,11 +19,11 @@ export const STOPS = [
 ];
 const { hypot, sin, cos, atan2, min, max, abs, PI } = Math;
 const CRATE_MS = 15 * 60000, CASK_MS = 8 * 60000;
-const EXTRA = [{ gear: 1 }, { coil: 2 }, { ration: 2 }, { rope_coil: 1 }, { grip_resin: 1 }, { glow_pebble: 3 }, { miners_chalk: 2 }];
+const EXTRA = [{ gear: 1 }, { ration: 2 }, { log: 20 }, { stone: 20 }, { dust: 4 }];
 export function crateLoot(rnd = Math.random) {
   return { glub: 8 + Math.floor(rnd() * 7), ...EXTRA[Math.floor(rnd() * EXTRA.length)] };
 }
-export const caskLoot = (rnd = Math.random) => ({ glub: 4 + Math.floor(rnd() * 4), ...(rnd() < 0.5 ? { coil: 1 } : {}) });
+export const caskLoot = (rnd = Math.random) => ({ glub: 4 + Math.floor(rnd() * 4), ...(rnd() < 0.5 ? { berry: 3 } : {}) });
 // Разгон, ровный ход и мягкая остановка точно на месте.
 export function glide(pos, speed, goal, dt, top, acc) {
   const left = abs(goal - pos);
