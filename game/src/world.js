@@ -94,7 +94,7 @@ export const RULES = {
   base: { maxPieces: 600 },   // на каждого хозяина
 };
 
-const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth']);
+const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
 
 // Пока сервера нет: решает сама игра и хранит состояние в памяти телефона
 class LocalAuthority {
@@ -115,6 +115,7 @@ class LocalAuthority {
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
     this.salvage = { sites: {}, paid: false };
+    this.isOnline = (id) => id === me || String(id).startsWith('bot:'); // чей дом можно ломать: хозяин сейчас в игре
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
       const d = JSON.parse(store.get('bezdna.world', 'null'));
@@ -131,6 +132,7 @@ class LocalAuthority {
       if (d && d.treasury) this.treasury = d.treasury;
       if (d && d.project) this.project = d.project;
       if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
+      for (const p of this.base.pieces) p.g ||= B.WOOD; // каркасы из прутьев старых сохранений стали дощатыми
       if (d && d.camp && Array.isArray(d.camp.objects)) this.camp = d.camp;
     } catch (_) { /* пустой мир */ }
   }
@@ -326,7 +328,7 @@ class LocalAuthority {
     if (ev.type === 'bPlace') {
       const q = ev.p;
       if (!q || !B.PIECES[q.t] || all.filter((c) => c.by === me).length >= RULES.base.maxPieces) return deny('Слишком много деталей');
-      const p = { t: q.t, g: 0, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
+      const p = { t: q.t, g: B.WOOD, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
       // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
       const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
       const why = B.check(p, by, B.stability(by), env);
@@ -334,7 +336,7 @@ class LocalAuthority {
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
       all.push(p);
-      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t, 0) });
+      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t) });
     }
     const p = find(ev.id);
     if (!p) return deny('Детали уже нет');
@@ -352,15 +354,35 @@ class LocalAuthority {
       p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
       return done({ type: 'bChanged', piece: B.pack(p) });
     }
+    // Удар по чужому дому: ev.tool — чем бьют. Сначала страдает дверь или решётка, потом сама деталь
+    if (ev.type === 'bHit') {
+      const part = B.weakPart(p), dmg = B.hitDamage(p, part, ev.tool);
+      if (B.isOwn(me, p, all)) return;
+      if (!this.isOnline(p.by)) return deny('Хозяина нет в игре, его дом не тронуть');
+      if (!dmg) return deny('Этим не сломать');
+      return this.damage(p, part, dmg, now, done);
+    }
     if (!B.privileged(me, p.x, p.z, all)) return deny('Это чужой лагерь: ты не записан в его Сердце');
     if (ev.type === 'bUpgrade' || ev.type === 'bAddon') {
       const why = env.zone?.(p.x,p.z,p.y);
       if (why) return deny(why);
     }
+    if (ev.type === 'bRepair' || ev.type === 'bUpgrade') {
+      const left = B.calmLeft(p, now);
+      if (left) return deny(`Дом ломают: подожди ${Math.ceil(left / 1000)} с`);
+    }
+    if (ev.type === 'bRepair') {
+      if (!p.hp) return;
+      const cost = B.repairCost(p);
+      delete p.hp; delete p.hitAt;
+      return done({ type: 'bChanged', piece: B.pack(p), cost, repaired: true });
+    }
     if (ev.type === 'bUpgrade') {
       const g = ev.g | 0;
       if (p.t === 'heart' || g <= p.g || g > 2) return;
       p.g = g;
+      if (p.hp) delete p.hp.body; // новая ступень — новая стена
+      if (p.hp && !Object.keys(p.hp).length) delete p.hp;
       return done({ type: 'bChanged', piece: B.pack(p), cost: B.cost(p.t, g) });
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
@@ -379,6 +401,22 @@ class LocalAuthority {
       this.base.pieces = all.filter((q) => !gone.has(q.id));
       return done({ type: 'bRemoved', ids: [...gone], refund: B.refund(p), fell: fall.length });
     }
+  }
+  // Деталь теряет прочность. Без прочности ломается, и рушится всё, что на ней держалось
+  damage(p, part, dmg, now, done) {
+    const left = B.partHp(p, part) - dmg;
+    if (left > 0) {
+      p.hp = { ...p.hp, [part]: left }; p.hitAt = now;
+      return done({ type: 'bHurt', id: p.id, part, hp: left, hitAt: now });
+    }
+    if (part !== 'body') {
+      delete p[part];
+      if (p.hp) { delete p.hp[part]; if (!Object.keys(p.hp).length) { delete p.hp; delete p.hitAt; } }
+      return done({ type: 'bChanged', piece: B.pack(p), broke: part });
+    }
+    const all = this.base.pieces, fall = B.collapseAfter(all, [p.id]), gone = new Set([p.id, ...fall.map((q) => q.id)]);
+    this.base.pieces = all.filter((q) => !gone.has(q.id));
+    return done({ type: 'bRemoved', ids: [...gone], broke: 'body', fell: fall.length });
   }
 }
 
@@ -467,6 +505,7 @@ export class World {
       case 'camp': applyCamp(this.camp, out); break;
       case 'bPlaced': S.base.push(out.piece); break;
       case 'bChanged': S.base = S.base.map((p) => (p.id === out.piece.id ? out.piece : p)); break;
+      case 'bHurt': { const p = S.base.find((q) => q.id === out.id); if (p) { p.hp = { ...p.hp, [out.part]: out.hp }; p.hitAt = out.hitAt; } break; }
       case 'bRemoved': S.base = S.base.filter((p) => !out.ids.includes(p.id)); break;
     }
     // добыча гостя: хозяин её только разрешил, в рюкзак кладём сами

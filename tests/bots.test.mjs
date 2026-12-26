@@ -131,7 +131,7 @@ test('Дороги по уровням цельные, встык и без см
 test('Дом по гайдам: сперва укрытие, соты последними, к Сердцу не меньше трёх дверей, забытая стена остаётся слабой', () => {
   const at = { x: 0, z: 0, r: 0 }, full = houseSteps('fort', at, 1, { tier: 2, lock: true }), E = entry('fort', at, 1, false);
   for (let i = 1; i < full.length; i++) assert.ok(full[i].stage >= full[i - 1].stage);
-  assert.equal(full.at(-1).stage, 4);
+  assert.equal(full.at(-1).stage, 3);
   assert.equal(E.way.length, 3);
   for (const w of E.way) assert.ok(full.some((s) => s.what === 'door' && s.on.x === w.door.x && s.on.z === w.door.z));
   // Сердце не в той комнате, где сундуки: между ними своя дверь
