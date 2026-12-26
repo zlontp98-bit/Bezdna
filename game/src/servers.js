@@ -58,8 +58,8 @@ const leftText = (ms) => ms === null ? 'Ты тут ещё не был' : ms ===
 
 export class ServerList {
   // traits — имена характеров, openCoop — окно игры с друзьями, leave — сохранить всё перед перезапуском
-  constructor(dialog, { raw, ns, traits, openCoop, leave, play, live = () => null }) {
-    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play, live });
+  constructor(dialog, { raw, ns, traits, openCoop, leave, play, live = () => null, diary = () => null }) {
+    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play, live, diary });
     this.now = currentServer(raw, ns);
     this.pick = this.now || SERVERS[1];
     dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
@@ -89,7 +89,15 @@ export class ServerList {
     }
     const go = el('button', 'srvGo', s === this.now ? 'Играть' : 'Войти');
     go.addEventListener('click', () => this.enter(s));
-    side.replaceChildren(el('h3', '', s ? s.name : 'Мой мир'), el('p', '', s ? leftText(untilWipe(this.raw, this.ns, s)) : 'Лагерь, пещеры, подъёмник и всё, что ты построил'), list, go);
+    const log = s && s === this.now && this.diary();
+    let note = null;
+    if (log) {
+      const cases = [...log.list.values()].reduce((n, e) => n + e.n, 0);
+      note = el('button', 'srvLog', '📋 Скопировать журнал ботов · ' + cases);
+      note.title = 'Где боты застревали, срывались и стояли без дела';
+      note.addEventListener('click', async () => { note.textContent = (await copyText(log.text('сервер «' + s.name + '»'))) ? 'Скопировано, вставь в чат' : 'Не вышло скопировать'; });
+    }
+    side.replaceChildren(el('h3', '', s ? s.name : 'Мой мир'), el('p', '', s ? leftText(untilWipe(this.raw, this.ns, s)) : 'Лагерь, пещеры, подъёмник и всё, что ты построил'), list, ...(note ? [note] : []), go);
   }
   enter(s) {
     if (s === this.now) { this.dialog.close(); this.play(); return; }
@@ -98,6 +106,15 @@ export class ServerList {
     try { sessionStorage.setItem(ENTER, '1'); } catch (_) { /* тогда просто нажмёт «Играть» */ }
     location.reload();
   }
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* старый WebView: копируем через поле */ }
+  const t = el('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  (document.querySelector('dialog[open]') || document.body).append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) { /* не вышло */ }
+  t.remove();
+  return ok;
 }
 // игра перезапустилась ради входа на сервер — сразу входим
 export function takeEnter() {
