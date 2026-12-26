@@ -13,6 +13,7 @@ import { SITES } from '../workshop.js';
 import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
 import { Nav } from './nav.js';
+import { ITEMS, HOT, BAG } from '../inventory.js';
 import { deepPath, deepKey } from './deepnav.js';
 import * as LIFT from '../lift-plan.js';
 import { ROUTES } from './routes.js';
@@ -149,6 +150,11 @@ export class Bots {
     }
     const b = this.list?.find((c) => c.id === ev.by);
     if (!b) return;
+    if (ev.type === 'camp') {   // сундук: взятое и не поместившееся — боту
+      b.reply = ev;
+      for (const s of [...(ev.got || []).map((g) => g.item), ev.back]) if (s) b.inv[s.id] = (b.inv[s.id] || 0) + s.n;
+      return;
+    }
     if (ev.type === 'bDenied') b.denied = ev.why;
     for (const got of [ev.reward, ev.got, ev.refund]) for (const id in got || {}) b.inv[id] = (b.inv[id] || 0) + got[id];
     for (const id in ev.cost || {}) b.inv[id] = (b.inv[id] || 0) - ev.cost[id];
@@ -220,8 +226,8 @@ export class Bots {
     }
     if (b.oops > 0) return { mx: 0, my: 1, jump: gr && b.oops < 0.35, grab: false, sprint: true, yaw };
     return {
-      mx: 0, my: tired ? 0 : steep ? 0.6 : 1, grab: gr && !tired && !a.climbing && up > 1.2 && a.canGrab,
-      jump: gr && !tired && ((up > 1 && up < 2.2 && idle > 0.5) || idle > 1.6),
+      mx: 0, my: tired ? 0 : steep ? 0.6 : 1, grab: gr && !tired && !a.climbing && up > (b.indoor ? 2 : 1.2) && a.canGrab,
+      jump: gr && !tired && ((up > 1 && up < 2.2 && idle > (b.indoor ? 0.1 : 0.5)) || idle > 1.6),
       sprint: up < 0.5 && !steep && b.hurry !== false, yaw,
     };
   }
@@ -316,6 +322,136 @@ export class Bots {
   }
   face(b, t) { b.av.facing = Math.atan2(t.x - b.av.pos.x, t.z - b.av.pos.z); }
 
+  // ---------- сундук и рюкзак ----------
+  boxes(b) { return this.world.auth.camp.objects.filter((o) => o.kind === 'stash' && o.by === b.id); }
+  // сколько всего: в рюкзаке и в сундуках. Сундук общий: игрок обчистил — придётся копить заново
+  total(b, id) { return (b.inv[id] || 0) + this.boxes(b).reduce((n, o) => n + o.slots.reduce((m, s) => m + (s?.id === id ? s.n : 0), 0), 0); }
+  camp(b, ev) { b.reply = null; this.world.fromBot(b.id, { type: 'camp', ...ev }); return b.reply; }
+  doors(b) { return b.steps.filter((s) => s.what === 'door').map((s) => s.on); }
+  // Где дверь, Сердце и куда смотрит вход: n — от Сердца наружу, t — вдоль стены
+  indoors(b) {
+    const heart = b.steps.find((s) => s.p?.t === 'heart').p, all = this.near(b), ds = this.doors(b), d = ds[0];
+    const l = dist(d, heart) || 1, n = [(d.x - heart.x) / l, (d.z - heart.z) / l];
+    const gate = ds[1] && findPiece(all, ds[1]) ? ds[1] : null;
+    return { heart, d, gate, n, t: [-n[1], n[0]], ok: !!findPiece(all, d)?.door && !!findPiece(all, heart) };
+  }
+  *door(b, at, open) {
+    const q = findPiece(this.near(b), at);
+    if (!q?.door || !!q.door.open === open) return;
+    this.act(b, { type: 'bDoor', id: q.id });
+    yield* this.wait(0.35);
+  }
+  // Домой к сундуку: через двери внутрь, дело what, и обратно. Двери за собой закрывает
+  *inside(b, what) {
+    b.indoor = true;   // на порог запрыгивает, а не лезет руками
+    try { return yield* this.visit(b, what); } finally { b.indoor = false; }
+  }
+  *visit(b, what) {
+    const { heart, d, gate, n, t, ok } = this.indoors(b);
+    if (!ok) return false;
+    const y = heart.y, at = (k) => [d.x + n[0] * k, y, d.z + n[1] * k], far = (gate ? 3 : 0) + 1.9;
+    // место перед дверью: если там камень или куст, чуть в стороне
+    let out = at(far);
+    for (const [k, w] of [[far, 0], [far + 0.8, 0], [far, 1], [far, -1], [far + 0.8, 1.2], [far + 0.8, -1.2]]) {
+      const q = at(k); q[0] += t[0] * w; q[2] += t[1] * w;
+      if (this.nav.height(this.nav.cell(q[0], q[2])) < 1e8) { out = q; break; }
+    }
+    out[1] = uwGround(out[0], out[2]);
+    const held = b.av.held;
+    b.doing = 'идёт к сундуку';
+    if (!(yield* this.go(b, out[0], out[2], 1.2))) { b.away = this.world.now() + 300000; return false; }
+    b.av.held = null;
+    if (gate) { yield* this.door(b, gate, true); if (!(yield* this.trek(b, [out, at(3), at(1.9)]))) return false; yield* this.door(b, gate, false); }
+    yield* this.door(b, d, true);
+    if (!(yield* this.trek(b, [...(gate ? [] : [out]), at(0), at(-0.6)]))) return false;
+    this.face(b, heart);
+    yield* what.call(this);
+    if (b.hp <= 0) return false;
+    if (!(yield* this.trek(b, [at(0), gate ? at(1.6) : out]))) return false;
+    yield* this.door(b, d, false);
+    if (gate) { yield* this.door(b, gate, true); if (!(yield* this.trek(b, [at(3), out]))) return false; yield* this.door(b, gate, false); }
+    b.av.held = held;
+    return true;
+  }
+  // Поставить сундук: у Сердца, второй — с другой стороны
+  putBox(b) {
+    const { heart, n, t } = this.indoors(b), k = this.boxes(b).length ? -1 : 1, cost = RULES.recipes.stash.cost;
+    if (Object.keys(cost).some((id) => (b.inv[id] || 0) < cost[id])) return;
+    const out = this.camp(b, { op: 'place', obj: { kind: 'stash', x: heart.x + t[0] * k, y: heart.y, z: heart.z + t[1] * k, yaw: Math.atan2(n[0], n[1]), who: b.name } });
+    if (out?.obj) for (const id in cost) b.inv[id] -= cost[id];
+  }
+  // Сложить лишнее; keep — сколько оставить при себе
+  *stash(b, keep = {}) {
+    return yield* this.inside(b, function* () {
+      if (!this.boxes(b).length || b.full) { b.full = false; if (this.boxes(b).length < 2) this.putBox(b); yield* this.wait(0.8); }
+      b.doing = 'складывает в сундук';
+      for (const id of Object.keys(b.inv)) for (let guard = 0; guard < 30 && Object.hasOwn(ITEMS, id) && b.inv[id] > (keep[id] || 0); guard++) {
+        const n = Math.min(ITEMS[id].max, b.inv[id] - (keep[id] || 0));
+        let left = n;
+        for (const o of this.boxes(b)) {
+          b.inv[id] -= left;
+          const was = b.inv[id];
+          this.camp(b, { op: 'put', id: o.id, item: { id, n: left }, to: -1 });
+          left = b.inv[id] - was;   // не поместилось — вернулось
+          if (!left) break;
+        }
+        yield* this.wait(0.25);
+        if (left) { b.full = true; break; }
+      }
+      b.stored = (b.stored || 0) + 1;
+    }.bind(this));
+  }
+  // Взять со склада: want — { вещь: сколько нужно иметь при себе }
+  *fetch(b, want) {
+    return yield* this.inside(b, function* () {
+      b.doing = 'берёт из сундука';
+      yield* this.wait(0.6);
+      for (const id in want) for (const o of this.boxes(b)) {
+        const list = [];
+        let need = want[id] - (b.inv[id] || 0);
+        o.slots.forEach((s, i) => { if (s?.id === id && need > 0) { const n = Math.min(need, s.n); list.push({ i, item: id, n, to: -1 }); need -= n; } });
+        if (list.length) { this.camp(b, { op: 'take', id: o.id, list }); yield* this.wait(0.4); }
+      }
+      b.fetched = (b.fetched || 0) + 1;
+    }.bind(this));
+  }
+  // Пора ли нести добычу домой
+  loaded(b, next) {
+    if (b.away > this.world.now() || b.pause > this.world.now() || !this.indoors(b).ok) return false;
+    if (!this.boxes(b).length) return b.inv.log >= RULES.recipes.stash.cost.log + 2;
+    if (b.full && this.boxes(b).length > 1) return false;
+    let loot = 0;
+    for (const id in b.inv) if (id !== 'log' && id !== 'stone') loot += b.inv[id];
+    return loot > 12 || b.inv.log + b.inv.stone > (next && !(next.ring && !b.saved) ? 80 : 45);
+  }
+  pack(b) { return this.world.auth.camp.objects.find((o) => o.kind === 'lostpack' && o.by === b.id); }
+  // забрать всё из своего рюкзака (пустой исчезает сам)
+  empty(b, keep = true) {
+    const o = this.pack(b);
+    if (!o) return;
+    const inv = { ...b.inv };
+    this.camp(b, { op: 'take', id: o.id, list: o.slots.map((s, i) => s && { i, item: s.id, n: s.n, to: -1 }).filter(Boolean), all: true });
+    if (!keep) b.inv = inv;
+  }
+  // Погиб: всё, что нёс, остаётся в рюкзаке на месте, как у игрока. Рюкзак у бота один, прошлый пропадает
+  drop(b) {
+    this.empty(b, false);
+    const p = b.av.pos, slots = [];
+    for (const id in b.inv) for (let n = b.inv[id]; n > 0 && Object.hasOwn(ITEMS, id) && slots.length < HOT + BAG; n -= ITEMS[id].max) slots.push({ id, n: Math.min(n, ITEMS[id].max) });
+    const y = this.groundUnder(p);
+    b.inv = { log: 0, stone: 0 };
+    if (!slots.length || !(y > UW.Y0 - 30)) return;
+    this.camp(b, { op: 'place', obj: { kind: 'lostpack', x: p.x, y, z: p.z, yaw: b.av.facing, slots, active: 0, who: b.name, area: uwInside(p.x, p.z, p.y + 1) ? 'Долина луча' : 'Глубины' } });
+    b.packAt = this.world.now();
+  }
+  // Сбегать за своим рюкзаком, если он в долине и его ещё не обчистили
+  *recover(b) {
+    const o = this.pack(b);
+    if (!o || !uwInside(o.x, o.z, o.y + 1)) return;
+    b.doing = 'бежит за своим рюкзаком';
+    if ((yield* this.go(b, o.x, o.z, 1.6)) && Math.abs(b.av.pos.y - o.y) < 3 && this.pack(b) === o) { yield* this.wait(0.8); this.empty(b); }
+  }
+
   // ---------- дела ----------
   *life(b) {
     yield* this.wait(this.rnd() * 4);
@@ -327,16 +463,22 @@ export class Bots {
       const k = this.rnd(), { trip, roam } = b.T, what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
       b.busy = !!what;
       if (what) { yield* this[what](b); continue; }
+      if (this.loaded(b, next)) {
+        if (yield* this.stash(b, next && this.boxes(b).length ? { log: 6, stone: 6 } : {})) continue;
+        if (b.hp <= 0) continue;
+        b.away = this.world.now() + 300000;   // не вышло войти — попробует позже
+        b.failed = (b.failed || 0) + 1;
+      }
       if (next?.ring && !b.saved) {   // на крепость сперва копит
-        const kind = Object.keys(SAVE_UP).find((id) => (b.inv[id] || 0) < SAVE_UP[id]);
+        const kind = Object.keys(SAVE_UP).find((id) => this.total(b, id) < SAVE_UP[id]);
         b.aim = 'копит на крепость';
         if (kind) { yield* this.gather(b, kind); continue; }
         b.saved = true;
       }
       b.aim = next ? next.ring ? 'строит крепость' : 'строит дом' : 'копит запас';
       if (next) { yield* this.work(b, next); continue; }
-      const kind = b.inv.log <= b.inv.stone ? 'log' : 'stone';
-      if ((b.inv[kind] || 0) < b.T.stock && this.rnd() < 0.7) yield* this.gather(b, kind);
+      const kind = this.total(b, 'log') <= this.total(b, 'stone') ? 'log' : 'stone';
+      if (this.total(b, kind) < b.T.stock && this.rnd() < 0.7) yield* this.gather(b, kind);
       else yield* this.idle(b);
     }
   }
@@ -375,6 +517,8 @@ export class Bots {
     for (const kind in cost) if ((b.inv[kind] || 0) < cost[kind]) {
       // копит сразу на несколько деталей, чтобы не бегать за каждым бревном
       const want = Math.max(cost[kind], kind === 'log' ? b.T.carry : 12);
+      // сперва — со склада
+      if (this.total(b, kind) >= cost[kind] && !(b.away > this.world.now())) { yield* this.fetch(b, { [kind]: Math.max(want, 24) }); if (b.hp <= 0) return; }
       for (let n = 0; n < 12 && (b.inv[kind] || 0) < want && b.hp > 0; n++) yield* this.gather(b, kind);
       if ((b.inv[kind] || 0) < cost[kind]) return;
     }
@@ -654,15 +798,17 @@ export class Bots {
     b.doing = 'спускается с гор';
     for (i--; i >= 0; i--) if (!(yield* leg(pts[i])) && b.hp <= 0) return;
   }
-  // Сорвался насмерть: полежал и очнулся дома, половина добычи пропала
+  // Погиб: полежал, рюкзак остался на месте, очнулся дома и бежит за рюкзаком
   *fallen(b) {
     b.doing = 'разбился'; b.deaths++; b.av.held = null;
     yield* this.wait(3);
     b.gone = true;
     yield* this.wait(8);
-    for (const id in b.inv) b.inv[id] = Math.ceil(b.inv[id] / 2);
+    this.drop(b);
     this.place(b, ...this.porch(b));
     b.hp = 100; b.gone = b.hidden = false;
+    yield* this.wait(1);
+    yield* this.recover(b);
   }
 
   // ---------- время ----------
@@ -742,10 +888,15 @@ export class Bots {
   // Чем занят бот и что накопил — для списка серверов
   status(id) {
     const b = this.list.find((q) => q.id === id);
-    return b && { doing: b.busy ? b.doing : b.aim || b.doing, log: b.inv.log || 0, stone: b.inv.stone || 0 };
+    return b && { doing: b.busy ? b.doing : b.aim || b.doing, log: this.total(b, 'log'), stone: this.total(b, 'stone') };
   }
   save() {
     this.saveT = 0;
+    // забытый рюкзак бота через четверть часа пропадает, если рядом нет игрока
+    for (const b of this.list) {
+      const o = this.pack(b);
+      if (o && this.world.now() - (b.packAt ??= this.world.now()) > 900000 && Math.hypot(o.x - this.player.pos.x, o.y - this.player.pos.y, o.z - this.player.pos.z) > 40) this.empty(b, false);
+    }
     const list = {};
     for (const b of this.list) {
       const p = b.av.pos;

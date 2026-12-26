@@ -150,3 +150,23 @@ test('Бот ломает бочку: добыча его, в задание и�
   g.world.send({ type: 'salvage', action: 'break', site: 1 });
   assert.equal(openedSites(g.world.auth.salvage), 1);
 });
+
+test('Бот складывает в сундук и берёт обратно, вещи не теряются и не удваиваются', () => {
+  const g = game(SERVERS[0].cast.slice(0, 1)), bots = g.start(), b = bots.list[0];
+  for (let k = 0; k < 40 && !bots.boxes(b).length; k++) g.live(bots, 60);
+  assert.ok(bots.boxes(b).length, 'сундука нет');
+  const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; if (it.next().done) return; } assert.fail('не дошёл'); };
+  b.inv = { log: 30, stone: 9, glub: 7 };
+  const was = ['log', 'stone', 'glub'].map((id) => bots.total(b, id));
+  run(bots.stash(b, { log: 5 }));
+  assert.deepEqual([b.inv.log, b.inv.stone, b.inv.glub], [5, 0, 0]);
+  run(bots.fetch(b, { log: 25 }));
+  assert.equal(b.inv.log, 25);
+  assert.deepEqual(['log', 'stone', 'glub'].map((id) => bots.total(b, id)), was);
+  // погиб: всё в рюкзаке на месте; дошёл — забрал
+  const log = b.inv.log;
+  b.hp = 0;
+  run(bots.fallen(b));
+  assert.equal(b.inv.log, log);
+  assert.ok(!bots.pack(b));
+});
