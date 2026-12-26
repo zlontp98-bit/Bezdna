@@ -333,7 +333,7 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.grounded = true;
     this.facing = Math.atan2(-spawn.x, -spawn.z);
-    this.safe = this.pos.clone(); this.home = this.pos.clone();
+    this.safe = this.pos.clone(); this.free = this.pos.clone(); this.home = this.pos.clone();
     this.safeT = 0; this.airT = 0; this.phase = 0; this.gait = 0; this.rideK = 0; this.speed = 0; this.landT = 0;
     this.scene = scene;
     this.look = { color: SKIN_COLORS[0], armor: false }; // броня появится вместе с крафтом
@@ -1284,7 +1284,13 @@ export class Player {
       const ceil = ceiling, prevY = p.y;
       p.y += v.y * dt;
       if (v.y > 0 && p.y + 1.3 > ceil) { p.y = Math.max(prevY, ceil - 1.3); v.y = 0; } // стукнулись головой
-      const h = this.G(p.x, p.z);
+      let h = this.G(p.x, p.z);
+      // Сорвались с хвата в щели, где тело уже внутри скалы долины: «пол» там — поверхность мира в сотнях
+      // метров выше. Возвращаемся на последнее свободное место рядом и падаем оттуда.
+      if (p.y < -300 && h - p.y > 100) {
+        p.copy(this.free.distanceTo(p) < 15 ? this.free : this.safe);
+        v.set(0, 0, 0); h = this.G(p.x, p.z);
+      }
       // Внутрь скалы снизу/сбоку не «приземляемся»: если верх намного выше, чем были ноги, — это стена,
       // выталкиваемся из её следа и летим дальше (раньше касание низа глыбы телепортировало на её верх)
       // То же для скалы шахт: влетели в бок столба ниже его верха (столбец целиком камень — «пол» там
@@ -1322,6 +1328,7 @@ export class Player {
     }
     }
 
+    if (p.y < -300 && terrainAt(p.x, p.z, p.y) - p.y < 0.6) this.free.copy(p);
     this.stamina(dt, inp, wasClimb0, wasMantle);
     this.bellGrip = Math.max(0, this.bellGrip - dt);
     if (this.down) {
