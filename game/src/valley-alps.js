@@ -132,30 +132,22 @@ function clip(poly, n, d) {
 }
 // ex, ey, ez — полуразмеры; tilt — насколько камень завалился набок; ry — поворот;
 // up — нормаль ровной макушки (плиты дорог), cap — на какой доле высоты она срезана.
-export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13, form = 'facet' }) {
+export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13, wall = false }) {
   const pl = [], sup = (v) => hypot(ex * v[0], ey * v[1], ez * v[2]);
   const add = (x, y, z, k) => { const L = hypot(x, y, z), v = [x / L, y / L, z / L]; pl.push([v, sup(v) * k]); };
   // Крупные грани во все стороны, поэтому у камня есть и нависающие бока, и скошенный верх.
-  const spin = Rn() * TAU;
-  let m = form === 'boulder' ? n + 11 : n + floor(Rn() * 4);
-  if (form === 'bed' || form === 'column') {
-    // Песчаник — плоский пласт с крутыми боками. Базальт — шестигранный столб со скошенным срезом.
-    const hex = form === 'column'; m = hex ? 6 : 6 + floor(Rn() * 3);
-    for (let i = 0; i < m; i++) {
-      const a = spin + ((i + (hex ? 0 : (Rn() - 0.5) * 0.5)) / m) * TAU;
-      add(cos(a), hex ? 0.03 : (Rn() - 0.4) * 0.5, sin(a), hex ? 0.9 : 0.78 + Rn() * 0.2);
-    }
-    const a = Rn() * TAU, k = hex ? 0.1 + Rn() * 0.35 : 0.06;
-    add(k * cos(a), 1, k * sin(a), hex ? 0.86 : 0.8); add(0, -1, 0, 0.84);
-  } else for (let i = 0; i < m; i++) {
+  const m = n + floor(Rn() * 4), spin = Rn() * TAU;
+  for (let i = 0; i < m; i++) {
     const y = 1 - (2 * (i + 0.5)) / m, a = spin + i * 2.39996 + (Rn() - 0.5) * 0.9, q = Math.sqrt(1 - y * y);
-    add(q * cos(a) + (Rn() - 0.5) * 0.3, y * 0.9 + (Rn() - 0.5) * 0.3, q * sin(a) + (Rn() - 0.5) * 0.3, form === 'boulder' ? 0.87 + Rn() * 0.07 : 0.76 + Rn() * 0.2);
+    add(q * cos(a) + (Rn() - 0.5) * 0.3, y * 0.9 + (Rn() - 0.5) * 0.3, q * sin(a) + (Rn() - 0.5) * 0.3, 0.76 + Rn() * 0.2);
   }
   // сколы: узкие грани между крупными
-  for (let i = 0; i < (form === 'facet' ? 5 : form === 'bed' ? 3 : 0); i++) {
+  for (let i = 0; i < 5; i++) {
     const a = pl[floor(Rn() * m)][0], b = pl[floor(Rn() * m)][0], v = a.map((t, k) => t + b[k]);
     if (hypot(...v) > 0.9) add(...v, 0.86 + Rn() * 0.05);
   }
+  // wall — бока без навеса: такая глыба служит стенкой, по которой лезут прямо вверх
+  if (wall) { for (const f of pl.splice(0)) add(f[0][0], max(0.1, f[0][1]), f[0][2], f[1] / sup(f[0])); add(0, -1, 0, 1); }
   const ta = Rn() * TAU, tz = (Rn() - 0.5) * 2 * tilt, ct = cos(tz), st = sin(tz), ca = cos(ta), sa = sin(ta), c = cos(ry), s = sin(ry);
   // завал вокруг горизонтальной оси ta, затем поворот на ry
   const turn = ([x, y, z]) => {
@@ -210,25 +202,23 @@ export function rockMesh(faces, x, y, z, foot, cell, rough) {
 }
 
 // ---- бросок ----
-// Порода по месту: у каждой горы своя, у склона к пещере и у стены — серый камень.
-export function kindAt(x, z) {
-  if (rampIn(x, z) > 0.4) return 'ramp';
-  const th = atan2(z, x);
-  for (const M of MASSIFS) if (abs(angD(th, M.th)) < M.w) return M.kind;
-  return 'wall';
-}
-export const TINT = { slab: 1, spire: 2, pile: 3 };
 // env: ground(x,z) — подложка, ring(x,z), wall(th), cornice — точки карниза [x,y,z],
 //      put(faces,x,y,z,size,{foot,loose}) — принять глыбу; false, если она висит или мешает дороге.
 export function buildAlps(Rn, env) {
   const { ground, ring, wall, put, cornice, R, stand, keep } = env, list = [];
   const target = (x, z) => alpTarget(x, z, ring(x, z), wall(atan2(z, x)));
   const rnd = (a, b) => a + Rn() * (b - a), vary = (a) => (Rn() - 0.5) * 2 * a;
+  const kindAt = (x, z) => {
+    if (rampIn(x, z) > 0.4) return 'ramp';
+    const th = atan2(z, x);
+    for (const M of MASSIFS) if (abs(angD(th, M.th)) < M.w) return M.kind;
+    return 'wall';
+  };
   const SHAPE = {
     //      ширина        глубина       высота        завал
-    slab:  [[0.5, 0.64], [0.42, 0.56], [0.18, 0.28], 0.16, 'bed'],
-    pile:  [[0.46, 0.58], [0.44, 0.54], [0.4, 0.52], 0.7, 'boulder'],
-    spire: [[0.17, 0.25], [0.17, 0.25], [0.66, 0.95], 0.12, 'column'],
+    slab:  [[0.5, 0.62], [0.4, 0.54], [0.3, 0.42], 0.34],
+    pile:  [[0.46, 0.58], [0.42, 0.52], [0.38, 0.5], 0.7],
+    spire: [[0.3, 0.42], [0.28, 0.38], [0.66, 0.95], 0.3],
     wall:  [[0.44, 0.56], [0.36, 0.46], [0.46, 0.72], 0.45],
     ramp:  [[0.48, 0.6], [0.42, 0.52], [0.32, 0.46], 0.5],
   };
@@ -246,7 +236,7 @@ export function buildAlps(Rn, env) {
     for (const [u, h, v] of cornice) if (hypot(u - x, v - z) < ext + 7 && top > h - 4) return null;
     let ok = false;
     for (let k = 0; k < 5 && !ok; k++)
-      ok = put(rockFaces(Rn, { ex, ey, ez, tilt: S[3], ry: Rn() * TAU, n: L > 30 ? 16 : L > 12 ? 13 : 10, form: S[4] }), x, y, z, L, { loose: true, held: r > wall(th) - 45 ? 0.62 : 0.34 });   // у отвесной стены полуопёртый камень выглядит висящим
+      ok = put(rockFaces(Rn, { ex, ey, ez, tilt: S[3], ry: Rn() * TAU, n: L > 30 ? 16 : L > 12 ? 13 : 10 }), x, y, z, L, { loose: true });
     if (!ok) return null;
     const rock = { x, z, L, top, base, kind }; list.push(rock);
     return rock;
@@ -275,13 +265,13 @@ export function buildAlps(Rn, env) {
     }
   }
   // Под каждой бочкой и лагерем на горах — ровная плита, и место над ней свободно.
-  // Ещё по одной — на дорогах, где бочек нет: там отдыхают.
-  for (const [x, z] of [...BARRELS, ...CAMPS, ...RIDGES.flatMap((_, i) => [ridgePoint(i, 295, 24), ridgePoint(i, 319, -26), ridgePoint(i, 380, 0)])]) {
+  // Ещё одна — где сходятся обе дороги перед вершиной: там отдыхают.
+  for (const [x, z] of [...BARRELS, ...CAMPS, ...RIDGES.map((_, i) => ridgePoint(i, 380, 0))]) {
     if (hypot(x, z) < 156) continue;
     let y = stand(x, z);
     for (let a = 0; a < 8; a++) y = max(y, stand(x + cos(a * PI / 4) * 1.4, z + sin(a * PI / 4) * 1.4));
     y += 0.15;
-    put(rockFaces(Rn, { ex: 5, ey: 5, ez: 5, up: [0, 1, 0], cap: 0.62, ry: Rn() * TAU, n: 9 }), x, y - 3.1, z, 6, { foot: true });
+    put(rockFaces(Rn, { ex: 3.4, ey: 5, ez: 3.4, up: [0, 1, 0], cap: 0.62, ry: Rn() * TAU, n: 9 }), x, y - 3.1, z, 6, { foot: true });
     keep(x, y, z, 3.6, true);
   }
   { const { line, half } = ROADS[0];
@@ -333,14 +323,29 @@ export function buildAlps(Rn, env) {
       if (!rock) continue;
       const k = key(x, z); cells.has(k) ? cells.get(k).push(rock) : cells.set(k, [rock]);
       // Осколки сидят на боках и плечах камня. С них и начинается подъём на него.
-      for (let j = floor(rnd(kids[0], kids[1] + 1)) + (kind === 'spire' ? 2 : 0), t = Rn() * TAU; j > 0; j--, t += rnd(0.7, 1.9)) {
+      for (let j = floor(rnd(kids[0], kids[1] + 1)), t = Rn() * TAU; j > 0; j--, t += rnd(0.7, 1.9)) {
         const q = L * (0.2 + 0.3 * Rn() ** 1.4), o = L * rnd(0.36, 0.58), u = x + cos(t) * o, v = z + sin(t) * o;
         const low = ground(u, v);
-        // столбы растут пучком вплотную, каждый своей высоты
-        if (kind === 'spire') { const e = L * rnd(0.32, 0.46); drop(x + cos(t) * e, z + sin(t) * e, L * rnd(0.55, 0.9), kind, () => low + (rock.top - low) * rnd(0.35, 0.92)); continue; }
-        drop(u, v, max(3.2, q), kind === 'slab' || kind === 'pile' ? kind : 'wall', () => low + (rock.top - low) * rnd(0.25, 0.95));
+        drop(u, v, max(3.2, q), kind === 'spire' ? 'wall' : 'pile', () => low + (rock.top - low) * rnd(0.25, 0.95));
       }
     }
+  }
+  // Кромки террас вокруг луга одеты камнем: глыбы разной ширины стоят вплотную, верх вровень с верхней травой
+  // или чуть ниже. Стенка отвесная, на неё лезут руками. Пандусы, дороги и находки остаются свободными.
+  for (let th = 0; th < TAU;) {
+    let step = 0;
+    for (let r = 152; r < 325; r++) {
+      const at = (d) => ring(cos(th) * (r + d), sin(th) * (r + d));
+      if (at(1) - at(-1) < 2.6) continue;
+      const lo = at(-7), hi = at(6), L = rnd(8, 15), x = cos(th) * (r + 0.6), z = sin(th) * (r + 0.6);
+      if (hi - lo > 8 && ground(x, z) < hi + 1.5 && freeAt(x, z, 6) > 0 && Rn() < 0.9) {
+        const top = hi + rnd(-2.2, 0.3), ey = (top - lo - 0.5) / 0.8;
+        put(rockFaces(Rn, { ex: L * 0.56, ey, ez: rnd(4, 5.2), up: [vary(0.1), 1, vary(0.1)], cap: 0.8, ry: th + PI / 2 + vary(0.2), n: 10, wall: true }), x, lo + 0.5, z, L, { foot: true, loose: true, held: 0 });   // низ уходит в землю: навес не давал бы вылезти
+      }
+      step = max(step, L * 0.8 / r);
+      r += 14;
+    }
+    th += step || 0.03;
   }
   return list;
 }

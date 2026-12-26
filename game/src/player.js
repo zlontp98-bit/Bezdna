@@ -741,6 +741,15 @@ export class Player {
       this.mantleCd = 0.5; this.climbCd = 0.5; this.slideGrace = 1; this.face = null; this.climbing = false; this.speed = 0;
       return;
     }
+    // Упёрлись в угол между камнями у луча: дальше лезем по самой поверхности (climbStep), а не висим на месте
+    if (inp.my > 0.2 && (!b || ny === p.y) && f.s && f.s.mine && inValley(p.x, p.z, p.y)) for (let d = 0; d <= 1.3; d += 0.1) {
+      const tx = p.x + ux * d, tz = p.z + uz * d, ty = this.G(tx, tz);
+      if (ty < p.y - 0.1) continue;
+      if (ty > p.y + 1.3) break;
+      this.vOff.x += p.x - tx; this.vOff.y += p.y - ty; this.vOff.z += p.z - tz;
+      p.set(tx, ty, tz); this.face = null; this.climbT0 = (this.climbT0 || 0) + 1;
+      return;
+    }
     if (!b) {
       // Упёрлись головой в навес (или грудью в его край), а стена перед нами на месте — просто висим,
       // а не срываемся вниз. Срываемся, только если держаться и правда не за что.

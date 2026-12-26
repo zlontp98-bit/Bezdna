@@ -17,7 +17,7 @@ import { fbm as fbm2 } from './noise.js';
 import { rng } from './minegen/fused.js';
 import { mat, U, LITE, VALLEY_EXT } from './shaders.js';
 import { groveLayout, vineY } from './grove.js';
-import { alpBase, buildAlps, rockFaces, rockMesh, ROADS, MASSIFS, kindAt, TINT } from './valley-alps.js';
+import { alpBase, buildAlps, rockFaces, rockMesh, ROADS } from './valley-alps.js';
 
 const TAU = Math.PI * 2;
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -83,10 +83,10 @@ function floorL(x, z, raw = false) {
   const r = Math.hypot(x, z), th = Math.atan2(z, x);
   let h = 5 * f2(x * 0.012, z * 0.012) + 2.5 * f2(x * 0.04 + 3, z * 0.04);
   h += 9 * (1 - sm(0, 70, r));                                     // холм под лучом
-  // кольца-террасы по 11 м, три спиральных пандуса
+  // кольца-террасы по 11 м: стенка почти отвесная, на неё лезут руками; пешком — по трём спиральным пандусам
   const rr = r + 14 * (f2(Math.cos(th) * 1.7, Math.sin(th) * 1.7 + 2) - 0.5) * 2;
   const t = (rr - 150) / 45, k = Math.floor(t), f = t - k;
-  let ring = t > 0 ? 11 * Math.min(4, k + sm(0.85, 0.97, f)) : 0;
+  let ring = t > 0 ? 11 * Math.min(4, k + sm(0.86, 0.97, f)) : 0;
   const arm = Math.min(...[0.9, 3.0, 5.1].map((a) => Math.abs(angD(th - (r - 150) * 0.004, a))));
   ring += (11 * Math.min(4, Math.max(0, t)) - ring) * (1 - sm(0.06, 0.13, arm));
   h += ring * (1 - sm(330, 360, r)) + 44 * sm(330, 360, r);
@@ -305,10 +305,6 @@ function rockNormals(g) {
 
 // ---- материал: общий свет долины (shaders.js uwLight), мох на пологом, слоистая скала на крутом ----
 // Граница мха считается в каждом пикселе и рвётся шумом, поэтому край террасы свисает языками, а не зубцами сетки.
-// Земля между глыбами красится в породу своей горы, с мягким переходом.
-const ZONES = `vec2 kc = w.xz - vec2(${UW.CX.toFixed(1)}, ${UW.CZ.toFixed(1)}); float ka = atan(kc.y, kc.x);
-        vec3 kd = abs(mod(ka - vec3(${MASSIFS.map((M) => M.th.toFixed(3))}) + 3.14159, 6.28318) - 3.14159);
-        vK = (1.0 - smoothstep(vec3(-0.06), vec3(0.06), kd - vec3(${MASSIFS.map((M) => M.w.toFixed(3))}))) * smoothstep(170.0, 230.0, length(kc));`;
 function uwMaterial(kind) {
   const leaf = kind === 'leaf', rock = kind === 'rock';
   // Свод почти целиком растворён в дымке: ему хватает одной выборки, хотя он занимает полкадра.
@@ -323,41 +319,33 @@ function uwMaterial(kind) {
   return mat({
     side: leaf ? THREE.DoubleSide : THREE.FrontSide,
     vertexShader: /* glsl */ `
-      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB; varying vec3 vK;
+      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
       void main(){
         vC = color; vB = 0.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
         ${leaf ? 'vG = color; vSh = mix(0.5, 1.0, uwShade(w.xz));' : 'vG = uwGrass(w.xz); vSh = uwShade(w.xz); vB = vnoise(w.xz * 0.06 + w.y * 0.09);'}
-        ${leaf ? 'vK = vec3(0.0);' : rock ? 'vK = step(abs(color.b * 3.0 - vec3(1.0, 2.0, 3.0)), vec3(0.5));' : ZONES}
         gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: leaf ? /* glsl */ `
       varying vec3 vC; varying vec3 vW; varying float vSh;
       void main(){ gl_FragColor = vec4(applyFog(vC * uwLight(vec3(0.0, 1.0, 0.0), vW, vSh), vW), 1.0); }` : /* glsl */ `
       uniform sampler2D uRockMtn, uGrass;
-      varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB; varying vec3 vK;
+      varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
       void main(){
         vec3 n = normalize(vN);
         vec3 w3 = pow(abs(n), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
-        // Крупный рисунок и мелкий (вблизи камень был размыт). На телефоне — одна проекция вместо трёх.
-        ${LITE ? `vec2 q = w3.y > 0.5 ? vW.xz : w3.x > w3.z ? vW.zy : vW.xy;
-        float rk = (texture2D(uRockMtn, q / 14.0).g * 0.6 + texture2D(uRockMtn, q / 3.7).g * 0.4) / 0.5;`
-        : `float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.2))
-          / 0.5 + dot(texture2D(uRockMtn, vW.zy / 3.7).rgb * w3.x + texture2D(uRockMtn, vW.xz / 3.7).rgb * w3.y + texture2D(uRockMtn, vW.xy / 3.7).rgb * w3.z, vec3(0.133)) / 0.5;`}
+        ${LITE ? `float rk = mix(texture2D(uRockMtn, (w3.x > w3.z ? vW.zy : vW.xy) / 14.0).g, texture2D(uRockMtn, vW.xz / 14.0).g, w3.y) / 0.5;`
+        : `float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.33)) / 0.5;`}
+        ${rock ? '' : `rk = rk * 0.6 + 0.8 * texture2D(uRockMtn, (w3.y > 0.5 ? vW.xz : w3.x > w3.z ? vW.zy : vW.xy) / 3.7).g;   // мелкий рисунок: стенки уступов вблизи были размыты`}
         float gr = dot(texture2D(uGrass, vW.xz / 6.0).rgb, vec3(0.33)) / 0.38;
         // Языки мха вытянуты вниз по склону: по горизонтали шум частый, по высоте редкий.
         float tongue = vnoise(vec2(vW.x + vW.z * 0.7, vW.z - vW.x * 0.7) * 0.55 + vW.y * 0.05);
         float broad = vB;
-        float edge = n.y + (tongue - 0.5) * 0.13 + (broad - 0.5) * 0.07 + (rk - 1.0) * 0.16 - vK.y * 0.06;
-        // Мох лежит там, где можно идти. Голый камень — крутое, туда только лезть.
-        float moss = smoothstep(${rock ? '0.70, 0.76' : '0.74, 0.80'}, edge) * vC.g;
-        // Рисунок породы: у песчаника частые слои, у базальта борозды сверху вниз, у гранита пятна.
-        float ly = vW.y * mix(0.115, 0.17, vK.x) + vW.x * 0.012 + vW.z * 0.008 + broad * 0.5, layer = fract(ly);
-        float seam = smoothstep(0.80, 0.95, layer) * (1.0 - smoothstep(0.95, 1.0, layer)) * (1.0 - abs(n.y)) * (1.0 - vK.y - vK.z);
-        float rib = vnoise(vec2((abs(n.x) > abs(n.z) ? vW.z : vW.x) * 0.9, vW.y * 0.05));
-        float bed = vnoise(vec2(vW.y * 0.55 + vW.x * 0.03, floor(ly) * 3.7));   // слои песчаника разной толщины и цвета
-        vec3 dark = vec3(0.31,0.33,0.33) * (1.0 - vK.x - vK.y - vK.z) + vec3(0.45,0.28,0.18) * vK.x + vec3(0.17,0.20,0.26) * vK.y + vec3(0.40,0.40,0.41) * vK.z;
-        vec3 pale = vec3(0.40,0.36,0.31) * (1.0 - vK.x - vK.y - vK.z) + vec3(0.62,0.45,0.29) * vK.x + vec3(0.27,0.29,0.34) * vK.y + vec3(0.54,0.52,0.48) * vK.z;
-        vec3 stone = mix(dark, pale, mix(broad, smoothstep(0.38, 0.56, bed) * 0.75 + broad * 0.25, vK.x)) * mix(0.55, 1.25, rk) * (1.0 - 0.38 * seam) * (1.0 - vK.y * (0.4 * smoothstep(0.35, 0.65, rib) - 0.12));
-        stone = mix(stone, mix(vG * 0.75, vec3(0.50,0.30,0.10), vK.z), smoothstep(0.62, 0.9, tongue * 0.6 + broad * 0.5) * (0.45 - 0.35 * vK.y) * vC.g);   // пятна мха, на граните — рыжий лишайник
+        float edge = n.y + (tongue - 0.5) * ${rock ? '0.24' : '0.14'} + (broad - 0.5) * 0.10 + (rk - 1.0) * 0.12;
+        float moss = smoothstep(${rock ? '0.56, 0.66' : '0.71, 0.80'}, edge) * vC.g;
+        // Слои камня: широкие светлые и тёмные полосы с тонкой щелью между ними.
+        float layer = fract(vW.y * 0.115 + vW.x * 0.012 + vW.z * 0.008 + broad * 0.5);
+        float seam = smoothstep(0.80, 0.95, layer) * (1.0 - smoothstep(0.95, 1.0, layer)) * (1.0 - abs(n.y));
+        vec3 stone = mix(vec3(0.31,0.33,0.33), vec3(0.40,0.36,0.31), broad) * mix(0.55, 1.25, rk) * (1.0 - 0.38 * seam);
+        stone = mix(stone, vG * 0.75, smoothstep(0.62, 0.9, tongue * 0.6 + broad * 0.5) * 0.45 * vC.g);   // пятна мха на стене
         vec3 alb = mix(stone, vG * mix(0.72, gr, 0.75) * 1.06, moss) * vC.r;
         float sh = mix(${rock ? '0.75' : '0.55'}, 1.0, vSh);
         ${rock ? '' : 'sh = mix(sh, vSh, moss);'}
@@ -487,12 +475,11 @@ export function generateUnderworld() {
   for (const g of P.geos) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
   findGaps();
   const col = new Float32Array(n * 3);
-  for (let i = 0, r = 0, left = P.rocks[0].n, tone = 1, tint = 0; i < n; i++) {
-    while (left === 0) { left = P.rocks[++r].n; tone = 0.84 + 0.3 * ((r * 0.618) % 1); }   // камни чуть разные по цвету
+  for (let i = 0, r = 0, left = P.rocks[0].n, tone = 1; i < n; i++) {
+    while (left === 0) { left = P.rocks[++r].n; tone = 0.86 + 0.26 * ((r * 0.618) % 1); }   // камни чуть разные по цвету
     left--;
     const under = (0.46 + 0.54 * sm(-0.7, 0.05, nor[i * 3 + 1])) * tone, dim = 1 - 0.2 * sm(250, R, Math.hypot(pos[i * 3], pos[i * 3 + 2]));
-    tint = (TINT[kindAt(P.rocks[r].x, P.rocks[r].z)] || 0) / 3;
-    col.set([under * dim, 1, tint], i * 3);
+    col.set([under * dim, 1, 0], i * 3);
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
