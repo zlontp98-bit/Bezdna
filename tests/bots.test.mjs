@@ -314,3 +314,25 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   g.world.send({ type: 'bHit', id: door.id, tool: 'axe' });
   assert.equal(v.war?.foe, bots.hero); assert.ok(v.grudge > now());
 });
+
+test('Копьё бот делает сам из дерева и камня, в сундук не прячет, с убитого оно выпадает', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), b = bots.list.find((c) => c.T.spear);
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  assert.ok(bots.list.every((c) => !c.inv.spear && c.arms === 'axe'), 'копьё ни у кого не с начала');
+  bots.grow(b.home, 500);
+  bots.quit(b, bots.forge(b)); Object.assign(b.inv, { log: 0, stone: 0 }); g.live(bots, 0.1);
+  assert.equal(b.arms, 'axe', 'не из чего');
+  Object.assign(b.inv, { log: 5, stone: 5 }); bots.quit(b, bots.forge(b)); g.live(bots, 4);
+  assert.equal(b.arms, 'spear'); assert.deepEqual([b.inv.log, b.inv.stone], [3, 4]);
+  bots.grow(b.home, 1);
+  assert.equal(b.inv.spear, 1);
+  bots.place(b, ...bots.porch(b)); b.gone = b.hidden = false; b.hp = 5;
+  bots.wound(b, 50, bots.hero); g.live(bots, 1.5);
+  assert.ok(bots.pack(b).slots.some((s) => s?.id === 'spear')); assert.equal(b.arms, 'axe');
+});
+
+test('Ник виден, только когда героя не заслоняет стена', async () => {
+  const { inSight } = await import('../game/src/solids.js');
+  const y = uwGround(UW.CX + 100, UW.CZ) + 1.3, a = { x: UW.CX + 100, y, z: UW.CZ }, b = { x: UW.CX + 100, y, z: UW.CZ + 6 };
+  assert.ok(inSight(a, b)); assert.ok(!inSight(a, { ...b, y: y - 6 }), 'сквозь землю не видно');
+});

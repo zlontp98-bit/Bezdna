@@ -296,6 +296,16 @@ export function clearWay(p, o, near = 0.3) {
   return true;
 }
 
+// Видна ли точка b из точки a: не закрывает ли её стена, дверь, скала, ствол или холм
+export function inSight(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz);
+  for (let s = 0.4; s < d - 0.3; s += 0.12) {   // стена дома толщиной 0.24 м — шаг вдвое мельче
+    const k = s / d, x = a.x + dx * k, y = a.y + dy * k, z = a.z + dz * k;
+    if (solidAt(x, y, z, 0, true) || terrainAt(x, z, y) > y + 0.2) return false;
+  }
+  return true;
+}
+
 // Как solidAt, но возвращает сам объект. Рельеф проверяется отдельно.
 export function solidObjectAt(x, y, z, pad = 0, soft = false, accept = null) {
   const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
