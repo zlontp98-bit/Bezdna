@@ -12,37 +12,31 @@ const { sin, cos, PI } = Math,
 const V = T.Vector3,
   rgb = (n) => new T.Color(n);
 const at = (p, angle, r, h) => new V(p.x + cos(angle) * r, p.y + h, p.z + sin(angle) * r);
-const oak = rgb(0x935335),
+const oak = rgb(0x7f5b42),
   fern = rgb(0x3e954f),
   moss = rgb(0x8abc45),
   mint = rgb(0x53be8c);
 const lit = rgb(0xffe399);
+// Оттенки коры великанов: те же, что у лесных деревьев, с холодной тенью в складках.
+const wood = rgb(0xa67852),
+  shade = rgb(0x4d3a4e);
 const BARK = 1,
   VINE = 2,
   LEAF = 3,
   LIGHT = 4,
-  END_GRAIN = 5;
+  END_GRAIN = 5,
+  TRUNK = 6,
+  LIMB = 7;
 
 // Мягкие тени и подсветка граней запечены в цвет вершин. Для каждой
 // поверхности достаточно одной выборки из уже загруженных текстур игры.
 function groveMaterial() {
-  const bark = { value: null },
-    ready = { value: 0 };
-  // Кора великанов загружается только при входе в долину.
-  if (typeof document !== 'undefined') {
-    new T.TextureLoader().load(new URL('../assets/grove/heartwood.jpg', import.meta.url).href, (texture) => {
-      texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 2;
-      bark.value = texture;
-      ready.value = 1;
-    });
-  }
   return mat({
-    uniforms: { uHeart: bark, uHasHeart: ready },
     side: T.DoubleSide,
     vertexShader: `
       attribute vec4 tint;
       varying vec3 vC;
+      varying vec3 vSap;
       varying vec3 vTex;
       varying vec3 eye;
       void main(){
@@ -58,12 +52,32 @@ function groveMaterial() {
         vec3 c = tint.rgb;
         if (kind == 4.) c *= 1.12 + .08*sin(w.z+2.6*uTime);
         vC = applyFog(c,w);
+        // Цвет сока под той же дымкой, что и кора рядом.
+        vSap = mix(vec3(.46,.15,.72)*(.45+.75*dot(c,vec3(.4))),vC,1.-exp(-.0036*length(eye)));
         gl_Position = projectionMatrix*viewMatrix*vec4(w,1.);
       }`,
     fragmentShader: `
-      uniform sampler2D uHeart;
-      uniform float uHasHeart;
+      // Подтёки сока на стволе. 64 дорожки по окружности (около метра каждая), в дорожке
+      // капля стекает от своей трещины вниз: тонкий след и тяжёлый округлый конец.
+      // Возвращает (маска, блик).
+      vec2 sapRun(vec2 q){
+        float h=q.y/.096;
+        float x=q.x*9.142857+.22*sin(h*.55+q.x*5.)+.1*sin(h*1.7);
+        float id=mod(floor(x),64.), fx=fract(x)-.5, soft=fwidth(x)*1.2+.03;
+        float y=h/15.+fract(id*.618)*7.;
+        float r=fract(sin(id*12.9898+floor(y)*78.233)*43758.5453);
+        float fy=fract(y), end=.08+.5*fract(r*17.), top=.97-.1*fract(r*31.);
+        float d=(fy-end)*15.;
+        float w=.055+.075*fract(r*7.)+.20*smoothstep(1.5,.35,d)*(.6+.6*fract(r*5.))+.26*smoothstep(1.5,0.,(top-fy)*15.);
+        w*=sqrt(clamp(d/.45,0.,1.))*smoothstep(0.,.035,top-fy)*step(.5,r);
+        // Капли собраны в потёки: между ними остаются чистые куски ствола.
+        w*=1.35*step(.40,vnoise(vec2(floor(x)*.285714+.5,floor(y)*3.+7.)));
+        float mask=smoothstep(w+soft,w-soft,abs(fx))*step(.02,w);
+        // Выпуклость: к краю темнее, слева сверху мягкий блик.
+        return vec2(mask, mask*smoothstep(w*.95+soft,0.,abs(fx+w*.25)));
+      }
       varying vec3 vC;
+      varying vec3 vSap;
       varying vec3 vTex;
       varying vec3 eye;
       void main(){
@@ -73,15 +87,28 @@ function groveMaterial() {
           if (d2 < 9. && smoothstep(.49,9.,d2) < fract(dot(gl_FragCoord.xy, vec2(.754877,.56984)))) discard;
         }
         vec3 c = vC;
-        if (vTex.z > .5 && vTex.z < 1.5)
+        bool giant=vTex.z>5.5;
+        if (giant || (vTex.z > .5 && vTex.z < 1.5))
         {
-          vec3 plate=uHasHeart>.5 ? texture2D(uHeart,vTex.xy).rgb : texture2D(uBark,vTex.xy).rgb;
-          vec3 contrast=(plate-vec3(.51,.28,.19))*vec3(1.65,1.58,1.41);
-          c *= max(vec3(.32),1.+contrast* (1.-.73*smoothstep(32.,140.,length(eye))));
+          // Та же нарисованная кора, что у лесных деревьев. Вдалеке рисунок смягчается.
+          float far=smoothstep(40.,170.,length(eye));
+          vec3 plate=texture2D(uBark,vTex.xy*(giant?2.:1.)).rgb/vec3(.58,.37,.26);
+          float lum=dot(plate,vec3(.333));
+          c *= mix(plate*mix(vec3(1.),plate,.7),vec3(1.),far*.6);
+          if(giant){
+            // Сок выступает в тёмных трещинах пятнами, а на стволе стекает каплями.
+            float zone=smoothstep(.42,.72,vnoise(vTex.xy*vec2(18.285714/7.,2.6)+3.));
+            c=mix(c,vSap*.8,zone*smoothstep(1.04,.74,lum)*.85);
+            if(vTex.z<6.5 && far<.95){
+              vec2 sap=sapRun(vTex.xy);
+              c=mix(c,vSap*(.46+.26*lum+.5*sap.y),sap.x*(.94-.3*far));
+              c+=vSap*vec3(1.,1.3,.8)*pow(sap.y,6.)*.45*(1.-far);
+            }
+          }
         }
         else if(vTex.z>4.5){
           float r=length(vTex.xy);
-          float detail=texture2D(uHeart,vTex.xy*.11).r;
+          float detail=texture2D(uBark,vTex.xy*.11).r;
           float rings=sin(r*17.+detail*4.+sin(vTex.x*2.+vTex.y)*.86);
           c *= .71+.52*detail+.12*rings-.22*smoothstep(.72,1.,rings);
         }
@@ -202,9 +229,7 @@ function cluster(batch, ico, p, w, color) {
 }
 
 function treeMesh(batch, tree, rand) {
-  const wood = rgb(0xbf784c),
-    shade = rgb(0x593145),
-    lichen = rgb(0x87a951);
+  const lichen = rgb(0x87a951);
   const gold = rgb(0xffc15c),
     coral = rgb(0xf47959),
     jade = rgb(0x237c6a);
@@ -242,11 +267,11 @@ function treeMesh(batch, tree, rand) {
       const warm = clamp(0.65 + 0.25 * cos(a + 0.8) + 0.2 * ridge + 0.13 * cos(a * 3 + h * 0.13), 0, 1);
       const tint = shade.clone().lerp(wood, warm);
       const mossPatch = clamp(
-        0.34 - 0.39 * ridge + 0.2 * sin(a * 7 + h * 0.31) + 0.17 * cos(3 * a - h * 0.53) - 0.017 * Math.max(0, h),
+        0.34 - 0.39 * ridge + 0.2 * sin(a * 7 + h * 0.31) + 0.17 * cos(3 * a - h * 0.53) - 0.03 * Math.max(0, h),
         0,
-        0.76
+        0.6
       );
-      tint.lerp(jade, mossPatch);
+      tint.lerp(fern, mossPatch);
       const k = clamp(0.93 + 0.3 * relief + 0.19 * ridge + 0.16 * sin(a * 2 + h * 0.14), 0.41, 1.38);
       const u = j / n;
       row.push(
@@ -254,7 +279,7 @@ function treeMesh(batch, tree, rand) {
           ring(h, a),
           tint,
           k,
-          BARK,
+          TRUNK,
           u * 7 + 0.16 * sin(h * 0.16 + 2 * a) - h * 0.012,
           h * 0.096 + 0.12 * sin(5 * a + h * 0.09)
         )
@@ -315,8 +340,8 @@ function treeMesh(batch, tree, rand) {
         const green = j < 4 ? (incline ? 0.14 : 0.88) * clamp((patch - 0.24) * 2, 0, 1) : 0;
         const tint = wood
           .clone()
-          .lerp(jade, 0.24 * green)
-          .lerp(lichen, green * 0.86);
+          .lerp(fern, 0.24 * green)
+          .lerp(lichen, green * 0.6);
         const k =
           (j < 4 ? 0.98 + 0.11 * sin(PI * u) : 0.66 + 0.32 * cos(u * TAU * 0.4)) * (0.62 + 0.38 * Math.min(1, v * 3));
         if (dt === 0)
@@ -325,7 +350,7 @@ function treeMesh(batch, tree, rand) {
           new V(x, y, z),
           tint,
           k,
-          BARK,
+          LIMB,
           u * 0.8 + 0.06 * sin(v * 6 + b.angle),
           (i % 2 === 0 ? previous : distance) * 0.082
         );
