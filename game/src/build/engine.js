@@ -271,11 +271,13 @@ export function freeFoundation(x, z, r, ground) {
   return p;
 }
 
-// Можно ли строить в точке: внутри круга чужого Сердца — нельзя
+// Можно ли строить в точке: внутри круга чужого Сердца — нельзя. Пустой список ничего не запрещает
 export function privileged(me, x, z, all) {
-  for (const q of all) if (q.t === 'heart' && Math.hypot(q.x - x, q.z - z) < HEART_R && !(q.auth || []).includes(me)) return false;
+  for (const q of all) if (q.t === 'heart' && q.auth?.length && Math.hypot(q.x - x, q.z - z) < HEART_R && !q.auth.includes(me)) return false;
   return true;
 }
+// Сердце бота (его номер начинается с «bot:») чужим не открыть
+export function canJoinHeart(me, p) { return p.by === me || !String(p.by).startsWith('bot:'); }
 export function heartAt(x, z, all) {
   let best = null, bd = HEART_R;
   for (const q of all) if (q.t === 'heart') { const d = Math.hypot(q.x - x, q.z - z); if (d < bd) { bd = d; best = q; } }

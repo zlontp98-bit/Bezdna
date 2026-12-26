@@ -10,6 +10,7 @@
 import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
+import { campRule, applyCamp } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -112,6 +113,7 @@ class LocalAuthority {
     this.treasury = { logs: 0 }; // (устарело) казна лагеря
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
+    this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
     this.salvage = { sites: {}, paid: false };
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
@@ -129,9 +131,10 @@ class LocalAuthority {
       if (d && d.treasury) this.treasury = d.treasury;
       if (d && d.project) this.project = d.project;
       if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
+      if (d && d.camp && Array.isArray(d.camp.objects)) this.camp = d.camp;
     } catch (_) { /* пустой мир */ }
   }
-  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
+  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, camp: this.camp, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
   snapshot(now) {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
@@ -141,7 +144,7 @@ class LocalAuthority {
     for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
     this.save();
-    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, base: this.base.pieces.map(B.pack) };
+    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, camp: JSON.parse(JSON.stringify(this.camp)), base: this.base.pieces.map(B.pack) };
   }
   // Ящика нет или открытый простоял своё — ставим новый на другой остров.
   // Мир выбирает только остров и «зерно»; точное место на острове игра выводит из них сама,
@@ -156,6 +159,13 @@ class LocalAuthority {
     return true;
   }
   handle(ev, now, emit) {
+    if (ev.type === 'camp') {
+      const out = campRule(this.camp, ev, { me: this.me, now, pieces: this.base.pieces });
+      if (!out) return;
+      this.save();
+      emit(out);
+      return;
+    }
     if (ev.type === 'salvage') {
       const i = ev.site;
       if (!Number.isInteger(i) || !SITES[i]) return;
@@ -334,6 +344,14 @@ class LocalAuthority {
       p.door.open = !p.door.open;
       return done({ type: 'bChanged', piece: B.pack(p) });
     }
+    // Записаться может любой, кто дошёл до Сердца (как в Rust), очистить список — только записанный.
+    // Сердца соседей-ботов пока не захватить: рейдов ещё нет.
+    if (ev.type === 'bAuth' && p.t === 'heart') {
+      if (!B.canJoinHeart(me, p)) return deny('Это Сердце соседа');
+      if (ev.op === 'clear' && !(p.auth || []).includes(me)) return deny('Сначала запишись в Сердце');
+      p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
+      return done({ type: 'bChanged', piece: B.pack(p) });
+    }
     if (!B.privileged(me, p.x, p.z, all)) return deny('Это чужой лагерь: ты не записан в его Сердце');
     if (ev.type === 'bUpgrade' || ev.type === 'bAddon') {
       const why = env.zone?.(p.x,p.z,p.y);
@@ -354,10 +372,6 @@ class LocalAuthority {
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
       return done({ type: 'bChanged', piece: B.pack(p), cost: { ...A.cost } });
-    }
-    if (ev.type === 'bAuth' && p.t === 'heart') {
-      p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
-      return done({ type: 'bChanged', piece: B.pack(p) });
     }
     if (ev.type === 'bDemolish') {
       const fall = B.collapseAfter(all, [p.id]);
@@ -390,6 +404,8 @@ export class World {
     this.shared = null; // мы гость: общий мир хозяина (то, что он прислал, и все изменения после)
     this.onOut = null;  // игра вместе, мы хозяин: каждое решение мира — ещё и гостям
   }
+  // сундуки, спальники и рюкзаки: у гостя — из мира хозяина
+  get camp() { return this.shared ? (this.shared.camp ??= { next: 1, objects: [] }) : this.auth.camp; }
   // общие часы мира (мс)
   now() { return Date.now() + this.offset; }
   // состояние мира на момент входа
@@ -448,6 +464,7 @@ export class World {
       case 'salvaged': S.salvage.sites[out.site] = { ...out.state }; break;
       case 'contractPaid': S.salvage.paid = true; break;
       case 'contributed': S.project = { ...out.project }; break;
+      case 'camp': applyCamp(this.camp, out); break;
       case 'bPlaced': S.base.push(out.piece); break;
       case 'bChanged': S.base = S.base.map((p) => (p.id === out.piece.id ? out.piece : p)); break;
       case 'bRemoved': S.base = S.base.filter((p) => !out.ids.includes(p.id)); break;

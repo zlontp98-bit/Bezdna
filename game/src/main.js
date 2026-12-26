@@ -302,7 +302,7 @@ async function build() {
   base.ghost.layers.enable(VALLEY_LAYER);
   expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel,wood});
   wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
-  survival = new Survival(inv);
+  survival = new Survival(inv, world);
   expedition.onValley = (grove) => plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
     ...expedition.nodes.filter((n) => n.patch).map((n) => [n.pos[0], n.pos[2], 1.2]),
@@ -1204,7 +1204,7 @@ $('coopClose').addEventListener('click', () => { coop.stopHost(); coopView('coop
 $('coopLeave').addEventListener('click', () => { sessionStorage.removeItem(JOIN_KEY); coop.leave(); store.flush(); location.reload(); });
 for (const id of ['coopGo', 'coopGo2']) $(id).addEventListener('click', () => { coopDialog.close(); start(); });
 // есть ли что терять: сводка прогресса на главном экране
-function hasProgress() { return !!survival.state.death || survival.objects.some(o => o.kind !== 'cargo') || lift.fixed || Object.keys(town.salvage.sites).length > 0 || inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
+function hasProgress() { return !!survival.state.death || survival.mine.length > 0 || lift.fixed || Object.keys(town.salvage.sites).length > 0 || inv.count('log') > 0 || inv.count('stone') > 0 || town.state !== 'none' || !!expedition.state.visited || base.pieces.size>0; }
 function menuEnter() {
   setPanelOpen(false);
   const m = $('menu');
