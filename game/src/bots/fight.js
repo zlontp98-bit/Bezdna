@@ -103,6 +103,8 @@ export const Fights = {
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
     const p = b.av.pos, me = this.player.pos, H = this.hero, near = !H.dead() && Math.abs(me.y - p.y) < 3 && flat(me, p) < 14 && sight(p, me) ? flat(me, p) : 1e9;
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
+    // грабят дом игрока, а он рядом
+    if (near < 9 && b.near && b.band?.me && now > (b.again || 0) && H.hp() > 25) { b.again = now + 15000; this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
     if (near < 14 && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
       b.again = now + 60000; b.pickAt = now + (5 + this.rnd() * 4) * 60000;
       if (H.hp() > 40 && this.rnd() < (b.grudge > now ? b.T.brave : 0.5)) { this.say(`${b.name} нападает на тебя!`); this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }

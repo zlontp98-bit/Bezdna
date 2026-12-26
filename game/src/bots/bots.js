@@ -15,6 +15,7 @@ import { ROADS } from '../valley-alps.js';
 import { Nav } from './nav.js';
 import { ITEMS, HOT, BAG } from '../inventory.js';
 import { Fights } from './fight.js';
+import { Raids } from './raid.js';
 import { Diary } from './diary.js';
 import { deepPath, deepKey } from './deepnav.js';
 import * as LIFT from '../lift-plan.js';
@@ -35,15 +36,15 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Характеры. houses — какие дома умеет, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
 // roam — как часто гуляет, trip — как часто уходит на другие уровни (доля дел), stock — запас, после которого отдыхает,
 // clumsy — как часто ошибается: срывается, хватает не тот инструмент, ставит не ту стену. nosy — чужих не сторонится и сам нападает,
-// brave — смелость: 0 — всегда убегает, 1 — дерётся до конца
+// brave — смелость: 0 — всегда убегает, 1 — дерётся до конца. raid — водит ли в рейды и как часто
 export const TRAITS = {
   builder: { name: 'строитель', houses: ['hall', 'manor', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.12, trip: 0.01, stock: 300, clumsy: 0.4, brave: 0.55 },
   gatherer: { name: 'собиратель', houses: ['quad', 'hall', 'post'], tier: 2, lock: true, carry: 24, roam: 0.14, trip: 0.035, stock: 500, clumsy: 0.6, brave: 0.45 },
-  raider: { name: 'задира', houses: ['fort', 'quad'], tier: 2, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 300, clumsy: 1, nosy: true, brave: 1 },
-  loner: { name: 'одиночка', houses: ['bunker', 'nook', 'den'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7 },
+  raider: { name: 'задира', houses: ['fort', 'quad'], tier: 2, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 300, clumsy: 1, nosy: true, brave: 1, raid: 1 },
+  loner: { name: 'одиночка', houses: ['bunker', 'nook', 'den'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7, raid: 0.5 },
   coward: { name: 'трусишка', houses: ['bunker', 'fort'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.08, trip: 0.01, stock: 250, clumsy: 0.9, brave: 0 },
   climber: { name: 'скалолаз', houses: ['den', 'nook', 'post'], tier: 1, lock: true, carry: 12, roam: 0.4, trip: 0.07, stock: 200, clumsy: 0.4, brave: 0.5 },
-  tower: { name: 'башенник', houses: ['post', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6 },
+  tower: { name: 'башенник', houses: ['post', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4 },
 };
 const TEAM_HOUSES = { 2: ['hall', 'post', 'fort'], 3: ['manor', 'keep', 'fort'] };
 // деревья у луча, где подъём проверен: у остальных мешают корни
@@ -83,9 +84,9 @@ export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
 export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
-  // hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
-  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, rnd = Math.random }) {
-    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, crack, shake, rnd });
+  // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
+    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, crack, shake, raids, rnd });
     // игрок глазами ботов: hurt(урон), dead(), hp()
     this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
@@ -123,6 +124,7 @@ export class Bots {
       const work = moved ? g.reduce((n, c) => n + moved.get(c.id), 0) : 0;
       if (work) this.grow(H, work);
     }
+    this.heroRaid = Math.max(old.heroRaid || 0, world.now() + this.HERO_FIRST);   // раньше дом игрока не трогают
     const idle = old.at ? (world.now() - old.at) / 60000 : 0;
     if (idle > 1) this.catchUp(Math.min(idle, 480));
     this.save();
@@ -147,7 +149,7 @@ export class Bots {
       ...c, T: TRAITS[c.trait] || TRAITS.gatherer, home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
       get spot() { return H.spot; }, get steps() { return H.steps; }, get house() { return H.house; },
       deaths: s.deaths || 0, doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0, oops: 0, shyAt: 0,
-      clan: c.clan || c.team, arms: ['raider', 'loner', 'climber'].includes(c.trait) ? 'spear' : 'axe', war: null, truce: 0, pickAt: this.world.now() + (3 + this.rnd() * 4) * 60000,
+      clan: c.clan || c.team, arms: ['raider', 'loner', 'climber'].includes(c.trait) ? 'spear' : 'axe', war: null, truce: 0, band: null, raidAt: this.world.now() + (6 + this.rnd() * 8) * 60000, pickAt: this.world.now() + (3 + this.rnd() * 4) * 60000,
     };
     H.mates.push(b);
     // ушёл в пещеры, а игру закрыли — начнёт от дома
@@ -205,6 +207,11 @@ export class Bots {
   // ---------- мир ----------
   onEvent(ev) {
     const q = ev.piece;
+    // чей-то дом ломают: q — деталь, по которой попали
+    if (this.list && (ev.type === 'bHurt' || ev.broke)) {
+      const w = q || this.where.get(ev.id ?? ev.ids[0]), H = w && this.bases.find((c) => c.id === w.by), foe = this.actor || (ev.by === this.world.me ? this.hero : null);
+      if (H && foe) this.siege(H, foe);
+    }
     if (q && ev.type === 'bPlaced') { this.nav.forget(q.x, q.z); this.where.set(q.id, q); }
     if (ev.type === 'bRemoved') for (const id of ev.ids) {
       const w = this.where.get(id);
@@ -566,15 +573,18 @@ export class Bots {
     yield* this.wait(this.rnd() * 4);
     for (;;) {
       if (b.hp <= 0) { yield* this.fallen(b); continue; }
+      if (b.band) { yield* this.raid(b); continue; }
       if (b.lost > 3) yield* this.rescue(b);
       const now = this.world.now(), H = b.home, foe = !b.T.nosy && b.shyAt < now && this.stranger(b, b.av.pos, CAUTION);
       if (foe) { b.shyAt = now + 90000; yield* this.avoid(b, foe); continue; }
       if (b.invite > now) { b.invite = 0; yield* this.homey(b); continue; }
+      if (this.mayScout(b)) { yield* this.scout(b); continue; }
+      if (yield* this.mend(b)) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
-      // пока копит, в дальние походы ходит редко: они длинные, а дерева и камня приносят мало
+      // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало
       const free = build ? 0.35 : 1;
-      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
+      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next?.stage === 0 ? 0 : next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
       b.busy = !!what;
       if (!build && this.rnd() < 0.05 && !H.guest) { yield* this.homey(b); continue; }
       if (what) { yield* this[what](b); continue; }
@@ -678,7 +688,7 @@ export class Bots {
       if (!(yield* this.go(b, x, z, 1.4))) { yield* this.go(b, ...this.porch(b).filter((_, i) => i !== 1), 2); if (dist(p, b.spot) > 16) return; }
     }
     yield* this.swing(b, 'hammer', t, s.g || s.what ? 2 : 1);
-    if (s.p && B.isWall(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log > 2) yield* this.blunder(b, s);
+    if (s.p && B.isWall(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log >= stepCost(s).log * 2) yield* this.blunder(b, s);
     if (!this.apply(b, s)) { if (++b.home.denials > 4) this.settle(b); yield* this.wait(3); } else b.home.denials = 0;
   }
   // Поставил не ту деталь: посмотрел, сломал, поставит как надо
@@ -970,7 +980,7 @@ export class Bots {
   *fallen(b) {
     const { slain, killer } = b;
     if (!slain) this.diary.note('dead', b);
-    b.doing = slain ? 'убит: ' + slain : 'разбился'; b.deaths++; b.av.held = null; b.war = b.slain = b.killer = null;
+    b.doing = slain ? 'убит: ' + slain : 'разбился'; b.deaths++; b.av.held = null; b.war = b.slain = b.killer = b.band = null;
     yield* this.wait(1, 'лежит');
     this.drop(b);   // рюкзак виден сразу: его может забрать победитель
     yield* this.wait(2.5, 'лежит');
@@ -992,6 +1002,7 @@ export class Bots {
   // n дел за кадром: ходка за брёвнами или камнем; что можно по правилам запаса — сразу в дом, остальное в сундук
   grow(H, n) {
     const [b] = H.mates;
+    if (n) for (const p of this.pieces()) if (p.by === H.id && p.hp) { delete p.hp; delete p.hitAt; }   // починили
     for (const o of this.boxes(b)) this.takeAll(b, o);
     for (const m of H.mates) if (m !== b) for (const id in m.inv) { b.inv[id] = (b.inv[id] || 0) + m.inv[id]; m.inv[id] = 0; }
     for (let k = 0; k < n; k++) {
@@ -1120,8 +1131,8 @@ export class Bots {
     }
     const bases = {};
     for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open };
-    this.store.set('bezdna.bots', JSON.stringify({ v: 2, at: this.world.now(), list, bases }));
+    this.store.set('bezdna.bots', JSON.stringify({ v: 2, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights);
+Object.assign(Bots.prototype, Fights, Raids);
