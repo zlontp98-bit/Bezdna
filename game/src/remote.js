@@ -2,9 +2,11 @@
 // Позу (руки, ноги, наклон) присылает сам игрок — здесь её только плавно догоняем.
 import * as THREE from '../vendor/three.min.js';
 import { buildModel } from './player.js';
+import { inSight } from './solids.js';
 
-const _v = new THREE.Vector3();
-const NAME_FAR = 70; // дальше имя не показываем — не засоряет экран
+const _v = new THREE.Vector3(), _head = new THREE.Vector3();
+const NAME_FAR = 15;    // имя видно только вблизи, м от нашего героя; последние метры плавно гаснет
+const LOOK_EVERY = 0.15; // как часто проверяем, не заслоняет ли героя стена, с
 
 function lerpAngle(a, b, k) {
   let d = b - a;
@@ -48,8 +50,8 @@ export class RemotePlayers {
     this.list.delete(id);
   }
 
-  // peers — Coop.peers; inside — мы сами в экспедиции (там отдельное место)
-  update(dt, peers, camera, inside) {
+  // peers — Coop.peers; me — где наш герой; inside — мы сами в экспедиции (там отдельное место)
+  update(dt, peers, camera, me, inside) {
     for (const id of [...this.list.keys()]) if (!peers.has(id)) this.drop(id);
     const k = Math.min(1, dt * 12), W = innerWidth, H = innerHeight;
     for (const p of peers.values()) {
@@ -70,11 +72,16 @@ export class RemotePlayers {
       m.head.rotation.x = c[15]; m.head.rotation.z = c[16];
       for (const t in m.tools) m.tools[t].visible = p.held === t;
 
-      // имя над головой: аккуратная плашка, только когда герой виден и не слишком далеко
+      // имя над головой: аккуратная плашка, только рядом с нами и не сквозь стены
       _v.set(c[0], c[1] + 1.75, c[2]);
-      const dist = _v.distanceTo(camera.position);
+      const dist = Math.hypot(c[0] - me.x, c[1] - me.y, c[2] - me.z);
       _v.project(camera);
-      const vis = dist < NAME_FAR && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
+      let vis = dist < NAME_FAR && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
+      if (!vis) r.lookT = 0;
+      else {
+        if ((r.lookT = (r.lookT || 0) - dt) <= 0) { r.lookT = LOOK_EVERY; r.clear = inSight(camera.position, _head.set(c[0], c[1] + 1.3, c[2])); }
+        vis = r.clear;
+      }
       if (vis !== r.shown) { r.label.style.display = vis ? '' : 'none'; r.shown = vis; }
       // полоска здоровья: у ботов, пока идёт драка
       if (r.hp !== p.hp) {

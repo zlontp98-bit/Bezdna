@@ -859,10 +859,10 @@ function frame(now) {
   adaptQuality(dtMs);
 
   coop.tick(dt, expedition.inside);
-  remote?.update(dt, coop.peers, camera, expedition.inside);
+  remote?.update(dt, coop.peers, camera, player.pos, expedition.inside);
   if (bots) {
     bots.update(dt);
-    botsView.update(dt, bots.peers, camera, expedition.inside);
+    botsView.update(dt, bots.peers, camera, player.pos, expedition.inside);
     savePlace(dt);
   }
   if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
