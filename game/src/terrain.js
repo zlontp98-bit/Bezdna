@@ -160,6 +160,8 @@ export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }
 export function setLiftSpace(fn) { liftSpace = fn; }
 export function setMineSpace(fn) { mineSpace = fn; }
 export function setUwSpace(fn) { uwSpace = fn; }
+// Точка внутри долины луча?
+export const inValley = (x, z, y) => !!uwSpace && y < -300 && uwSpace(x, z, y) !== undefined;
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
 
 const angDiff = (a, b) => {

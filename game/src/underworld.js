@@ -83,10 +83,10 @@ function floorL(x, z, raw = false) {
   const r = Math.hypot(x, z), th = Math.atan2(z, x);
   let h = 5 * f2(x * 0.012, z * 0.012) + 2.5 * f2(x * 0.04 + 3, z * 0.04);
   h += 9 * (1 - sm(0, 70, r));                                     // холм под лучом
-  // кольца-террасы по 11 м, три спиральных пандуса
+  // кольца-террасы по 11 м: стенка почти отвесная, на неё лезут руками; пешком — по трём спиральным пандусам
   const rr = r + 14 * (f2(Math.cos(th) * 1.7, Math.sin(th) * 1.7 + 2) - 0.5) * 2;
   const t = (rr - 150) / 45, k = Math.floor(t), f = t - k;
-  let ring = t > 0 ? 11 * Math.min(4, k + sm(0.78, 0.98, f)) : 0;
+  let ring = t > 0 ? 11 * Math.min(4, k + sm(0.86, 0.97, f)) : 0;
   const arm = Math.min(...[0.9, 3.0, 5.1].map((a) => Math.abs(angD(th - (r - 150) * 0.004, a))));
   ring += (11 * Math.min(4, Math.max(0, t)) - ring) * (1 - sm(0.06, 0.13, arm));
   h += ring * (1 - sm(330, 360, r)) + 44 * sm(330, 360, r);
@@ -334,11 +334,12 @@ function uwMaterial(kind) {
         vec3 w3 = pow(abs(n), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
         ${LITE ? `float rk = mix(texture2D(uRockMtn, (w3.x > w3.z ? vW.zy : vW.xy) / 14.0).g, texture2D(uRockMtn, vW.xz / 14.0).g, w3.y) / 0.5;`
         : `float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.33)) / 0.5;`}
+        ${rock ? '' : `rk = rk * 0.6 + 0.8 * texture2D(uRockMtn, (w3.y > 0.5 ? vW.xz : w3.x > w3.z ? vW.zy : vW.xy) / 3.7).g;   // мелкий рисунок: стенки уступов вблизи были размыты`}
         float gr = dot(texture2D(uGrass, vW.xz / 6.0).rgb, vec3(0.33)) / 0.38;
         // Языки мха вытянуты вниз по склону: по горизонтали шум частый, по высоте редкий.
         float tongue = vnoise(vec2(vW.x + vW.z * 0.7, vW.z - vW.x * 0.7) * 0.55 + vW.y * 0.05);
         float broad = vB;
-        float edge = n.y + (tongue - 0.5) * 0.24 + (broad - 0.5) * 0.10 + (rk - 1.0) * 0.12;
+        float edge = n.y + (tongue - 0.5) * ${rock ? '0.24' : '0.14'} + (broad - 0.5) * 0.10 + (rk - 1.0) * 0.12;
         float moss = smoothstep(${rock ? '0.56, 0.66' : '0.71, 0.80'}, edge) * vC.g;
         // Слои камня: широкие светлые и тёмные полосы с тонкой щелью между ними.
         float layer = fract(vW.y * 0.115 + vW.x * 0.012 + vW.z * 0.008 + broad * 0.5);

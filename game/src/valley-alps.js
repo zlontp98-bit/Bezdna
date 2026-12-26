@@ -132,7 +132,7 @@ function clip(poly, n, d) {
 }
 // ex, ey, ez — полуразмеры; tilt — насколько камень завалился набок; ry — поворот;
 // up — нормаль ровной макушки (плиты дорог), cap — на какой доле высоты она срезана.
-export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13 }) {
+export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13, wall = false }) {
   const pl = [], sup = (v) => hypot(ex * v[0], ey * v[1], ez * v[2]);
   const add = (x, y, z, k) => { const L = hypot(x, y, z), v = [x / L, y / L, z / L]; pl.push([v, sup(v) * k]); };
   // Крупные грани во все стороны, поэтому у камня есть и нависающие бока, и скошенный верх.
@@ -146,6 +146,8 @@ export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap =
     const a = pl[floor(Rn() * m)][0], b = pl[floor(Rn() * m)][0], v = a.map((t, k) => t + b[k]);
     if (hypot(...v) > 0.9) add(...v, 0.86 + Rn() * 0.05);
   }
+  // wall — бока без навеса: такая глыба служит стенкой, по которой лезут прямо вверх
+  if (wall) { for (const f of pl.splice(0)) add(f[0][0], max(0.1, f[0][1]), f[0][2], f[1] / sup(f[0])); add(0, -1, 0, 1); }
   const ta = Rn() * TAU, tz = (Rn() - 0.5) * 2 * tilt, ct = cos(tz), st = sin(tz), ca = cos(ta), sa = sin(ta), c = cos(ry), s = sin(ry);
   // завал вокруг горизонтальной оси ta, затем поворот на ry
   const turn = ([x, y, z]) => {
@@ -327,6 +329,23 @@ export function buildAlps(Rn, env) {
         drop(u, v, max(3.2, q), kind === 'spire' ? 'wall' : 'pile', () => low + (rock.top - low) * rnd(0.25, 0.95));
       }
     }
+  }
+  // Кромки террас вокруг луга одеты камнем: глыбы разной ширины стоят вплотную, верх вровень с верхней травой
+  // или чуть ниже. Стенка отвесная, на неё лезут руками. Пандусы, дороги и находки остаются свободными.
+  for (let th = 0; th < TAU;) {
+    let step = 0;
+    for (let r = 152; r < 325; r++) {
+      const at = (d) => ring(cos(th) * (r + d), sin(th) * (r + d));
+      if (at(1) - at(-1) < 2.6) continue;
+      const lo = at(-7), hi = at(6), L = rnd(8, 15), x = cos(th) * (r + 0.6), z = sin(th) * (r + 0.6);
+      if (hi - lo > 8 && ground(x, z) < hi + 1.5 && freeAt(x, z, 6) > 0 && Rn() < 0.9) {
+        const top = hi + rnd(-2.2, 0.3), ey = (top - lo - 0.5) / 0.8;
+        put(rockFaces(Rn, { ex: L * 0.56, ey, ez: rnd(4, 5.2), up: [vary(0.1), 1, vary(0.1)], cap: 0.8, ry: th + PI / 2 + vary(0.2), n: 10, wall: true }), x, lo + 0.5, z, L, { foot: true, loose: true, held: 0 });   // низ уходит в землю: навес не давал бы вылезти
+      }
+      step = max(step, L * 0.8 / r);
+      r += 14;
+    }
+    th += step || 0.03;
   }
   return list;
 }

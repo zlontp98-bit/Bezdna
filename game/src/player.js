@@ -1,6 +1,6 @@
 import { RIDE_LIFT, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
-import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt } from './terrain.js';
+import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt, inValley } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0 } from './solids.js';
 // лазание: и по глыбам, и по стенам шахт
 const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockAt, fieldTop);
@@ -204,6 +204,7 @@ const WALK = 5.2, RUN = 8.6, GRAV = 27, JUMP = 9.4;
 const MANTLE_NEAR = [0.55], MANTLE_FAR = [0.55, 0.9, 1.25];
 const MAX_SLOPE = 0.9;
 const SLIDE_IN = 1.05, SLIDE_OUT = 0.8;
+const VALLEY_STEEP = 0.95;   // у луча: круче этого не стоим и не прыгаем, только лезем
 const SLICK_IN = 0.58, SLICK_OUT = 0.42, SLICK_ST = 2;   // гладкий скат: tg 30° / 23°, руки устают вдвое
 const CLIMBV = 2.2, CLIMB = 2.5, STEEP = 0.77, SWIM = 2.6, SWIM_FAST = 4.0;
 // толщина тела у стен: радиус, высота «стены» (круче ~65° на длине радиуса) и куда щупаем
@@ -740,6 +741,15 @@ export class Player {
       this.mantleCd = 0.5; this.climbCd = 0.5; this.slideGrace = 1; this.face = null; this.climbing = false; this.speed = 0;
       return;
     }
+    // Упёрлись в угол между камнями у луча: дальше лезем по самой поверхности (climbStep), а не висим на месте
+    if (inp.my > 0.2 && (!b || ny === p.y) && f.s && f.s.mine && inValley(p.x, p.z, p.y)) for (let d = 0; d <= 1.3; d += 0.1) {
+      const tx = p.x + ux * d, tz = p.z + uz * d, ty = this.G(tx, tz);
+      if (ty < p.y - 0.1) continue;
+      if (ty > p.y + 1.3) break;
+      this.vOff.x += p.x - tx; this.vOff.y += p.y - ty; this.vOff.z += p.z - tz;
+      p.set(tx, ty, tz); this.face = null; this.climbT0 = (this.climbT0 || 0) + 1;
+      return;
+    }
     if (!b) {
       // Упёрлись головой в навес (или грудью в его край), а стена перед нами на месте — просто висим,
       // а не срываемся вниз. Срываемся, только если держаться и правда не за что.
@@ -1033,7 +1043,32 @@ export class Player {
   // Насколько круто земля уходит вниз прямо от ног, в сторону склона (tg угла).
   // Меряем в одну сторону: у подножия стены там ровно, и герой не «съезжает» от стены,
   // в которую просто упёрся (усреднённая нормаль цепляла стену — отсюда были дёрганья)
+  // Скалы у луча: наклон меряем по полутора метрам вокруг ног, чтобы порог или кромка плиты не считались склоном.
+  // null — мы не в долине или стоим на постройке.
+  valleySlope() {
+    const p = this.pos;
+    if (!inValley(p.x, p.z, p.y)) return null;
+    const n = this.climbN(p.x, p.z, this.n, 0.5);
+    if (hitSolid) return null;
+    this.onSlab = false;
+    const hl = Math.hypot(n.x, n.z);
+    if (hl < 0.05) return 0;
+    const e = 0.75, dx = n.x / hl, dz = n.z / hl, y = this.G(p.x, p.z);
+    return Math.min(y - this.G(p.x + dx * e, p.z + dz * e), this.G(p.x - dx * e, p.z - dz * e) - y) / e;
+  }
+  // Крутое в долине берётся только руками: толкаем стик вверх по склону — герой хватается сам.
+  steepGrab(mx, mz, ml) {
+    if (!this.grounded || ml < 0.5 || this.climbCd > 0 || this.tired) return false;
+    const s = this.valleySlope();
+    if (s === null || s < VALLEY_STEEP) return false;
+    const n = this.n, hl = Math.hypot(n.x, n.z);
+    if (-(mx * n.x + mz * n.z) < 0.35 * ml * hl) return false;
+    this.sliding = false; this.climbing = true; this.grounded = false; this.climbT0 = (this.climbT0 || 0) + 1; this.vel.set(0, 0, 0);
+    return true;
+  }
   footSlope() {
+    const v = this.valleySlope();
+    if (v !== null) return v;
     const p = this.pos, n = this.N(p.x, p.z, this.n, 0.35);
     this.onSlab = false;
     if (hitSolid) {
@@ -1153,6 +1188,7 @@ export class Player {
         : this.grabFace(Math.sin(this.facing), Math.cos(this.facing)) ||
           (this.grounded && this.grabEdge(Math.sin(this.facing), Math.cos(this.facing))) || this.grab()
     )) { this.manualHold = true; }
+    else if (!this.down && this.steepGrab(mx, mz, ml)) { this.manualHold = false; }
     else if (!this.down && inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }   // хвататься не за что — перелезаем уступ
     else if (!this.down && this.autoGrab(ml, dt) && this.grab(mx/ml, mz/ml)) { this.manualHold = false; }
     else if (!this.down && !this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
@@ -1164,7 +1200,7 @@ export class Player {
       const wedged = Math.hypot(p.x - this.wedge.x, p.z - this.wedge.z) < 0.6;
       // гладкий скат в пещере (05.12): съезжаем уже круче 30° (обычный камень — круче 46°)
       const slick = this.onSlick = !!(this.slickAt && this.slickAt(p.x, p.y, p.z));
-      const sIn = slick ? SLICK_IN : SLIDE_IN, sOut = slick ? SLICK_OUT : SLIDE_OUT;
+      const sIn = slick ? SLICK_IN : inValley(p.x, p.z, p.y) ? VALLEY_STEEP : SLIDE_IN, sOut = slick ? SLICK_OUT : SLIDE_OUT;
       if (this.sliding) { if (fs < sOut || wedged) { this.sliding = false; if (Math.hypot(v.x, v.z) > 5) this.slideOut = 0.7; } }
       else if (fs > sIn && !wedged && (this.slideGrace <= 0 || lastSolid?.limb?.steep)) this.sliding = true;
     } else this.sliding = false;
