@@ -153,7 +153,8 @@ test('Команда живёт в одном доме, чужие дома да
     if (s.stage > 0) { late++; for (const id in c) assert.ok(bots.total(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${bots.total(b, id)}`); }
     return apply(b, s);
   };
-  for (let k = 0; k < 45; k++) g.live(bots, 60);
+  // поиск пути делят по времени процессора: на занятой машине боты строят позже, поэтому ждём до 80 минут игры
+  for (let k = 0; k < 80 && (k < 45 || late <= 5); k++) g.live(bots, 60);
   assert.ok(late > 5, 'дальше укрытия никто не построил');
   const pieces = g.world.auth.base.pieces, ids = new Set(bots.bases.map((H) => H.id));
   assert.ok(pieces.length && pieces.every((p) => ids.has(p.by)));

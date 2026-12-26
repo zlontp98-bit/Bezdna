@@ -59,6 +59,7 @@ export const RULES = {
     shelf_spore: { name: 'Спора полочного гриба', cost: { shroom: 2, dust: 1 } },
     grip_resin: { name: 'Липкая смола', cost: { jelly: 1, shroom: 1 } },
     pickaxe: { name: 'Кирка', icon: '⛏️', cost: { log: 3, stone: 2 } },
+    charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 } },
     spear:   { name: 'Копьё', icon: '🗡️', cost: { log: 2, stone: 1 } },
     hammer:  { name: 'Молоток', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cost: { twig: 3 } },
@@ -92,6 +93,9 @@ export const RULES = {
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },
   // стройка как в Rust (build/engine.js): цены деталей, улучшение до дерева и камня, снос с возвратом 50%
   base: { maxPieces: 600 },   // на каждого хозяина
+  // взрывчатка: main — урон ближайшей стене или двери (дерево 250 с одного заряда, камень 500 с двух),
+  // near — остальному в круге r м; hurt — живым в круге hurtR м
+  bomb: { fuseMs: 6000, main: 275, near: 40, r: 3, hurt: 90, hurtR: 5.5, max: 30 },
 };
 
 const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
@@ -115,6 +119,7 @@ class LocalAuthority {
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
     this.salvage = { sites: {}, paid: false };
+    this.bombs = []; this.bombNext = 1; // горящие заряды; живут секунды, в память не пишем
     this.isOnline = (id) => id === me || String(id).startsWith('bot:'); // чей дом можно ломать: хозяин сейчас в игре
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
@@ -229,6 +234,13 @@ class LocalAuthority {
       emit({ type: 'built', what: ev.what, at: now, by: this.me });
     }
     if (BUILD_EV.has(ev.type)) this.handleBuild(ev, now, emit);
+    if (ev.type === 'bomb') {
+      const at = { x: +ev.x, y: +ev.y, z: +ev.z };
+      if (!Object.values(at).every(Number.isFinite) || this.bombs.length >= RULES.bomb.max) return emit({ type: 'bDenied', why: 'Сюда не положить', by: this.me });
+      const b = { id: this.bombNext++, by: this.me, at: now, ...at };
+      this.bombs.push(b);
+      emit({ type: 'bombSet', ...b, cost: { charge: 1 } });
+    }
     // время от времени игра спрашивает «что нового»: тут мир, например, ставит новый ящик
     if (ev.type === 'tick' && this.ensureChest(now)) emit({ type: 'chestSpawned', chest: { ...this.chest } });
     if (ev.type === 'openChest' && this.chest && this.chest.id === ev.id && !this.chest.opened) {
@@ -402,6 +414,19 @@ class LocalAuthority {
       return done({ type: 'bRemoved', ids: [...gone], refund: B.refund(p), fell: fall.length });
     }
   }
+  // Заряды, у которых догорел фитиль. Взрыв ломает любой дом рядом, и свой тоже, кроме дома того, кого нет в игре
+  blowUp(now, emit) {
+    const boom = this.bombs.filter((b) => now - b.at >= RULES.bomb.fuseMs);
+    if (!boom.length) return;
+    this.bombs = this.bombs.filter((b) => !boom.includes(b));
+    for (const b of boom) {
+      emit({ type: 'bombBoom', id: b.id, by: b.by, at: now, x: b.x, y: b.y, z: b.z });
+      const done = (out) => emit({ ...out, by: b.by, at: now });
+      for (const { p, part, dmg } of B.blast(this.base.pieces.filter((q) => this.isOnline(q.by)), b, RULES.bomb))
+        if (this.base.pieces.includes(p)) this.damage(p, part, dmg, now, done);
+    }
+    this.save();
+  }
   // Деталь теряет прочность. Без прочности ломается, и рушится всё, что на ней держалось
   damage(p, part, dmg, now, done) {
     const left = B.partHp(p, part) - dmg;
@@ -461,6 +486,11 @@ export class World {
     if (this.shared && ev.type === 'workshop') a.built = this.shared.built || {};
     try { a.handle(ev, this.now(), (out) => { this.emit(out); this.onOut?.(out); }); } finally { a.built = own; }
     if (this.shared && ev.type === 'workshop') a.save();
+  }
+
+  // каждый кадр: не пора ли взорваться. В чужом мире это делает хозяин
+  tickBombs() {
+    if (!this.link && this.auth.bombs.length) this.auth.blowUp(this.now(), (out) => { this.emit(out); this.onOut?.(out); });
   }
 
   // ---- игра вместе ----
