@@ -20,6 +20,26 @@ export const STUDIES = {
     name: 'Мягкая посадка', tip: 'При падении на скалы теряешь на 30% меньше здоровья.',
   },
 };
+// Паутина изучения: в центре верстак, от него ветки. Место в процентах окна, from — от чего тянется нить.
+// Обычные рецепты открыты сразу; изучить можно то, у чего открыт хотя бы один сосед ближе к центру.
+export const WEB = {
+  spear: { at: [50, 13], from: [] },
+  axe: { at: [35, 33], from: [] },
+  hammer: { at: [65, 33], from: [] },
+  stash: { at: [78, 50], from: [] },
+  furnace: { at: [65, 67], from: [] },
+  bedroll: { at: [50, 87], from: [] },
+  campfire: { at: [35, 67], from: [] },
+  pickaxe: { at: [22, 15], from: ['axe'] },
+  door: { at: [78, 15], from: ['hammer'] },
+  bars: { at: [91, 33], from: ['door'] },
+  gear: { at: [78, 85], from: ['furnace'] },
+  ration: { at: [22, 85], from: ['campfire'] },
+  grip: { at: [9, 34], from: ['pickaxe'] },
+  landing: { at: [9, 66], from: ['ration', 'grip'] },
+};
+export const opened = (id, known) => !Object.hasOwn(STUDIES, id) || known.includes(id);
+export const reachable = (id, known) => !WEB[id].from.length || WEB[id].from.some((q) => opened(q, known));
 export const RECYCLE = {
   coil: { glub: 3 }, // катушек больше нет, но оставшиеся со старых сохранений можно разобрать
   gear: { glub: 5, stone: 2 },

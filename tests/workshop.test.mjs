@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Inventory, ITEMS } from '../game/src/inventory.js';
 import { Crafting } from '../game/src/craft.js';
 import { World, RULES } from '../game/src/world.js';
-import { RESPAWN_MS, STUDIES } from '../game/src/workshop.js';
+import { RESPAWN_MS, STUDIES, WEB, opened, reachable } from '../game/src/workshop.js';
 
 function game(data = new Map()) {
   const store = { get: (k,d) => data.get(k) ?? d, set: (k,v) => data.set(k,v) };
@@ -132,4 +132,19 @@ test('Верстак: изучение дома только за Глуб, бе
   study('gear'); study('landing');
   assert.deepEqual(g.world.snapshot().known, ['gear']); // мягкая посадка ждёт зала гильдии
   assert.equal(g.inv.count('glub'), 100 - STUDIES.gear.cost.glub);
+});
+
+test('Паутина изучения: у каждого рецепта своё место, до всех можно дойти, перепрыгнуть нить нельзя', () => {
+  for (const id of Object.keys(STUDIES)) assert.ok(WEB[id], id);
+  for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id] || STUDIES[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
+  const known = [];
+  for (let i = 0; i < 9; i++) for (const id of Object.keys(STUDIES)) if (!opened(id, known) && reachable(id, known)) known.push(id);
+  assert.equal(known.length, Object.keys(STUDIES).length);
+  const g = game();
+  g.inv.add('glub', 100);
+  g.build('house'); g.build('hall');
+  g.station('landing');
+  assert.deepEqual(g.world.snapshot().known, []); // сначала паёк или хват
+  g.station('ration'); g.station('landing');
+  assert.deepEqual(g.world.snapshot().known, ['ration', 'landing']);
 });

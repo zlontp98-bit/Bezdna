@@ -7,7 +7,7 @@
 // Решает «мир» (authority). Сейчас это LocalAuthority прямо в игре; потом его место займёт
 // сервер, а код игры не изменится: он и сейчас ничего не меняет сам, только просит и слушает.
 
-import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
+import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, reachable, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
 import { BENCH, campRule, applyCamp } from './storage.js';
@@ -206,7 +206,7 @@ class LocalAuthority {
         emit({ type: 'recycled', what, reward, by: this.me });
       } else if (ev.action === 'research') {
         const study = STUDIES[what], known = this.known[this.me] || [];
-        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what)) return;
+        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what) || !reachable(what, known)) return;
         if (!this.inv.exchange(study.cost, {})) return;
         this.known[this.me] = [...known, what];
         this.save();
