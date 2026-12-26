@@ -131,7 +131,7 @@ test('Дороги по уровням цельные, встык и без см
 test('Дом по гайдам: сперва укрытие, соты последними, к Сердцу не меньше трёх дверей, забытая стена остаётся слабой', () => {
   const at = { x: 0, z: 0, r: 0 }, full = houseSteps('fort', at, 1, { tier: 2, lock: true }), E = entry('fort', at, 1, false);
   for (let i = 1; i < full.length; i++) assert.ok(full[i].stage >= full[i - 1].stage);
-  assert.equal(full.at(-1).stage, 4);
+  assert.equal(full.at(-1).stage, 3);
   assert.equal(E.way.length, 3);
   for (const w of E.way) assert.ok(full.some((s) => s.what === 'door' && s.on.x === w.door.x && s.on.z === w.door.z));
   // Сердце не в той комнате, где сундуки: между ними своя дверь
@@ -205,4 +205,52 @@ test('Бот складывает в сундук и берёт обратно, 
   run(bots.fallen(b));
   assert.equal(b.inv.log, log);
   assert.ok(!bots.pack(b));
+});
+
+test('Журнал ботов: одинаковые случаи складываются, переживает перезапуск, больное место бот обходит', async () => {
+  const { Diary } = await import('../game/src/bots/diary.js');
+  const data = new Map(), store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }, bot = (name) => ({ name, doing: 'идёт за деревом', av: { pos: { x: 10, y: 1, z: 5 } } });
+  const d = new Diary(store, () => 5);
+  d.note('stuck', bot('Мох')); d.note('stuck', bot('Рысь')); d.note('fall', bot('Мох'), { x: 90, y: 1, z: 5 }, '−12 здоровья');
+  d.tick(90, ''); d.tick(30, 'ищет дорогу'); d.save();
+  const again = new Diary(store, () => 5), text = again.text('проверка');
+  assert.equal(again.list.size, 2);
+  assert.match(text, /застрял ×2 \(10, 1, 5\) идёт за деревом: Мох, Рысь/);
+  assert.match(text, /2 мин, из них стояли 25% \(ищет дорогу 25%\)/);
+  for (let i = 0; i < 400; i++) again.note('still', bot('Мох'), { x: i * 9, y: 0, z: 0 });
+  assert.ok(again.list.size <= 200 && [...again.list.values()].some((e) => e.n === 2), 'частые случаи не вытесняются');
+  const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), N = bots.nav, { x, z } = bots.list[0].spot;
+  const find = () => { for (const it = N.path(x + 12, z, x + 12, z + 25, 1, null, 60000, bots.sore);;) { const r = it.next(); if (r.done) return r.value; } };
+  const mid = find()[12];
+  const [mx, , mz] = N.point(mid);
+  bots.shun(mx, mz, 3);
+  assert.ok(!find().includes(mid));
+});
+
+test('Драка: удары доходят, побеждённый роняет рюкзак, чужие вплотную дерутся, свои нет, трусливый убегает', async () => {
+  const { Duel, weapon } = await import('../game/src/bots/fight.js');
+  const g = game(SERVERS[1].cast), bots = g.start(), pl = g.player, by = (n) => bots.list.find((b) => b.name === n);
+  const stop = (b, x, y, z) => { bots.quit(b, (function* () {})()); bots.place(b, x, y, z); b.gone = b.hidden = false; b.hp = 100; b.truce = 0; };
+  for (const b of bots.list) b.truce = 1e15;
+  const a = by('Уголёк'), [x, y, z] = bots.porch(a), duel = new Duel({ player: pl, bots });
+  // игрок бьёт топором
+  stop(a, x, y, z); a.truce = 1e15; a.inv.log = 21;
+  pl.pos.set(x + 1.6, y, z); pl.held = 'axe';
+  const hit = () => { for (let t = 0; t < 30 * 20 && a.hp > 0; t++) { const q = a.av.pos; pl.pos.set(q.x + 1.5, q.y, q.z); g.clock.t += 1000 / 30; duel.update(1 / 30, true, Math.PI / 2); bots.update(1 / 30); } };
+  duel.update(1 / 30, true, Math.PI / 2);
+  assert.equal(duel.close, a);
+  duel.find(-Math.PI / 2); assert.equal(duel.target, null, 'спиной не бьют');
+  hit();
+  assert.equal(a.hp, 0); assert.equal(weapon('axe').dmg > weapon('hammer').dmg, true);
+  g.live(bots, 1.5);
+  assert.equal(bots.pack(a).slots.find((s) => s?.id === 'log').n, 21);
+  pl.pos.set(x + 300, y, z);
+  // чужие дерутся, свои нет, трусливый не лезет
+  const war = (p, q) => { const [i, j] = [by(p), by(q)]; for (const b of bots.list) { stop(b, ...bots.porch(b)); b.truce = 1e15; } const s = bots.porch(i); stop(i, ...s); stop(j, s[0] + 3, uwGround(s[0] + 3, s[2]), s[2]); g.live(bots, 3); return [i.war && !i.war.run, j.war && !j.war.run].map(Boolean); };
+  assert.deepEqual(war('Кремень', 'Рысь'), [true, true]);
+  assert.deepEqual(war('Кремень', 'Мох'), [false, false]);
+  assert.deepEqual(war('Гром', 'Мох'), [false, false], 'союзники из одного клана');
+  const cow = by('Шишка'); stop(cow, ...bots.porch(cow));
+  bots.wound(cow, 10, bots.hero);
+  assert.equal(cow.war.run, true); assert.equal(cow.hp, 90);
 });

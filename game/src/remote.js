@@ -76,6 +76,12 @@ export class RemotePlayers {
       _v.project(camera);
       const vis = dist < NAME_FAR && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
       if (vis !== r.shown) { r.label.style.display = vis ? '' : 'none'; r.shown = vis; }
+      // полоска здоровья: у ботов, пока идёт драка
+      if (r.hp !== p.hp) {
+        r.hp = p.hp;
+        r.label.classList.toggle('hurt', p.hp !== undefined);
+        if (p.hp !== undefined) r.label.style.setProperty('--hp', Math.max(0, Math.round(p.hp)) + '%');
+      }
       if (vis) {
         const x = (_v.x * 0.5 + 0.5) * W, y = (-_v.y * 0.5 + 0.5) * H;
         r.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;

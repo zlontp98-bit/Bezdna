@@ -66,8 +66,8 @@ export class Nav {
     return 0;
   }
   // Путь от точки к точке: список клеток или null. reach — насколько близко к цели достаточно подойти.
-  // bad — клетки, где уже застревали: Map клетка → надбавка.
-  *path(x0, z0, x, z, reach = 0.9, bad = null, limit = 60000) {
+  // bad — клетки, где уже застревали: Map клетка → надбавка, sore — то же по памяти всех ботов.
+  *path(x0, z0, x, z, reach = 0.9, bad = null, limit = 60000, sore = null) {
     const start = this.cell(x0, z0), G = new Map([[start, 0]]), from = new Map(), done = new Set(), heap = [[0, start]];
     const gi = x - UW.CX + HALF, gj = z - UW.CZ + HALF, near = Math.max(0.75, reach);
     const push = (e) => {
@@ -110,7 +110,7 @@ export class Nav {
         const q = k + b * N + a;
         const step = inside ? (this.height(q) < FAR ? 2 : k === start ? 6 : Infinity) : this.cost(k, a, b);
         if (step === Infinity || done.has(q)) continue;
-        const n = base + step + (bad?.get(q) || 0) + (inside ? 0 : this.brink(q));
+        const n = base + step + (bad?.get(q) || 0) + (sore?.get(q) || 0) + (inside ? 0 : this.brink(q));
         if (n < (G.get(q) ?? Infinity)) { G.set(q, n); from.set(q, k); push([n + 1.25 * Math.hypot(i + a - gi, j + b - gj), q]); }
       }
     }

@@ -7,7 +7,7 @@
 //
 // Деталь: { id, t, g, x, y, z, r, by, at, door?, bars?, lock? }
 //   t — вид (fnd, wall, doorway, window, floor, stairs, roof, heart)
-//   g — уровень: 0 прутья, 1 дерево, 2 камень
+//   g — уровень: 1 дерево (так деталь ставится), 2 камень
 //   x, z — середина (у стен — середина ребра клетки), y — см. ниже, r — поворот вокруг вертикали (рад)
 //   фундамент и пол: y — верх; стены, лестница, крыша, сердце: y — низ
 //   door: { open } у проёма с дверью; bars: 1 у окна с решёткой; lock: { auth: [...] } у двери с замком
@@ -25,13 +25,13 @@ export const REACH = 7;  // как далеко от героя можно ст�
 export const HEART_R = 25; // круг Сердца лагеря
 export const MIN_STAB = 0.1;
 
-export const TIERS = [
-  { id: 'twig', name: 'Прутья', hp: 10 },
-  { id: 'wood', name: 'Дерево', hp: 250 },
-  { id: 'stone', name: 'Камень', hp: 500 },
-];
+export const WOOD = 1, STONE = 2;
+export const TIERS = {
+  [WOOD]: { id: 'wood', name: 'Дерево', hp: 250 },
+  [STONE]: { id: 'stone', name: 'Камень', hp: 500 },
+};
 // цена детали каждого уровня; фундамент вдвое дороже
-const TIER_COST = [{ log: 1 }, { log: 3 }, { stone: 6 }];
+const TIER_COST = { [WOOD]: { log: 3 }, [STONE]: { stone: 6 } };
 export const PIECES = {
   fnd:     { name: 'Фундамент', icon: '⬛', k: 2 },
   wall:    { name: 'Стена', icon: '▮', k: 1 },
@@ -51,13 +51,47 @@ export const ADDONS = {
 export const WALLS = new Set(['wall', 'doorway', 'window']);
 export const isWall = (t) => WALLS.has(t);
 
-export function cost(t, g) {
+export function cost(t, g = WOOD) {
   const P = PIECES[t];
   if (P.cost) return { ...P.cost };
   const c = TIER_COST[g], out = {};
   for (const id in c) out[id] = c[id] * P.k;
   return out;
 }
+// ---------- прочность ----------
+// Что ломают: саму деталь, а если на ней дверь или решётка — сначала их (они слабее стены)
+export const PART_HP = { door: 150, bars: 100, heart: 150 };
+export const CALM_MS = 30000; // после удара деталь полминуты нельзя чинить и улучшать
+// урон за один удар: дерево берёт только топор, камень — ничто из ручного
+const HIT = { wood: { axe: 1.5 }, stone: {} };
+export const weakPart = (p) => (p.door ? 'door' : p.bars ? 'bars' : 'body');
+export const partMax = (p, part) => part !== 'body' ? PART_HP[part] : p.t === 'heart' ? PART_HP.heart : TIERS[p.g].hp;
+// p.hp — остаток прочности частей; нет записи — часть целая
+export const partHp = (p, part) => p.hp?.[part] ?? partMax(p, part);
+export function hitDamage(p, part, tool) {
+  const kind = part !== 'body' || p.t === 'heart' ? 'wood' : TIERS[p.g].id;
+  return Object.hasOwn(HIT[kind], tool) ? HIT[kind][tool] : 0;
+}
+// насколько видны трещины: 0 — целая, 3 — вот-вот сломается
+export function cracks(p, part) {
+  const k = partHp(p, part) / partMax(p, part);
+  return k >= 1 ? 0 : k > 0.66 ? 1 : k > 0.33 ? 2 : 3;
+}
+// Чинить — половина цены за потерянную долю прочности, не меньше одной штуки
+export function repairCost(p) {
+  const out = {};
+  for (const part in p.hp || {}) {
+    const price = part === 'body' ? cost(p.t, p.g) : ADDONS[part].cost, lost = 1 - partHp(p, part) / partMax(p, part);
+    for (const id in price) out[id] = (out[id] || 0) + Math.max(1, Math.ceil(price[id] * 0.5 * lost));
+  }
+  return out;
+}
+export const calmLeft = (p, now) => (p.hp && p.hitAt ? Math.max(0, p.hitAt + CALM_MS - now) : 0);
+// Своё не ломают, а сносят молотком: ты поставил деталь сам или записан в Сердце над ней
+export function isOwn(me, p, all) {
+  return p.by === me || !!(p.auth || []).includes(me) || all.some((q) => q.t === 'heart' && (q.auth || []).includes(me) && Math.hypot(q.x - p.x, q.z - p.z) < HEART_R);
+}
+
 // при сносе возвращается половина (вниз), у сердца — тоже
 export function refund(p) {
   const c = cost(p.t, p.g), out = {};
@@ -104,6 +138,11 @@ export function bounds(p) {
     case 'heart': return { x: p.x, y: p.y + 0.8, z: p.z, hx: 0.45, hy: 0.8, hz: 0.45, r: p.r };
     default: return { x: p.x, y: p.y + H / 2, z: p.z, hx: S / 2, hy: H / 2, hz: WT / 2 + 0.03, r: p.r };
   }
+}
+// расстояние от точки до детали
+export function distTo(p, x, y, z) {
+  const b = bounds(p), [lx, lz] = rot(x - b.x, z - b.z, -b.r);
+  return Math.hypot(Math.max(0, Math.abs(lx) - b.hx), Math.max(0, Math.abs(y - b.y) - b.hy), Math.max(0, Math.abs(lz) - b.hz));
 }
 // луч (o + d·t) и повёрнутая коробка: t входа или −1
 export function rayBox(o, d, b) {
@@ -292,5 +331,6 @@ export function pack(p) {
   if (p.door) o.door = { open: !!p.door.open, ...(p.door.lock ? { lock: { auth: p.door.lock.auth.slice() } } : {}) };
   if (p.bars) o.bars = 1;
   if (p.auth) o.auth = p.auth.slice();
+  if (p.hp) { o.hp = { ...p.hp }; o.hitAt = p.hitAt; }
   return o;
 }
