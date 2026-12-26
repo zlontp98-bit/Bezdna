@@ -7,13 +7,19 @@ globalThis.Image = class {};
 const THREE = await import('../game/vendor/three.min.js');
 const { groveLayout, registerGrove, REGROW } = await import('../game/src/grove.js');
 const { section, limbPoint } = await import('../game/src/mother-tree.js');
-const { nestLayout, valleyNests, eggsLeft } = await import('../game/src/nests.js');
+const { Player } = await import('../game/src/player.js');
+const { nestLayout, valleyNests } = await import('../game/src/nests.js');
 const { Expedition } = await import('../game/src/expedition.js');
 const { Inventory, ITEMS, withIcons } = await import('../game/src/inventory.js');
 const { FOOD } = await import('../game/src/vitals.js');
 const { groundAt } = await import('../game/src/solids.js');
 
-const grove = groveLayout(0, 0, () => 0);
+const { UW, uwSpace, uwGround, buildUnderworld } = await import('../game/src/underworld.js');
+const { setUwSpace } = await import('../game/src/terrain.js');
+
+buildUnderworld(new THREE.Scene());
+setUwSpace(uwSpace);
+const grove = groveLayout(UW.CX, UW.CZ, uwGround);
 const nests = nestLayout(grove);
 
 function world() {
@@ -34,53 +40,87 @@ function world() {
 }
 
 test('Гнёзда бывают пустые, с одним и с тремя яйцами, и не на каждом дереве', () => {
-  assert.deepEqual([...new Set(nests.map((n) => n.eggs))].sort(), [0, 1, 3]);
+  assert.deepEqual([...new Set(nests.map((n) => n.eggs.length))].sort(), [0, 1, 3]);
   assert.ok(nests.length < grove.trees.length && nests.length >= 12);
 });
 
-test('Гнездо целиком на спиле и не перекрывает выходы на ветви', () => {
-  for (const { tree, pos } of nests) {
+test('Гнездо занимает почти весь спил, яйца лежат внутри и не пересекаются', () => {
+  for (const { tree, pos, size, eggs } of nests) {
     const t = grove.trees[tree],
       cap = section(t, t.height);
-    assert.ok(Math.hypot(pos[0] - cap.x, pos[2] - cap.z) + 1.3 < cap.r);
-    for (const b of t.forks.filter((b) => b.steep && !b.leader))
-      for (let u = 0; u < 0.4; u += 0.02) {
-        const [x, , z] = limbPoint(b, u);
-        assert.ok(Math.hypot(pos[0] - x, pos[2] - z) > 1.4, `дерево ${tree}`);
-      }
+    assert.ok(5 * size > cap.r * 0.8 && 5 * size < cap.r - 0.8);
+    for (const [i, a] of eggs.entries()) {
+      assert.ok(Math.hypot(a.pos[0] - pos[0], a.pos[2] - pos[2]) + a.r < 3.4 * size);
+      for (const b of eggs.slice(i + 1)) assert.ok(Math.hypot(a.pos[0] - b.pos[0], a.pos[2] - b.pos[2]) > a.r + b.r);
+    }
   }
 });
 
-test('Яйца переходят в рюкзак, остаток ждёт в гнезде, новые появляются после загрузки в срок', () => {
-  registerGrove(grove);
-  const { exp, data } = world();
-  const node = exp.nodes.find((n) => n.count === 3);
-  const { nest } = node;
-  const [x, y, z] = nest.pos;
-  // Место осталось только для двух яиц.
-  exp.inv.add('stone', (exp.inv.slots.filter((s) => !s).length - 1) * ITEMS.stone.max);
-  exp.inv.add('blue_egg', ITEMS.blue_egg.max - 2);
-  exp.player.pos.set(x + 1.6, groundAt(x + 1.6, z, y + 0.5), z);
-  exp.player.grounded = false;
+registerGrove(grove);
+const { exp, data } = world();
+
+test('Через край гнезда можно пройти пешком внутрь и обратно на каждую ветвь', () => {
+  const player = new Player(new THREE.Group(), new THREE.Vector3(), []),
+    p = player.pos;
+  for (const { tree, pos: [cx, y, cz], size } of nests) {
+    const t = grove.trees[tree];
+    const walk = (x, z) => {
+      for (let f = 0; f < 160; f++) {
+        const d = Math.hypot(x - p.x, z - p.z);
+        if (d < 0.35 && player.grounded) return;
+        player.update(1 / 30, { mx: 0, my: Math.min(1, d * 1.6), jump: false, grab: false, sprint: false }, Math.atan2(p.x - x, p.z - z));
+      }
+      assert.fail(JSON.stringify({ tree, target: [x, z], stopped: p.toArray() }));
+    };
+    for (const b of t.forks.filter((b) => b.steep && !b.leader)) {
+      const at = (r) => [cx + r * Math.cos(b.angle), cz + r * Math.sin(b.angle)];
+      const [x, z] = at(5 * size + 0.45);
+      player.safe.set(x, y, z);
+      player.respawn();
+      walk(...at(3.35 * size));
+      assert.ok(p.y < y + 0.75 && p.y > y - 0.1);
+      walk(...at(5 * size + 0.45));
+      const [ex, , ez] = limbPoint(b, 0.1);
+      walk(ex, ez);
+    }
+  }
+});
+
+test('Яйца собираются по одному, при полном рюкзаке остаются, новые появляются в срок и после загрузки', () => {
+  const eggs = exp.nodes.filter((n) => n.egg && n.key.startsWith('nest:0:'));
+  assert.equal(eggs.length, 3);
+  const node = eggs[0],
+    [cx, y, cz] = nests[0].pos,
+    [ex, , ez] = node.pos;
+  const d = Math.hypot(ex - cx, ez - cz),
+    r = d + node.egg.r + 0.4;
+  exp.player.pos.set(cx + ((ex - cx) / d) * r, y, cz + ((ez - cz) / d) * r);
+  exp.player.pos.y = groundAt(exp.player.pos.x, exp.player.pos.z, y + 0.3);
   exp.near = null;
+  exp.player.grounded = false;
   exp.updateNodes(0);
   assert.equal(exp.near, null);
   exp.player.grounded = true;
   exp.updateNodes(0);
   assert.equal(exp.near, node);
+
+  exp.inv.add('stone', exp.inv.slots.filter((s) => !s).length * ITEMS.stone.max);
   exp.gather(node);
-  assert.equal(exp.inv.count('blue_egg'), ITEMS.blue_egg.max);
-  assert.equal(eggsLeft(exp, nest), 1);
-  exp.inv.discard(exp.inv.slots.findIndex((s) => s?.id === 'blue_egg'), 5);
+  assert.equal(exp.state.picked[node.key], undefined);
+  exp.inv.discard(exp.inv.slots.findIndex((s) => s?.id === 'stone'), ITEMS.stone.max);
   exp.gather(node);
-  assert.equal(eggsLeft(exp, nest), 0);
-  exp.nests(null, true, Date.now());
-  assert.equal(nest.solid.off, true);
+  assert.equal(exp.inv.count('blue_egg'), 1);
+
   exp.state = JSON.parse(data.get('bezdna.expedition'));
-  assert.equal(eggsLeft(exp, nest), 0);
-  assert.equal(eggsLeft(exp, nest, Date.now() + REGROW.blue_egg + 1), 3);
-  exp.nests(null, true, Date.now() + REGROW.blue_egg + 1);
-  assert.equal(nest.solid.off, false);
+  const p = exp.player.pos,
+    later = Date.now() + REGROW.blue_egg + 1;
+  exp.nests(p, true, Date.now());
+  assert.deepEqual(eggs.map((n) => n.egg.solid.off), [true, false, false]);
+  // Пока герой стоит на месте яйца, новое не появляется.
+  exp.nests({ x: ex, y, z: ez }, true, later);
+  assert.equal(node.egg.solid.off, true);
+  exp.nests({ x: ex + 9, y, z: ez }, true, later);
+  assert.equal(node.egg.solid.off, false);
 });
 
 test('Синее яйцо съедобно, а рисунок лежит на месте', () => {

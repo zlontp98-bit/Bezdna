@@ -392,7 +392,7 @@ export class Expedition {
       if (
         distance < nearest &&
         (n.groveIndex == null
-          ? Math.abs(y - p.y) < 1.9 && (!n.nest || this.player.grounded)
+          ? Math.abs(y - p.y) < 1.9 && (!n.egg || (this.player.grounded && !n.egg.away))
           : this.player.grounded && distance < 1.85 && Math.abs(y - p.y) < 0.65)
       ) {
         this.near = n;
