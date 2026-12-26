@@ -12,7 +12,7 @@ const { Player } = await import('../game/src/player.js');
 const { World, objId } = await import('../game/src/world.js');
 const { Inventory } = await import('../game/src/inventory.js');
 const { Bots } = await import('../game/src/bots/bots.js');
-const { PLANS, houseSteps, stepCost, stepDone, findPiece } = await import('../game/src/bots/house.js');
+const { PLANS, houseSteps, stepCost, stepDone, findPiece, entry } = await import('../game/src/bots/house.js');
 const B = await import('../game/src/build/engine.js');
 const { SERVERS, worldStorage, openServer, untilWipe, currentServer } = await import('../game/src/servers.js');
 
@@ -59,7 +59,7 @@ test('Боты сами добывают и строят, не уходя в д�
     g.live(bots, 60);
     for (const b of bots.list) assert.ok(b.inv.log >= 0 && b.inv.stone >= 0, `${b.name}: ${JSON.stringify(b.inv)}`);
   }
-  for (const b of bots.list) assert.ok(g.world.auth.base.pieces.some((p) => p.by === b.id), b.name + ' ничего не построил');
+  for (const H of bots.bases) assert.ok(g.world.auth.base.pieces.some((p) => p.by === H.id), H.name + ' ничего не построил');
   assert.equal(JSON.stringify(g.world.inv.slots), bag);
   // сохранение: дома и соседи на месте, а пока игра была закрыта, дома подросли
   bots.save();
@@ -84,7 +84,7 @@ test('Рядом с игроком бот ходит настоящей физи
   }
   assert.ok(b.near && b.mile > 60, 'прошёл ' + b.mile);
   assert.equal(b.deaths, 0);
-  assert.ok(b.inv.log > 0 || g.world.auth.base.pieces.some((p) => p.by === b.id));
+  assert.ok(b.inv.log > 0 || g.world.auth.base.pieces.some((p) => p.by === b.home.id));
 });
 
 test('Игрок занял поляну бота — бот селится в другом месте', () => {
@@ -92,7 +92,7 @@ test('Игрок занял поляну бота — бот селится в �
   g.world.auth.base.pieces.push({ id: 'h', t: 'heart', g: 0, x, y: uwGround(x, z), z, r: 0, by: g.world.me, auth: [g.world.me] });
   g.live(bots, 400);
   assert.ok(Math.hypot(b.spot.x - x, b.spot.z - z) >= B.HEART_R * 2);
-  assert.ok(g.world.auth.base.pieces.some((p) => p.by === b.id));
+  assert.ok(g.world.auth.base.pieces.some((p) => p.by === b.home.id));
 });
 
 test('У каждого сервера своё сохранение, настройки общие, вайп не трогает обычный мир', () => {
@@ -128,14 +128,50 @@ test('Дороги по уровням цельные, встык и без см
     }
 });
 
-test('Крепость: сперва дом, потом пояс с тамбуром, забытая стена остаётся слабой', () => {
-  const steps = houseSteps('fort', { x: 0, z: 0, r: 0 }, 1, { tier: 2, lock: true, flaw: 2 });
-  const from = steps.findIndex((s) => s.ring);
-  assert.ok(from > 20 && steps.slice(from).every((s) => s.ring));
-  assert.equal(steps.filter((s) => s.what === 'door').length, 2);
-  assert.equal(steps.filter((s) => s.what === 'lock').length, 2);
-  const full = houseSteps('fort', { x: 0, z: 0, r: 0 }, 1, { tier: 2, lock: true });
-  assert.equal(full.length - steps.length, 2);   // по одной стене в доме и в поясе
+test('Дом по гайдам: сперва укрытие, соты последними, к Сердцу не меньше трёх дверей, забытая стена остаётся слабой', () => {
+  const at = { x: 0, z: 0, r: 0 }, full = houseSteps('fort', at, 1, { tier: 2, lock: true }), E = entry('fort', at, 1, false);
+  for (let i = 1; i < full.length; i++) assert.ok(full[i].stage >= full[i - 1].stage);
+  assert.equal(full.at(-1).stage, 4);
+  assert.equal(E.way.length, 3);
+  for (const w of E.way) assert.ok(full.some((s) => s.what === 'door' && s.on.x === w.door.x && s.on.z === w.door.z));
+  // Сердце не в той комнате, где сундуки: между ними своя дверь
+  const boxRoom = E.way.at(-1).to;
+  assert.ok(Math.hypot(E.heart.x - boxRoom[0], E.heart.z - boxRoom[2]) > 2.5);
+  assert.equal(full.filter((s) => s.what === 'door').length, full.filter((s) => s.what === 'lock').length);
+  assert.equal(full.length - houseSteps('fort', at, 1, { tier: 2, lock: true, flaw: 2 }).length, 2);   // по одной стене в доме и в сотах
+});
+
+test('Команда живёт в одном доме, чужие дома далеко, на дом тратят, только когда есть запас', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), team = bots.list.filter((b) => b.team === 'Корни');
+  assert.equal(bots.list.length, 8); assert.equal(bots.bases.length, 5);
+  assert.ok(team.length === 3 && team.every((b) => b.home === team[0].home));
+  for (const p of bots.bases) for (const q of bots.bases) if (p !== q) assert.ok(Math.hypot(p.spot.x - q.spot.x, p.spot.z - q.spot.z) > 70);
+  const apply = bots.apply.bind(bots);
+  let late = 0;
+  bots.apply = (b, s) => {
+    const c = stepCost(s);
+    if (s.stage > 0) { late++; for (const id in c) assert.ok(bots.total(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${bots.total(b, id)}`); }
+    return apply(b, s);
+  };
+  for (let k = 0; k < 45; k++) g.live(bots, 60);
+  assert.ok(late > 5, 'дальше укрытия никто не построил');
+  const pieces = g.world.auth.base.pieces, ids = new Set(bots.bases.map((H) => H.id));
+  assert.ok(pieces.length && pieces.every((p) => ids.has(p.by)));
+  assert.ok(team.filter((b) => b.stored > 0).length > 1, 'в общий сундук складывает только один');
+});
+
+test('Соседи со старой версии переезжают: старый дом убран, запас цел, новый сразу начат', () => {
+  const g = game([]), A = g.world.auth, c = { ...SERVERS[1].cast[3] }, x = UW.CX + 40, z = UW.CZ + 100, y = uwGround(x, z);
+  for (let k = 0; k < 20; k++) A.base.pieces.push({ id: 'o' + k, t: 'wall', g: 1, x, y, z, r: 0, by: c.id });
+  const slots = Array(12).fill(null); slots[0] = { id: 'log', n: 70 };
+  A.camp.objects.push({ id: 1, kind: 'stash', x, y, z, yaw: 0, by: c.id, slots }); A.camp.next = 2;
+  A.save();
+  g.data.set('bezdna.bots', JSON.stringify(JSON.stringify({ at: g.clock.t, list: { [c.id]: { spot: { x, z, r: 0 }, house: 'hut', inv: { log: 5, stone: 3, glub: 9 }, hp: 100 } } })));
+  const next = game([c], g.data), bots = next.start(), b = bots.list[0];
+  assert.ok(!next.world.auth.base.pieces.some((p) => String(p.id).startsWith('o')));
+  assert.ok(next.world.auth.base.pieces.some((p) => p.by === c.id && p.t === 'heart'));
+  assert.equal(bots.total(b, 'glub'), 9); assert.equal(b.inv.stash, undefined);
+  assert.ok(Object.values(b.inv).every((n) => n >= 0));
 });
 
 test('Бот ломает бочку: добыча его, в задание игрока не засчитана', async () => {
@@ -152,7 +188,7 @@ test('Бот ломает бочку: добыча его, в задание и�
 });
 
 test('Бот складывает в сундук и берёт обратно, вещи не теряются и не удваиваются', () => {
-  const g = game(SERVERS[0].cast.slice(0, 1)), bots = g.start(), b = bots.list[0];
+  const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), b = bots.list[0];
   for (let k = 0; k < 40 && !bots.boxes(b).length; k++) g.live(bots, 60);
   assert.ok(bots.boxes(b).length, 'сундука нет');
   const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; if (it.next().done) return; } assert.fail('не дошёл'); };

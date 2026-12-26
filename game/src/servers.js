@@ -5,13 +5,14 @@ const names = [
   ['kremen', 'Кремень', 0x4aa3ff], ['moh', 'Мох', 0x7ed957], ['ugolek', 'Уголёк', 0xffb03a], ['rys', 'Рысь', 0xff7a9c], ['shishka', 'Шишка', 0xb58bff],
   ['grom', 'Гром', 0x58d8d0], ['iskra', 'Искра', 0xffe05a], ['barsuk', 'Барсук', 0xb9a58c], ['shchepka', 'Щепка', 0xf08a5a], ['tuman', 'Туман', 0xa9c4d8],
 ];
-const cast = (...traits) => traits.map((trait, i) => ({ id: 'bot:' + names[i][0], name: names[i][1], color: names[i][2], trait }));
+// 'характер' — сам по себе, 'характер@Команда' — живёт с другими из этой команды в одном доме
+const cast = (...list) => list.map((q, i) => { const [trait, team] = q.split('@'); return { id: 'bot:' + names[i][0], name: names[i][1], color: names[i][2], trait, ...(team && { team }) }; });
 
 // wipe — раз во сколько дней мир начинается заново (0 — никогда)
 export const SERVERS = [
-  { id: 'quiet', name: 'Тихая поляна', about: 'Мало соседей, много места', wipe: 0, cast: cast('builder', 'gatherer', 'climber', 'coward', 'tower') },
-  { id: 'beam', name: 'Долина луча', about: 'Обычный сервер, соседи разные', wipe: 7, cast: cast('builder', 'gatherer', 'raider', 'loner', 'coward', 'climber', 'tower', 'gatherer') },
-  { id: 'fog', name: 'Красный туман', about: 'Тесно, лес и камень быстро кончаются', wipe: 3, cast: cast('raider', 'gatherer', 'raider', 'loner', 'tower', 'climber', 'raider', 'gatherer', 'builder', 'coward') },
+  { id: 'quiet', name: 'Тихая поляна', about: 'Мало соседей, много места', wipe: 0, cast: cast('builder@Корни', 'gatherer@Корни', 'climber', 'coward', 'tower') },
+  { id: 'beam', name: 'Долина луча', about: 'Обычный сервер, соседи разные', wipe: 7, cast: cast('builder@Корни', 'gatherer@Корни', 'raider@Шипы', 'loner', 'coward', 'climber', 'tower@Корни', 'gatherer@Шипы') },
+  { id: 'fog', name: 'Красный туман', about: 'Тесно, лес и камень быстро кончаются', wipe: 3, cast: cast('raider@Шипы', 'gatherer@Корни', 'raider@Шипы', 'loner', 'tower@Угли', 'climber', 'raider@Шипы', 'gatherer@Угли', 'builder@Корни', 'coward') },
 ];
 const CURRENT = 'bezdna.server', ENTER = 'bezdna.enter';
 // настройки телефона и героя общие для всех миров
@@ -82,7 +83,7 @@ export class ServerList {
       dot.style.background = '#' + c.color.toString(16).padStart(6, '0');
       // на своём сервере видно, кто чем занят и сколько накопил
       const now = s === this.now ? this.live(c.id) : null;
-      li.append(dot, document.createTextNode(c.name + ' · бот'), el('small', '', now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name));
+      li.append(dot, document.createTextNode((c.team ? `[${c.team}] ` : '') + c.name + ' · бот'), el('small', '', now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name));
       if (now) li.className = 'live';
       list.append(li);
     }

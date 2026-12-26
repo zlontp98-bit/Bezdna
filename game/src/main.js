@@ -1026,7 +1026,7 @@ async function openBots() {
   const low = (t) => t.y < -300;
   bots = new Bots({
     world, store, player, cast: server.cast, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
-    giants: expedition.grove.trees, lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
+    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
