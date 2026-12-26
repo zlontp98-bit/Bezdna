@@ -258,7 +258,7 @@ export function buildAlps(Rn, env) {
       const ry = atan2(dz, dx) + vary(0.25), off = hill ? vary(1.2) : vary(3), ey = 11;
       put(rockFaces(Rn, { ex: (L - jump) * 0.68 + 1.2, ey, ez: hill ? rnd(7, 9.5) : form === 1 ? rnd(10, 16) : rnd(6, 9), up: [walk, 1, vary(0.05)], cap: 0.62, ry, n: 11 }),
         m[0] - (dz / l) * off, m[1] - 0.62 * ey, m[2] + (dx / l) * off, L, { foot: true });
-      if (s > 25 && s + L < total - 40 && Rn() < 0.16) arches.push([m, dx / l, dz / l, 5.5]);
+      if (s > 25 && s + L < total - 40 && Rn() < 0.3) arches.push([m, dx / l, dz / l, 5.5]);
       s += L;
     }
   }
@@ -278,7 +278,7 @@ export function buildAlps(Rn, env) {
       const [x, y, z] = line[i], q = line[i + 1], ey = 5;
       put(rockFaces(Rn, { ex: rnd(2.6, 4), ey, ez: 8, up: [vary(0.06), 1, vary(0.06)], cap: 0.62, ry: atan2(q[2] - z, q[0] - x), n: 9 }), x, y + rnd(0.5, 0.95) - 0.62 * ey, z, 6, { foot: true });
     }
-    for (const i of [30, 74, 118, 163]) { const p = line[i], q = line[i + 2], l = hypot(q[0] - p[0], q[2] - p[2]); arches.push([p, (q[0] - p[0]) / l, (q[2] - p[2]) / l, half + 1]); }
+    for (const i of [22, 38, 56, 74, 96, 118, 140, 163]) { const p = line[i], q = line[i + 2], l = hypot(q[0] - p[0], q[2] - p[2]); arches.push([p, (q[0] - p[0]) / l, (q[2] - p[2]) / l, half + 1]); }
     // Бока тропы: снизу её подпирают глыбы чуть ниже кромки, сверху нависают стенки.
     for (let i = 3; i < line.length - 12; i += 3) for (const side of [-1, 1]) {
       const [x, y, z] = line[i], q = line[i + 1], l = hypot(q[0] - x, q[2] - z) || 1, L = 8 + 18 * Rn() ** 1.5;
@@ -286,14 +286,16 @@ export function buildAlps(Rn, env) {
       drop(u, v, L, 'ramp', () => T > y ? max(T, y + rnd(2, 8)) : y - rnd(1.6, 5));
     } }
   // Арка: два камня по бокам и упавшая на них плита. Под ней проходишь, по ней переходишь на другую сторону.
-  for (const [[x, y, z], ux, uz, half] of arches) {
-    const h = rnd(5.4, 7.5), px = -uz, pz = ux, ry = atan2(pz, px) + vary(0.2);
+  for (const [[x, y0, z], ux, uz, half] of arches) {
+    let y = y0;   // дорога идёт в гору: просвет считаем от её верхней точки под плитой
+    roadsNear(x, z, (q) => { if (hypot(q[0] - x, q[2] - z) < 8) y = max(y, q[1]); });
+    const h = rnd(6.8, 8.6), px = -uz, pz = ux, ry = atan2(pz, px) + vary(0.2);
     let legs = 0;
     for (const side of [-1, 1]) {
-      const o = side * (half + 5), u = x + px * o, v = z + pz * o, b = min(ground(u, v), y) - 3, ey = (y + h + 1.5 - b) / 1.6;
-      legs += put(rockFaces(Rn, { ex: rnd(3.6, 4.6), ey, ez: rnd(4, 6), tilt: 0.06, ry, n: 13 }), u, b + ey * 0.75, v, 9, { loose: true });
+      const o = side * (half + 5.5), u = x + px * o, v = z + pz * o, b = min(ground(u, v), y) - 3, ey = (y + h + 5 - b) / 1.6;
+      legs += put(rockFaces(Rn, { ex: rnd(3.8, 4.8), ey, ez: rnd(4, 6), up: [vary(0.05), 1, vary(0.05)], cap: 0.85, ry, n: 11 }), u, b + ey * 0.75, v, 9, { loose: true });
     }
-    if (legs === 2 && put(rockFaces(Rn, { ex: half + 10.5, ey: 2.5, ez: rnd(4, 6), tilt: 0.07, ry, n: 14 }), x, y + h + 2.2, z, 14, { loose: true }))
+    if (legs === 2 && put(rockFaces(Rn, { ex: half + 9.5, ey: 2.5, ez: rnd(4, 6), tilt: 0.07, ry, n: 14 }), x, y + h + 3.4, z, 14, { loose: true, held: 0.02 }))
       list.push({ x, z, L: 14, top: y + h + 3, kind: 'arch' });
   }
 

@@ -170,7 +170,7 @@ function markLane(x, y, z, w, open) {
 }
 // loose — камень брошен случайно: он обязан на что-то опираться и не загораживать дорогу.
 // Возвращает false, если камень не годится.
-function stampRock(pos, loose, id) {
+function stampRock(pos, loose, id, share) {
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let i = 0; i < pos.length; i += 3) { x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); }
   const i0 = Math.max(0, Math.floor(x0 + EXT)), i1 = Math.min(RN - 1, Math.ceil(x1 + EXT)), j0 = Math.max(0, Math.floor(z0 + EXT)), j1 = Math.min(RN - 1, Math.ceil(z1 + EXT));
@@ -195,13 +195,13 @@ function stampRock(pos, loose, id) {
     for (let k = 0; k < lo.length; k++) {
       if (hi[k] < lo[k]) continue;
       const i = i0 + (k % w), j = j0 + Math.floor(k / w), c = j * RN + i;
-      if (hi[k] > lane.lo[c] - 1 && lo[k] < lane.hi[c] + 4.6) return false;
+      if (hi[k] > lane.lo[c] - 1 && lo[k] < lane.hi[c] + 6.4) return false;   // плиты дороги бывают на 2–3 м выше её линии
       all++;
       let ok = lo[k] < gridH(FL, -EXT + i + 0.5, -EXT + j + 0.5) - 0.5;
       for (let q = spans.head[c]; !ok && q >= 0; q = spans.next[q]) ok = lo[k] < spans.hi[q] - 0.5 && hi[k] > spans.lo[q] + 0.5;
       if (ok) held++;
     }
-    if (held < all * 0.3) return false;
+    if (held < all * share) return false;
   }
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
     const k = (j - j0) * w + i - i0;
@@ -246,9 +246,9 @@ function pileMountains(Rn) {
   const ground = (x, z) => gridH(FL, Math.max(-EXT + 4, Math.min(EXT - 4, x)), Math.max(-EXT + 4, Math.min(EXT - 4, z)));
   const top = (x, z) => { const i = gi(x, z); return Math.max(ground(x, z), i < 0 ? -1e9 : hp[i]); };
   // Сетка одинакова на телефоне и компьютере: по ней же построены столкновения.
-  const put = (faces, x, y, z, size, { foot = false, loose = false } = {}) => {
+  const put = (faces, x, y, z, size, { foot = false, loose = false, held = 0.3 } = {}) => {
     const tris = rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022));
-    if (!stampRock(tris, loose, rocks.length)) return false;
+    if (!stampRock(tris, loose, rocks.length, held)) return false;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tris), 3));
     rockNormals(g); geos.push(g); rocks.push({ x, y, z, size, n: tris.length / 3 });

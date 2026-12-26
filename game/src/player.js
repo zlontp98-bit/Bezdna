@@ -857,7 +857,8 @@ export class Player {
       p.y = cy0; this.climbing = false; this.grounded = false;
       this.climbCd = .3; this.airT = 0; v.set(0, 0, 0); return;
     }
-    if (hitSolid && p.y - cy0 > 0.6) { p.x = cx0; p.z = cz0; p.y = cy0; } // над головой чужая скала: упираемся
+    // > 2 — под ногами сплошная порода без пустоты: рельеф там отвечает высотой поверхности, и героя выкидывало наверх
+    if ((hitSolid && p.y - cy0 > 0.6) || p.y - cy0 > 2) { p.x = cx0; p.z = cz0; p.y = cy0; } // над головой чужая скала: упираемся
     // лицом к стене: поворачиваемся плавно (нормаль на гранях скалы чуть «дрожит»)
     { let d = Math.atan2(ux, uz) - this.facing; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.facing += d * Math.min(1, dt * 8); }
     this.climbLean = Math.asin(Math.min(1, n.y));
