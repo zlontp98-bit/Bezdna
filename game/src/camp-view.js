@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.min.js';
-import { groundAt, solidAt } from './solids.js';
+import { groundAt, solidAt, clearWay } from './solids.js';
 import { residence } from './base.js';
 import { rot, privileged } from './build/engine.js';
 import { DEPLOY } from './survival.js';
@@ -151,6 +151,7 @@ export class CampView {
     this.sync();
     base.campBlocked = (b) => survival.objects.some((o) => overlapsPiece(o, b));
     base.world.on((ev) => {
+      if (ev.type === 'camp') this.sync();
       if (ev.type !== 'bRemoved') return;
       // После сноса пола опускаем вещи на оставшуюся опору.
       for (const o of survival.objects) {
@@ -159,7 +160,7 @@ export class CampView {
         if (y < o.y - 0.05 && y > -560) o.y = y;
       }
       this.sync();
-      survival.save();
+      survival.saveAll();
     });
   }
   geometry(kind) {
@@ -198,14 +199,14 @@ export class CampView {
         dy = o.y - p.y;
       const d = Math.hypot(dx, dy, dz);
       this.meshes.get(o.id).visible = d < 72;
-      if (o.kind === 'lostpack' && d < bestPack) {
+      if (o.kind === 'lostpack' && d < bestPack && this.survival.isMine(o)) {
         this.pack = o;
         bestPack = d;
       }
       if (d >= 2.45 || Math.abs(dy) > 1.65) continue;
       // Рюкзак может оказаться прямо на спальнике. Сначала даём забрать вещи.
       const score = d + 0.4 * (dx * Math.sin(yaw) + dz * Math.cos(yaw)) - (o.kind === 'lostpack' ? 3 : 0);
-      if (score < nearest && !solidAt(p.x + dx * 0.5, p.y + 1, p.z + dz * 0.5)) {
+      if (score < nearest && clearWay(p, o)) {
         this.target = o;
         nearest = score;
       }
@@ -227,7 +228,8 @@ export class CampView {
   get hint() {
     const t = this.target;
     if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить сундук');
-    if (t?.kind === 'lostpack') return 'Забрать рюкзак';
+    if (t?.kind === 'lostpack') return this.survival.isMine(t) ? 'Забрать рюкзак' : 'Обыскать рюкзак' + (t.who ? ' · ' + t.who : '');
+    if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? 'Чужой спальник' : 'Открыть чужой сундук') + (t.who ? ' · ' + t.who : '');
     if (t?.kind === 'cargo') return 'Грузовой ящик';
     return t?.name || ITEMS[t?.kind]?.name || '';
   }

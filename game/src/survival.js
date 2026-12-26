@@ -1,69 +1,133 @@
-// Лагерь хранится в той же записи, что и инвентарь. Перенос предмета между
-// рюкзаком и сундуком всегда сохраняется одним снимком, включая состояние кирки.
+// Спальники, сундуки и рюкзаки с места гибели стоят в общем мире (world.js, storage.js):
+// их видят и могут открыть все игроки. Здесь — действия своего героя: просим мир, а вещи
+// убираем и кладём в свой рюкзак. Только ящик подъёмника хранится вместе с инвентарём.
 import { BAG, HOT, ITEMS, moveStack, moveCell } from './inventory.js';
+import { stow, canFold } from './storage.js';
 
 export const BED_CD = 60_000;
 export const DEPLOY = ['bedroll', 'stash'];
+const WAIT_MS = 4000; // столько гость ждёт ответа хозяина, прежде чем просить снова
+const sameId = (a, b) => !a || (a.id === b.id && a.n < ITEMS[a.id].max);
 export function remaining(bed, now = Date.now()) {
   return Math.max(0, Math.ceil(((bed.until || 0) - now) / 1000));
 }
 export class Survival {
-  constructor(inv) {
+  constructor(inv, world) {
     this.inv = inv;
+    this.world = world;
     this.state = inv.camp ??= { next: 1, objects: [], death: null };
+    this.asked = 0;
+    this.moveOld();
+    world.on((ev) => ev.type === 'camp' && ev.by === world.me && this.answer(ev));
+  }
+  // Раньше сундуки и рюкзаки лежали в сохранении игрока. Переносим их в его мир один раз
+  moveOld() {
+    const camp = this.world.auth.camp, old = this.state.objects;
+    if (!old.some((o) => o.kind !== 'cargo' || o.id !== 'cargo')) return;
+    for (const o of old) {
+      if (o.kind === 'cargo') { o.id = 'cargo'; continue; }
+      if (camp.objects.some((q) => q.id === o.id)) o.id = camp.next;
+      camp.next = Math.max(camp.next, o.id + 1);
+      camp.objects.push({ ...o, by: this.world.me });
+    }
+    this.state.objects = old.filter((o) => o.kind === 'cargo');
+    this.world.auth.save();
+    this.save();
   }
   get objects() {
-    return this.state.objects;
+    return [...this.state.objects, ...this.world.camp.objects];
+  }
+  isMine(o) {
+    return !o.by || o.by === this.world.me;
+  }
+  get mine() {
+    return this.world.camp.objects.filter((o) => this.isMine(o));
   }
   get beds() {
-    return this.objects.filter((o) => o.kind === 'bedroll');
+    return this.mine.filter((o) => o.kind === 'bedroll');
+  }
+  has(obj) {
+    return this.local(obj) || this.world.camp.objects.includes(obj);
+  }
+  local(obj) {
+    return this.state.objects.includes(obj);
+  }
+  get who() {
+    return this.inv.store.get('bezdna.nick', '') || '';
   }
   save() {
     this.inv.pick = -1;
     this.inv.changed();
     this.inv.store.flush?.();
   }
-  place({ x, y, z, yaw }, kind) {
-    const inv = this.inv;
-    if (!DEPLOY.includes(kind) || inv.held?.id !== kind || this.state.death) return;
-    const id = this.state.next++;
-    const obj = { id, kind, x, y, z, yaw };
-    if (kind === 'bedroll') {
-      obj.name = 'Спальник ' + id;
-      obj.until = 0;
-    } else obj.slots = Array(BAG).fill(null);
-    this.objects.push(obj);
-    if (!--inv.held.n) inv.slots[inv.active] = null;
+  saveAll() {
+    if (!this.world.shared) this.world.auth.save();
     this.save();
-    return obj;
+  }
+  // Просьба к миру. Свой мир отвечает сразу, хозяин игры — чуть позже
+  get waiting() {
+    return Date.now() - this.asked < WAIT_MS;
+  }
+  ask(ev) {
+    this.asked = Date.now();
+    this.reply = null;
+    this.world.send({ type: 'camp', ...ev });
+    const out = this.reply;
+    this.reply = null;
+    return out;
+  }
+  // Ответ мира на нашу просьбу: взятое и возвращённое кладём к себе
+  answer(out) {
+    this.asked = 0;
+    this.reply = out;
+    const inv = this.inv, rest = [];
+    if (out.op === 'place' && out.obj && out.obj.kind !== 'lostpack') {
+      const i = inv.held?.id === out.obj.kind ? inv.active : inv.slots.findIndex((s) => s?.id === out.obj.kind);
+      if (i >= 0 && !--inv.slots[i].n) inv.slots[i] = null;
+    }
+    const keep = (item, to) => { const left = stow(inv.slots, { ...item }, to); if (left) rest.push(left); };
+    for (const g of out.got || []) {
+      keep(g.item, g.to);
+      if (out.obj.kind === 'lostpack' && this.isMine(out.obj) && g.i === out.obj.active && inv.slots[g.i]) inv.active = g.i;
+    }
+    if (out.back) keep(out.back, out.ref);
+    if (out.obj) this.near = out.obj;
+    this.save();
+    // пока шёл ответ, рюкзак заполнился: остаток кладём рядом, он не пропадёт
+    if (rest.length && this.near) this.drop(rest, this.near, 0, this.near.area || 'Долина луча', this.near.yaw);
+    this.onAnswer?.(out);
+  }
+  drop(slots, { x, y, z }, active, area, yaw) {
+    return this.ask({ op: 'place', obj: { kind: 'lostpack', x, y, z, yaw, area, slots, active, who: this.who } });
+  }
+  place({ x, y, z, yaw }, kind) {
+    if (!DEPLOY.includes(kind) || this.inv.held?.id !== kind || this.state.death || this.waiting) return;
+    return this.ask({ op: 'place', obj: { kind, x, y, z, yaw, who: this.who } })?.obj;
   }
   rename(bed, value) {
     const name = value.trim().replace(/\s+/g, ' ').slice(0, 28);
     if (!name || !this.beds.includes(bed)) return false;
-    bed.name = name;
-    this.save();
+    this.ask({ op: 'bed', id: bed.id, name });
     return true;
+  }
+  canFold(obj) {
+    return this.has(obj) && canFold(obj, this.world.me, this.pieces, Date.now());
+  }
+  get pieces() {
+    return this.world.shared ? this.world.shared.base : this.world.auth.base.pieces;
   }
   packUp(obj) {
-    if (!this.objects.includes(obj) || !DEPLOY.includes(obj.kind) || remaining(obj) || obj.slots?.some(Boolean))
-      return false;
-    if (!moveStack([{ id: obj.kind, n: 1 }], 0, this.inv.slots)) return false;
-    this.objects.splice(this.objects.indexOf(obj), 1);
-    this.save();
-    return true;
+    if (this.waiting || !this.canFold(obj) || !this.inv.planExchange({}, { [obj.kind]: 1 }).slots) return false;
+    const out = this.ask({ op: 'fold', id: obj.id });
+    return !out || !!out.gone;
   }
-  die({ x, y, z }, area, yaw) {
+  die(at, area, yaw) {
     if (this.state.death) return;
-    const inv = this.inv;
-    let pack = null;
-    if (inv.slots.some(Boolean)) {
-      pack = { id: this.state.next++, kind: 'lostpack', x, y, z, yaw, area, slots: inv.slots, active: inv.active };
-      this.objects.push(pack);
-      inv.slots = Array(HOT + BAG).fill(null);
-    }
-    this.state.death = { pack: pack?.id, area, y };
+    const inv = this.inv, slots = inv.slots, had = slots.some(Boolean);
+    if (had) inv.slots = Array(HOT + BAG).fill(null);
+    this.state.death = { pack: had, area, y: at.y };
     this.save();
-    return pack;
+    return had ? this.drop(slots, at, inv.active, area, yaw)?.obj : null;
   }
   // Никакой общей блокировки. Повторный клик не запустит таймер другой кровати.
   revive(id, now = Date.now()) {
@@ -71,45 +135,70 @@ export class Survival {
     if (id !== 'beam' && id !== 'camp') {
       const bed = this.beds.find((b) => b.id === id);
       if (!bed || remaining(bed, now)) return false;
-      bed.until = now + BED_CD;
+      this.ask({ op: 'bed', id, until: now + BED_CD });
     }
     this.state.death = null;
     this.save();
     return true;
   }
   transfer(obj, index, deposit = false) {
-    if (!this.objects.includes(obj) || !obj.slots || this.state.death) return false;
-    const pack = obj.kind === 'lostpack';
+    if (!this.has(obj) || !obj.slots || this.state.death || this.waiting) return false;
+    const pack = obj.kind === 'lostpack', inv = this.inv;
     if (deposit && pack) return false;
-    const inv = this.inv;
-    const src = deposit ? inv.slots : obj.slots,
-      dst = deposit ? obj.slots : inv.slots;
-    let moved = false;
-    for (let i = 0; i < src.length; i++) {
-      if (index !== 'all' && i !== index) continue;
-      if (moveStack(src, i, dst, pack ? i : -1)) {
-        if (pack && i === obj.active && inv.slots[i]) inv.active = i;
-        moved = true;
-      }
+    if (deposit) {
+      const item = inv.slots[index];
+      if (!item) return false;
+      if (this.local(obj)) return this.done(moveStack(inv.slots, index, obj.slots));
+      if (!moveStack([{ ...item }], 0, obj.slots.map((s) => s && { ...s }))) return false;
+      return this.put(obj, index, -1);
     }
-    if (!moved) return false;
-    if (pack && !obj.slots.some(Boolean)) this.objects.splice(this.objects.indexOf(obj), 1);
+    // считаем, что поместится, на копии рюкзака
+    const slots = inv.slots.map((s) => s && { ...s }), list = [];
+    obj.slots.forEach((s, i) => {
+      if (!s || (index !== 'all' && i !== index)) return;
+      const to = pack ? i : -1, n = s.n - (stow(slots, { ...s }, to)?.n || 0);
+      if (n > 0) list.push({ i, item: s.id, n, to });
+    });
+    if (!list.length) return false;
+    if (this.local(obj)) {
+      for (const { i } of list) moveStack(obj.slots, i, inv.slots);
+      return this.done(true);
+    }
+    const out = this.ask({ op: 'take', id: obj.id, list, all: index === 'all' });
+    return !out || !!out.got;
+  }
+  done(ok) {
+    if (ok) this.save();
+    return ok;
+  }
+  put(obj, from, to) {
+    const item = this.inv.slots[from];
+    this.inv.slots[from] = null;
+    this.near = obj;
     this.save();
-    return true;
+    const out = this.ask({ op: 'put', id: obj.id, item, to, ref: from });
+    return !out || !out.why;
   }
   // Перетащили между ячейками сундука и рюкзака. В рюкзак с места гибели класть нельзя, из него — только забирать.
   canDrag(obj, from, to) {
-    if (!this.objects.includes(obj) || !obj.slots || this.state.death) return false;
+    if (!this.has(obj) || !obj.slots || this.state.death || this.waiting) return false;
     if (obj.kind !== 'lostpack') return true;
     const a = obj.slots[from.i], b = this.inv.slots[to.i];
-    return !from.bag && to.bag && !!a && (!b || (b.id === a.id && b.n < ITEMS[a.id].max));
+    return !from.bag && to.bag && !!a && sameId(b, a);
   }
   drag(obj, from, to) {
     if (!this.canDrag(obj, from, to)) return false;
-    const side = (c) => (c.bag ? this.inv.slots : obj.slots);
-    if (!moveCell(side(from), from.i, side(to), to.i)) return false;
-    if (obj.kind === 'lostpack' && !obj.slots.some(Boolean)) this.objects.splice(this.objects.indexOf(obj), 1);
-    this.save();
-    return true;
+    const side = (c) => (c.bag ? this.inv.slots : obj.slots), a = side(from)[from.i], b = side(to)[to.i];
+    if (!a || (from.bag === to.bag && from.i === to.i)) return false;
+    if (this.local(obj) || (from.bag && to.bag)) return this.done(moveCell(side(from), from.i, side(to), to.i));
+    if (from.bag) return this.put(obj, from.i, to.i);
+    if (!to.bag) {
+      this.ask({ op: 'move', id: obj.id, i: from.i, to: to.i });
+      return true;
+    }
+    if (!sameId(b, a)) return this.put(obj, to.i, from.i); // разные предметы меняются местами
+    const n = Math.min(a.n, ITEMS[a.id].max - (b?.n || 0));
+    const out = this.ask({ op: 'take', id: obj.id, list: [{ i: from.i, item: a.id, n, to: to.i }] });
+    return !out || !!out.got;
   }
 }

@@ -8,8 +8,8 @@ import { Crafting } from '../game/src/craft.js';
 const place = { x: 543, y: -522, z: -205, yaw: 1.55 };
 function start(store = new Map()) {
   const inv = new Inventory(store);
-  const camp = new Survival(inv);
-  const craft = new Crafting(inv, new World(store, inv), () => {});
+  const camp = new Survival(inv, new World(store, inv));
+  const craft = new Crafting(inv, camp.world, () => {});
   return { inv, camp, store, craft };
 }
 

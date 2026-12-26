@@ -311,7 +311,7 @@ export class GameMap {
     add(LIFT.X, LIFT.TOP, LIFT.Z, '⚙️', 'Подъёмник');
     if (this.expedition?.state.visited) add(LIFT.X, LIFT.BOT, LIFT.Z, '⚙️', 'Подъёмник');
     for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
-    const objs = this.survival?.objects || [];
+    const objs = this.survival?.mine || [];
     for (const o of objs) if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
     // рюкзаки после смерти: на карте только три последних; подобранный рюкзак пропадает сам
     for (const o of objs.filter((q) => q.kind === 'lostpack').sort((a, b) => b.id - a.id).slice(0, 3)) add(o.x, o.y, o.z, '🎒', 'Твой рюкзак');

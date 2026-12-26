@@ -279,8 +279,8 @@ export class Lift {
   addCargo() {
     let c = this.survival.objects.find((o) => o.kind === CARGO);
     if (!c && this.fixed) {
-      c = { id: this.survival.state.next++, kind: CARGO, x: P.X, y: this.y, z: P.Z + 1.75, yaw: PI, slots: Array(BAG).fill(null) };
-      this.survival.objects.push(c); this.survival.save();
+      c = { id: CARGO, kind: CARGO, x: P.X, y: this.y, z: P.Z + 1.75, yaw: PI, slots: Array(BAG).fill(null) };
+      this.survival.state.objects.push(c); this.survival.save();
     }
     if (c) this.campView.sync();
     this.cargo = c;

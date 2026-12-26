@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import * as B from './build/engine.js';
 import { part, merge, propMaterial } from './flora.js';
-import { addBox, addMeshTop, removeSolid, blockedByStone } from './solids.js';
+import { addBox, addMeshTop, removeSolid, blockedByStone, clearWay } from './solids.js';
 import { heightAt } from './terrain.js';
 import { UW, uwGround, uwCanBuild } from './underworld.js';
 import { iconHtml, withIcons, ITEMS } from './inventory.js';
@@ -355,7 +355,9 @@ export class Base {
     if (!held) {
       this.ghost.visible = false; this.showMenu(null);
       // дверь — открыть/закрыть, Сердце — поговорить
-      const near = hit && Math.hypot(hit.x - pl.x, hit.z - pl.z) < 3.2 ? hit : this.nearest(pl, 2.2);
+      // прицел может упираться в стену за Сердцем или дверью: тогда берём то, что рядом
+      const aimed = hit && (hit.door || (hit.t === 'heart' && clearWay(pl, hit, 0.6))) && Math.hypot(hit.x - pl.x, hit.z - pl.z) < 3.2;
+      const near = aimed ? hit : this.nearest(pl, 2.2);
       if (near && near.door) { this.act = 'door'; this.actPiece = near; }
       else if (near && near.t === 'heart') { this.act = 'heart'; this.actPiece = near; }
       return;
@@ -416,7 +418,7 @@ export class Base {
     for (const p of this.pieces.values()) {
       if (!p.door && p.t !== 'heart') continue;
       const dd = Math.hypot(p.x - pl.x, p.z - pl.z);
-      if (dd < bd && Math.abs(p.y - pl.y) < 2) { bd = dd; best = p; }
+      if (dd < bd && Math.abs(p.y - pl.y) < 2 && (p.t !== 'heart' || clearWay(pl, p, 0.6))) { bd = dd; best = p; }
     }
     return best;
   }
@@ -475,10 +477,10 @@ export class Base {
     const n = [...this.pieces.values()].filter((p) => p.t !== 'heart' && Math.hypot(p.x - h.x, p.z - h.z) < B.HEART_R).length;
     return {
       name: '❤️ Сердце лагеря',
-      text: `Центр твоей базы. В круге ${B.HEART_R} м строить, улучшать и сносить могут только записанные.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nПлатить за содержание пока не нужно: это появится вместе с «Сыростью».`,
+      text: `Центр твоей базы. В круге ${B.HEART_R} м строить, улучшать и сносить могут только записанные. Записаться может любой, кто дошёл до Сердца, поэтому закрывай дом на замок.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nПлатить за содержание пока не нужно: это появится вместе с «Сыростью».`,
       acts: [
-        { label: inList ? 'Ты записан ✓' : 'Записаться', can: !inList, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'add' }) },
-        { label: 'Очистить список', can: auth.length > 0, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'clear' }) },
+        { label: inList ? 'Ты записан ✓' : 'Записаться', can: !inList && B.canJoinHeart(me, h), run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'add' }) },
+        { label: 'Очистить список', can: inList, run: () => this.world.send({ type: 'bAuth', id: h.id, op: 'clear' }) },
       ],
     };
   }

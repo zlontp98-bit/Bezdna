@@ -284,6 +284,17 @@ export function solidAt(x, y, z, pad = 0, soft = false) {
   return !!solidObjectAt(x, y, z, pad, soft);
 }
 
+// Можно ли дотянуться от героя до вещи o: через стену дома или скалу — нельзя.
+// near — сколько метров у самой вещи не проверять (она сама может быть твёрдой)
+export function clearWay(p, o, near = 0.3) {
+  const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz), y0 = p.y + 1, y1 = o.y + 0.75;
+  for (let s = 0.12; s < d - near; s += 0.07) {
+    const k = s / d;
+    if (solidAt(p.x + dx * k, y0 + (y1 - y0) * k, p.z + dz * k)) return false;
+  }
+  return true;
+}
+
 // Как solidAt, но возвращает сам объект. Рельеф проверяется отдельно.
 export function solidObjectAt(x, y, z, pad = 0, soft = false, accept = null) {
   const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));

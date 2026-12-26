@@ -5,7 +5,7 @@ import { RULES } from './world.js';
 import { remaining } from './survival.js';
 import { UW } from './underworld.js';
 
-const label = { lostpack: 'Твой рюкзак', stash: 'Домашний сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик' };
+const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик' };
 const count = (slots) => slots.filter(Boolean).length;
 const depth = (y) => Math.round(y) + ' м';
 
@@ -37,6 +37,10 @@ export class CampUI {
       if (((outside && e.target === d) || e.target.closest('.exit')) && !survival.state.death) d.close();
       outside = false;
     });
+    survival.onAnswer = (out) => this.changed(out);
+    survival.world.on((ev) => {
+      if (ev.type === 'camp' && ev.by !== survival.world.me) this.changed(ev);
+    });
     const cell = (b) => ({ bag: b.dataset.put === 'true', i: +b.dataset.i });
     bindDrag({
       areas: [d],
@@ -56,13 +60,30 @@ export class CampUI {
       },
     });
   }
-  // Окно после переноса: пустой рюкзак с места гибели исчезает
-  moved(obj, message = '') {
-    if (obj.kind === 'lostpack' && !this.survival.objects.includes(obj)) {
+  // Ящик подъёмника меняется сразу. Про вещи общего мира окно узнаёт из ответа мира (changed)
+  moved(obj) {
+    if (this.survival.local(obj)) this.contents(obj);
+  }
+  // Кто-то (мы или другой игрок) изменил сундук, рюкзак или спальник
+  changed(out) {
+    const { survival, box } = this, me = out.by === survival.world.me, obj = out.obj;
+    if (me && out.why) this.toast(out.why);
+    if (me && out.op === 'place' && obj && obj.kind !== 'lostpack') {
+      sfx('build', 0.73);
+      if (obj.kind === 'bedroll') this.rename(obj);
+      else this.toast('Сундук установлен · ' + BAG + ' ячеек');
+    }
+    if (me && out.op === 'fold' && out.gone) {
       this.dialog.close();
-      this.view.sync();
-      this.toast('Снаряжение возвращено');
-    } else this.contents(obj, message);
+      this.toast('Предмет возвращён в рюкзак');
+      return;
+    }
+    if (this.page !== 'storage' || !box || survival.local(box)) return;
+    if (!survival.has(box)) {
+      this.dialog.close();
+      this.toast(!me ? 'Здесь больше ничего нет' : survival.isMine(box) ? 'Снаряжение возвращено' : 'Рюкзак пуст');
+    } else if (obj === box || (me && out.op !== 'place'))
+      this.contents(box, out.why || (me && out.all && count(box.slots) ? 'Остаток на месте · рюкзак заполнен' : ''));
   }
   get open() {
     return this.dialog.open;
@@ -180,23 +201,15 @@ export class CampUI {
     if (!t) return;
     if (t === this.view.spot) {
       if (t.why) return this.toast(t.why);
-      const obj = this.survival.place(t, t.kind);
-      if (!obj) return;
-      sfx('build', .73);
-      this.view.sync();
-      if (obj.kind === 'bedroll') this.rename(obj);
-      else this.toast('Сундук установлен · 12 ячеек');
-    } else if (t.kind === 'bedroll') this.rename(t);
+      this.survival.place(t, t.kind);
+    } else if (t.kind === 'bedroll') {
+      if (this.survival.isMine(t)) this.rename(t);
+      else this.toast('Чужой спальник. Возродиться на нём может только хозяин');
+    }
     else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
   }
   remove(obj) {
-    if (!this.survival.packUp(obj)) {
-      this.dialog.querySelector('.note').textContent = 'Нужна свободная ячейка в рюкзаке';
-      return;
-    }
-    this.dialog.close();
-    this.view.sync();
-    this.toast('Предмет возвращён в рюкзак');
+    if (!this.survival.packUp(obj)) this.dialog.querySelector('.note').textContent = 'Нужна свободная ячейка в рюкзаке';
   }
   rename(obj) {
     this.show(
@@ -251,7 +264,7 @@ export class CampUI {
     this.show(
       'storage',
       pack ? obj.area + ' · ' + depth(obj.y) : obj.kind === 'cargo' ? 'Подъёмник' : 'Дом у луча',
-      label[obj.kind],
+      this.survival.isMine(obj) ? label[obj.kind] : (pack ? 'Рюкзак' : 'Чужой сундук') + (obj.who ? ' · ' + obj.who : ''),
       iconHtml(obj.kind === 'cargo' ? 'stash' : obj.kind),
       `
       <div class="sub">${pack ? 'На месте гибели' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
@@ -259,7 +272,7 @@ export class CampUI {
       <div class="sub">С собой <span>${count(this.inv.slots)} / ${this.inv.slots.length}</span></div>
       ${cells(this.inv.slots, true)}
       <p class="note" role="status"></p><footer>
-        ${obj.kind === 'stash' && !count(obj.slots) ? '<button class="fold">Убрать сундук</button>' : ''}
+        ${this.survival.canFold(obj) ? '<button class="fold">Убрать сундук</button>' : ''}
         <button class="gold take" ${count(obj.slots) ? '' : 'disabled'}>Забрать всё</button>
       </footer>`
     );
@@ -268,7 +281,7 @@ export class CampUI {
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
         d.querySelector('.note').textContent = put ? 'В ящике нет места' : 'Освободи место в рюкзаке';
-      } else this.moved(obj, i === 'all' && count(obj.slots) ? 'Остаток на месте · рюкзак заполнен' : '');
+      } else this.moved(obj);
     };
     for (const b of d.querySelectorAll('[data-i]')) {
       const put = b.dataset.put === 'true';
@@ -289,7 +302,7 @@ export class CampUI {
       'Где возродиться?',
       iconHtml('lostpack'),
       `
-      <p>${pack ? 'Рюкзак и вещи из четырёх активных слотов остались на месте.' : 'При себе ничего не было.'} Вещи в сундуках в безопасности.</p>
+      <p>${pack ? 'Рюкзак и вещи из четырёх активных слотов остались на месте.' : 'При себе ничего не было.'} Вещи из сундуков остаются на месте.</p>
       <div class="sub">Спальники <span>${beds.length}</span></div>
       <div class="beds">${beds.length ? '' : '<p>Поставь спальник на жилой поляне у луча, чтобы возвращаться домой.</p>'}</div>
       <footer><button data-dest="camp">Верхний лагерь</button><button class="gold" data-dest="beam">У луча</button></footer>`
