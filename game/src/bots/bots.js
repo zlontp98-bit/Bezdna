@@ -52,6 +52,7 @@ const TREES = new Set([0, 1, 2, 4, 7, 10, 11, 12, 14]);
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60], PORTION = 90;
+const KEEP = new Set(['spear', 'charge']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -209,8 +210,8 @@ export class Bots {
     const q = ev.piece;
     // чей-то дом ломают: q — деталь, по которой попали
     if (this.list && (ev.type === 'bHurt' || ev.broke)) {
-      const w = q || this.where.get(ev.id ?? ev.ids[0]), H = w && this.bases.find((c) => c.id === w.by), foe = this.actor || (ev.by === this.world.me ? this.hero : null);
-      if (H && foe) this.siege(H, foe);
+      const w = q || this.where.get(ev.id ?? ev.ids[0]), H = w && this.bases.find((c) => c.id === w.by), foe = this.actor || (ev.by === this.world.me ? this.hero : this.list.find((c) => c.id === ev.by));
+      if (H && foe && foe.home !== H) this.siege(H, foe);
     }
     if (q && ev.type === 'bPlaced') { this.nav.forget(q.x, q.z); this.where.set(q.id, q); }
     if (ev.type === 'bRemoved') for (const id of ev.ids) {
@@ -504,7 +505,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, ...keep };   // копьё всегда при себе
+    keep = { spear: 1, charge: 2, ...keep };   // копьё и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -538,7 +539,7 @@ export class Bots {
     if (!this.boxes(b).length) return b.inv.log >= RULES.recipes.stash.cost.log + 2;
     if (b.home.full && this.boxes(b).length > 1) return false;
     let loot = 0;
-    for (const id in b.inv) if (id !== 'log' && id !== 'stone' && id !== 'spear') loot += b.inv[id];
+    for (const id in b.inv) if (id !== 'log' && id !== 'stone' && !KEEP.has(id)) loot += b.inv[id];
     return loot > 12 || b.inv.log + b.inv.stone > (build ? 60 : 24);
   }
   pack(b) { return this.world.auth.camp.objects.find((o) => o.kind === 'lostpack' && o.by === b.id); }
@@ -582,6 +583,7 @@ export class Bots {
       if (this.mayScout(b)) { yield* this.scout(b); continue; }
       if (yield* this.mend(b)) continue;
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
+      if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
       // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало
@@ -817,7 +819,9 @@ export class Bots {
       const i = line.findIndex((q) => Math.abs(q[1] - o.y) < 1.5 && Math.hypot(q[0] - o.x, q[2] - o.z) < 3.5);
       if (i > 0) stops.push([i, o]);
     }
-    const pick = stops.sort(() => this.rnd() - 0.5).slice(0, 2).sort((p, q) => p[0] - q[0]);
+    // кто ходит в рейды, сперва берёт фиолетовые кристаллы: из их пыли делают взрывчатку
+    const purple = b.T.raid && this.raids && this.total(b, 'pdust') < 40 ? 1 : 0;
+    const pick = stops.map((q) => [this.rnd() - (/^p/.test(q[1].kind) ? purple : 0), q]).sort((p, q) => p[0] - q[0]).slice(0, 2 + purple * 2).map((q) => q[1]).sort((p, q) => p[0] - q[0]);
     let i = 0;
     for (const [k, o] of pick) {
       if (!(yield* this.trek(b, line.slice(i, k + 1)))) return false;
@@ -1019,7 +1023,7 @@ export class Bots {
     const [b] = H.mates;
     if (n) for (const p of this.pieces()) if (p.by === H.id && p.hp) { delete p.hp; delete p.hitAt; }   // починили
     for (const o of this.boxes(b)) this.takeAll(b, o);
-    for (const m of H.mates) if (m !== b) for (const id in m.inv) if (id !== 'spear') { b.inv[id] = (b.inv[id] || 0) + m.inv[id]; m.inv[id] = 0; }
+    for (const m of H.mates) if (m !== b) for (const id in m.inv) if (!KEEP.has(id)) { b.inv[id] = (b.inv[id] || 0) + m.inv[id]; m.inv[id] = 0; }
     for (let k = 0; k < n; k++) {
       const next = H.steps.find((q) => !stepDone(this.near(b), q)), cost = next ? stepCost(next) : {};
       const lack = next && (this.saving(b, next) || Object.keys(cost).find((id) => (b.inv[id] || 0) < cost[id]));
@@ -1029,7 +1033,7 @@ export class Bots {
     }
     if (!this.indoors(b).ok) return;
     this.putBox(b); if (b.inv.log > 60) this.putBox(b);
-    for (const id of Object.keys(b.inv)) if (id !== 'spear') for (let left = 0; !left && Object.hasOwn(ITEMS, id) && b.inv[id] > 0 && this.boxes(b).length;) left = this.put(b, id, Math.min(ITEMS[id].max, b.inv[id]));
+    for (const id of Object.keys(b.inv)) if (!KEEP.has(id)) for (let left = 0; !left && Object.hasOwn(ITEMS, id) && b.inv[id] > 0 && this.boxes(b).length;) left = this.put(b, id, Math.min(ITEMS[id].max, b.inv[id]));
   }
   step(b) {
     const me = this.player.pos, a = b.av, d = Math.hypot(a.pos.x - me.x, a.pos.y - me.y, a.pos.z - me.z), was = b.near;

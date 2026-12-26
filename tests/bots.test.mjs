@@ -336,3 +336,31 @@ test('Ник виден, только когда героя не заслоня�
   const y = uwGround(UW.CX + 100, UW.CZ) + 1.3, a = { x: UW.CX + 100, y, z: UW.CZ }, b = { x: UW.CX + 100, y, z: UW.CZ + 6 };
   assert.ok(inSight(a, b)); assert.ok(!inSight(a, { ...b, y: y - 6 }), 'сквозь землю не видно');
 });
+
+test('Взрывчатка: бот делает заряд из накопленного, взрывает, свои целы, посторонний отбегает', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), by = (n) => bots.list.find((b) => b.name === n), a = by('Уголёк'), pal = by('Барсук'), v = by('Рысь');
+  const live = (sec, fn = () => {}) => { for (let t = 0; t < sec * 30; t++) { g.live(bots, 1 / 31); g.world.tickBombs(); fn(); } };
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  for (const H of bots.bases) bots.grow(H, 1200);
+  for (const b of bots.list) { b.truce = b.raidAt = 1e15; }
+  bots.quit(a, bots.brew(a)); live(0.2); assert.ok(!a.inv.charge, 'не из чего');
+  Object.assign(a.inv, { pdust: 20, glub: 20, stone: 10 });
+  for (let k = 0; k < 2; k++) { bots.quit(a, bots.brew(a)); live(5); }
+  assert.equal(a.inv.charge, 2); assert.ok(!a.inv.pdust);
+  // три заряда на двоих: дорога короче, чем одним топором
+  pal.inv.charge = 1;
+  const slow = bots.prize(a, v.home.id, 0), P = bots.prize(a, v.home.id, 3);
+  assert.ok(P.hits < slow.hits && P.steps.some((s) => s.boom));
+  bots.siege = () => {};
+  for (const b of [a, pal]) { bots.quit(b, (function* () {})()); bots.place(b, ...P.out); b.hp = 100; b.gone = b.hidden = b.indoor = false; }
+  const R = bots.muster(a, { id: v.home.id, name: v.home.name });
+  let near = 1e9;   // ближе всего к заряду в момент взрыва
+  g.world.on((e) => { if (e.type === 'bombBoom') for (const b of [a, pal]) near = Math.min(near, Math.hypot(b.av.pos.x - e.x, b.av.pos.z - e.z)); });
+  for (let k = 0; k < 200 && bots.banded(); k++) live(1);
+  assert.ok(R.taken > 0); assert.ok(near > 5.5, 'стоял в ' + near); assert.ok(a.inv.charge + pal.inv.charge < 3);
+  // чужой заряд у ног
+  const w = by('Мох'); bots.quit(w, bots.wait(60)); bots.place(w, ...bots.porch(w)); w.gone = w.hidden = w.indoor = false;
+  const [x, y, z] = bots.porch(w);
+  g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(5.5);
+  assert.ok(Math.hypot(w.av.pos.x - x - 1, w.av.pos.z - z) > 5.5);
+});
