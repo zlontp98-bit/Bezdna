@@ -88,8 +88,18 @@ export class Woodcutter {
     if (t.col && t.r0 === undefined) t.r0 = t.col.r;
     if (t.col) t.col.r = -10; // ствол больше не мешает пройти
     this.stump(t, true);
-    if (animate && (t.state === 'idle' || t.state === 'shake')) { t.state = 'fall'; t.t = 0; sfx('treeFall'); }
+    if (animate && (t.state === 'idle' || t.state === 'shake')) { t.state = 'fall'; t.t = 0; if (this.near(t)) sfx('treeFall'); }
     else { t.state = 'gone'; this.place(t, 0, 0); }
+    if (!this.busy.includes(t)) this.busy.push(t);
+  }
+
+  near(t) { const p = this.player.pos; return Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) < 40; } // чужую рубку вдали не слышно
+  // по дереву ударил бот: дрожит так же, как от удара игрока
+  shake(t, from) {
+    if (t.state !== 'idle' && t.state !== 'shake') return;
+    const dx = t.x - from.x, dz = t.z - from.z, d = Math.hypot(dx, dz) || 1;
+    t.dx = dx / d; t.dz = dz / d; t.t = 0; t.state = 'shake';
+    if (this.near(t)) sfx('chop');
     if (!this.busy.includes(t)) this.busy.push(t);
   }
 

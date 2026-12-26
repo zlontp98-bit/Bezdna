@@ -238,6 +238,7 @@
 <link rel="stylesheet" href="./src/camp-ui.css">
 <link rel="stylesheet" href="./src/coop.css">
 <link rel="stylesheet" href="./src/map.css">
+<link rel="stylesheet" href="./src/servers.css">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -341,9 +342,12 @@
       <path d="M205 0Q207 10 218 12Q207 14 205 24Q203 14 192 12Q203 10 205 0"/>
     </svg>
     <div class="lobbyActions">
-      <button id="play" disabled><svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M2 4Q2 1 5 3L18 11Q20 12 18 14L5 22Q2 24 2 20Z"/></svg><span id="playText">Загрузка…</span></button>
+      <button id="play" disabled><svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M2 4Q2 1 5 3L18 11Q20 12 18 14L5 22Q2 24 2 20Z"/></svg><span><span id="playText">Загрузка…</span><small id="playServer" hidden></small></span></button>
+      <button id="serversOpen"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h18v7H3zM3 13h18v7H3zM6 5.6v1.8h3V5.6zM6 15.6v1.8h3v-1.8z" fill-rule="evenodd"/></svg>Серверы</button>
+      <div class="lobbyPair">
       <button id="newgame"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3M19 0Q20 5 24 6Q20 7 19 12Q18 7 14 6Q18 5 19 0"/></svg>Новая игра</button>
       <button id="coopOpen"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="8" cy="7" r="3.6"/><circle cx="17" cy="8.5" r="2.9"/><path d="M1 21Q1 12.5 8 12.5T15 21ZM14.5 13.6Q16 12.8 17 12.8Q23 12.8 23 20H16.4Q16.2 16 14.5 13.6Z"/></svg>Вместе</button>
+      </div>
     </div>
   </div>
   <nav class="lobbyTools" aria-label="Настройки игры">
@@ -361,6 +365,12 @@
   <small>Тема меню «Когда просыпается луч»</small>
   </dialog><div id="ver" hidden></div>
 </div>
+<dialog id="serverDialog" aria-labelledby="serverTitle">
+  <header><h2 id="serverTitle">Серверы</h2><p>Соседи тут боты, они подписаны. Интернет не нужен</p><button id="srvFriends">С друзьями</button><button aria-label="Закрыть" class="dismiss">×</button></header>
+  <div class="srvHead"><span>Название</span><span>Кто внутри</span><span>Вайп</span></div>
+  <div id="srvRows"></div>
+  <aside id="srvSide"></aside>
+</dialog>
 <dialog id="coopDialog" aria-labelledby="coopTitle"><header><h2 id="coopTitle">Играть вместе</h2><button aria-label="Закрыть" class="dismiss">×</button></header>
   <div id="coopNoApp" hidden><p>Для игры вместе один раз поставь новый APK. Кнопка «Обновить» меняет только саму игру, а связь между телефонами живёт в приложении.</p></div>
   <div id="coopStart">
@@ -390,7 +400,7 @@
 <div id="confirm">
   <div class="box">
     <h2>Начать заново?</h2>
-    <p>Прогресс, вещи и постройки будут потеряны. Здоровье восстановится, а мир начнётся заново. Цвет героя и настройки графики останутся.</p>
+    <p id="confirmText">Прогресс, вещи и постройки будут потеряны. Здоровье восстановится, а мир начнётся заново. Цвет героя и настройки графики останутся.</p>
     <div class="mrow"><button id="wipeNo" class="mbtn ghost">Отмена</button><button id="wipe" class="mbtn">Начать заново</button></div>
   </div>
 </div>

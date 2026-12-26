@@ -54,8 +54,16 @@ export class Miner {
   gone(b, at, animate) {
     b.at = at; b.solid.off = true;
     b.state = animate ? 'break' : 'gone'; b.t = 0;
-    if (animate) sfx('rockBreak');
+    if (animate && this.near(b)) sfx('rockBreak');
     if (!animate) this.place(b, 0);
+    if (!this.busy.includes(b)) this.busy.push(b);
+  }
+  near(b) { const p = this.player.pos; return Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z) < 40; }
+  // по камню ударил бот
+  shake(b) {
+    if (b.state !== 'idle' && b.state !== 'shake') return;
+    b.state = 'shake'; b.t = 0;
+    if (this.near(b)) sfx('mine');
     if (!this.busy.includes(b)) this.busy.push(b);
   }
   // k — масштаб от полного; sx/sz — смещение (дрожь)

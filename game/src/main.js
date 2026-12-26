@@ -50,6 +50,8 @@ import { Base } from './base.js';
 import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
 import { GameMap } from './map.js';
+import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
+import { Bots, TRAITS } from './bots/bots.js';
 import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, sfx, soundState } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -69,7 +71,12 @@ addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); 
 addEventListener('pagehide', flushStore);
 // ?as=имя — отдельное сохранение в этой вкладке (проверка игры вместе в двух вкладках одного браузера)
 const NS = new URLSearchParams(location.search).get('as');
-const LS = NS ? { getItem: (k) => localStorage.getItem(NS + ':' + k), setItem: (k, v) => localStorage.setItem(NS + ':' + k, v), removeItem: (k) => localStorage.removeItem(NS + ':' + k) } : localStorage;
+// сервер с ботами — тоже отдельное сохранение (servers.js); в гостях у друга свой сервер не открываем
+const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость перезапускает игру уже в его мире
+const server = sessionStorage.getItem(JOIN_KEY) ? null : currentServer(localStorage, NS);
+let wiped = !!server && openServer(localStorage, NS, server);
+const LS = worldStorage(localStorage, NS, server?.id);
+let bots = null, botsView = null;
 const store = {
   get(k, d) { if (pending.has(k)) return pending.get(k); try { return LS.getItem(k) ?? d; } catch (_) { return d; } },
   // Запись откладываем и объединяем: на Android запись в память — синхронная запись на диск,
@@ -83,7 +90,6 @@ const store = {
 // игра вместе по Wi-Fi (net.js): хозяин, гости и их герои
 const coop = new Coop(store);
 let remote = null, guestWelcome = null;
-const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость перезапускает игру уже в его мире
 function myId() {
   let me = store.get('bezdna.me', '');
   if (!me) { me = 'p' + Math.random().toString(36).slice(2, 10); store.set('bezdna.me', me); }
@@ -465,6 +471,7 @@ function reviveAt(id) {
   if (!survival.revive(id)) return;
   campUI.dialog.close();
   vitals.revive();
+  if (server) serverKit();
   sfx('bellfruit', .5);
   if (id === 'beam') expedition.home();
   else if (bed) travel([bed.x,bed.y,bed.z],bed.yaw,.24);
@@ -852,6 +859,11 @@ function frame(now) {
 
   coop.tick(dt, expedition.inside);
   remote?.update(dt, coop.peers, camera, expedition.inside);
+  if (bots) {
+    bots.update(dt);
+    botsView.update(dt, bots.peers, camera, expedition.inside);
+    savePlace(dt);
+  }
   if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
@@ -990,6 +1002,43 @@ function frame(now) {
 // Вход в игру — тоже за экраном загрузки: сначала собираем шейдеры и прогоняем кадр во все стороны
 // (геометрия и текстуры уходят в видеокарту), и только потом показываем мир — без лагов первых секунд
 let starting = false, warmed = false;
+// ---- сервер с ботами ----
+// Начинаем там же, где вышли; в первый раз — у луча, с топором и киркой: внизу камень без кирки не добыть
+function serverKit() {
+  for (const id of ['axe', 'pickaxe']) if (!inv.count(id)) inv.add(id, 1);
+}
+let placeT = 0;
+function savePlace(dt) {
+  if ((placeT += dt) < 5) return;
+  placeT = 0;
+  const p = player.pos;
+  if (player.grounded && !falling && !survival.state.death && !expedition.inside) store.set('bezdna.place', JSON.stringify([p.x, p.y, p.z, yaw].map((v) => +v.toFixed(2))));
+}
+async function openBots() {
+  for (let n = 0; !UW.ready && n < 600; n++) { await loadStep(5 + Math.min(60, n), 'Готовим долину…'); await new Promise((r) => setTimeout(r, 100)); }
+  if (!UW.ready) throw new Error('долина не загрузилась');
+  expedition.prepareValley();
+  await loadStep(70, 'Соседи просыпаются…');
+  let at = null;
+  try { at = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* начнём у луча */ }
+  if (Array.isArray(at) && at.every(Number.isFinite)) travel(at.slice(0, 3), at[3], 0.2);
+  else { expedition.home(); serverKit(); }
+  const low = (t) => t.y < -300;
+  bots = new Bots({
+    world, store, player, cast: server.cast, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
+    shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
+  });
+  botsView = new RemotePlayers(travelers, $('peerNames'));
+  addEventListener('visibilitychange', () => { if (document.hidden) bots?.save(); }, true);   // раньше, чем store пишет на диск
+  addEventListener('pagehide', () => bots?.save(), true);
+  window.__game.bots = bots;
+}
+const serverList = new ServerList($('serverDialog'), {
+  raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
+  leave: () => { bots?.save(); store.flush(); },
+});
+$('serversOpen').addEventListener('click', () => serverList.open());
+
 async function start() {
   setPanelOpen(false);
   if (starting || running) return;
@@ -998,6 +1047,7 @@ async function start() {
   loadStep(10, 'Входим в мир…');
   L.classList.remove('hide');
   $('menu').classList.add('hide');
+  if (server && !bots) try { await openBots(); } catch (e) { console.error(e); toast('Боты не проснулись: ' + e.message); }
   yaw = player.facing + Math.PI; // камера встаёт за спину героя
   if (!warmed && !expedition.inside) try {
     updateCamera(1 / 60, { lookX: 0, lookY: 0 });
@@ -1027,6 +1077,7 @@ async function start() {
   running = true;
   setTitleMusic(false);
   if (survival.state.death) showDeath();
+  if (wiped) { wiped = false; toast('На сервере был вайп: все начинают заново'); }
   starting = false;
   L.classList.add('hide');
 }
@@ -1164,6 +1215,7 @@ $('newgame').addEventListener('click', () => $('confirm').classList.add('show'))
 $('wipeNo').addEventListener('click', () => $('confirm').classList.remove('show'));
 $('wipe').addEventListener('click', () => {
   store.flush();
+  if (server) { pending.clear(); wipeServer(localStorage, NS, server.id); bots = null; location.reload(); return; }
   for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map']) store.del(k);
   location.reload();
 });
@@ -1344,8 +1396,14 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    if (location.hash === '#play') start();
     window.__game = { lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap };
+    if (server) {
+      $('playServer').hidden = false;
+      $('playServer').textContent = server.name;
+      $('coopOpen').hidden = $('srvFriends').hidden = true;   // игра с друзьями — из своего мира
+      $('confirmText').textContent = `Сервер «${server.name}» начнётся заново: пропадут твои вещи и постройки на нём и дома ботов. Твой обычный мир не изменится.`;
+    }
+    if (location.hash === '#play' || (takeEnter() && !coopError)) start();
   } catch (err) {
     console.error(err);
     $('loadText').textContent = 'Не удалось запустить 3D-графику на этом устройстве: ' + err.message;

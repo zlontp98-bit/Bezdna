@@ -27,7 +27,7 @@ export class RemotePlayers {
       m.root.visible = false;
       this.scene.add(m.root);
       const label = document.createElement('div');
-      label.className = 'peerName';
+      label.className = 'peerName'; label.style.display = 'none';
       const dot = document.createElement('i');
       dot.style.background = '#' + (p.color || 0xff7a52).toString(16).padStart(6, '0');
       label.append(dot, document.createTextNode(p.name));

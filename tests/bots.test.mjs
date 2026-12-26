@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../game/vendor/three.min.js';
+
+globalThis.location = { search: '', hash: '' };
+globalThis.Image = class {};
+const { UW, uwSpace, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
+const { setUwSpace } = await import('../game/src/terrain.js');
+const { groveLayout, registerGrove } = await import('../game/src/grove.js');
+const { planValley } = await import('../game/src/valley-trees.js');
+const { Player } = await import('../game/src/player.js');
+const { World, objId } = await import('../game/src/world.js');
+const { Inventory } = await import('../game/src/inventory.js');
+const { Bots } = await import('../game/src/bots/bots.js');
+const { PLANS, houseSteps, stepCost, stepDone, findPiece } = await import('../game/src/bots/house.js');
+const B = await import('../game/src/build/engine.js');
+const { SERVERS, worldStorage, openServer, untilWipe, currentServer } = await import('../game/src/servers.js');
+
+buildUnderworld(new T.Scene());
+setUwSpace(uwSpace);
+const grove = groveLayout(UW.CX, UW.CZ, uwGround);
+registerGrove(grove);
+const plan = planValley(grove);
+const trees = [...plan.leaf, ...plan.pine].map((t) => ({ ...t, id: objId('tree', t.x, t.z) }));
+const rocks = plan.rock.map((t) => ({ ...t, id: objId('rock', t.x, t.z) }));
+
+function seeded(s) {
+  return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function game(cast, data = new Map()) {
+  const store = { get: (k, d) => (data.has(k) ? JSON.parse(data.get(k)) : d), set: (k, v) => data.set(k, JSON.stringify(v)) };
+  const world = new World(store, new Inventory(store)), clock = { t: 1.8e12 };
+  world.now = () => clock.t;
+  world.auth.buildEnv = { ground: uwGround, zone: (x, z, y) => (uwCanBuild(x, y, z) ? '' : 'Вне поляны') };
+  const player = new Player(new T.Scene(), new T.Vector3(), []);
+  player.pos.set(UW.CX + 100, uwGround(UW.CX + 100, UW.CZ), UW.CZ);
+  const start = () => new Bots({ world, store, player, trees, rocks, cast, rnd: seeded(7) });
+  const live = (bots, sec) => { for (let t = 0; t < sec; t += 1 / 30) { clock.t += 1000 / 30; bots.update(1 / 30); } };
+  return { world, player, clock, data, start, live };
+}
+
+test('Все чертежи складываются по правилам стройки, у каждого дома есть дверь и Сердце', () => {
+  for (const name in PLANS) {
+    const all = [];
+    for (const s of houseSteps(name, { x: 0, z: 0, r: 0.4 }, 1, { tier: 2, lock: true, bars: true })) {
+      if (!s.p) { assert.ok(findPiece(all, s.on), name); continue; }
+      assert.equal(B.check(s.p, all, B.stability(all), { ground: () => 0.6, me: 'a' }), '', `${name}: ${s.p.t}`);
+      all.push({ ...s.p, g: 0, id: all.length + 1, auth: ['a'] });
+      assert.ok(Object.keys(stepCost(s)).length);
+    }
+    assert.ok(all.some((p) => p.t === 'heart') && all.some((p) => p.t === 'doorway'), name);
+  }
+});
+
+test('Боты сами добывают и строят, не уходя в долг и не трогая рюкзак игрока', () => {
+  const g = game(SERVERS[0].cast), bag = JSON.stringify(g.world.inv.slots), bots = g.start();
+  assert.equal(bots.list.length, SERVERS[0].cast.length);
+  for (let k = 0; k < 15; k++) {
+    g.live(bots, 60);
+    for (const b of bots.list) assert.ok(b.inv.log >= 0 && b.inv.stone >= 0, `${b.name}: ${JSON.stringify(b.inv)}`);
+  }
+  for (const b of bots.list) assert.ok(g.world.auth.base.pieces.some((p) => p.by === b.id), b.name + ' ничего не построил');
+  assert.equal(JSON.stringify(g.world.inv.slots), bag);
+  // сохранение: дома и соседи на месте, а пока игра была закрыта, дома подросли
+  bots.save();
+  const again = game(SERVERS[0].cast, g.data);
+  again.clock.t = g.clock.t + 30 * 60000;
+  const back = again.start(), done = (list, b) => b.steps.filter((s) => stepDone(list, s)).length;
+  let before = 0, after = 0;
+  back.list.forEach((b, i) => {
+    assert.deepEqual(b.spot, bots.list[i].spot);
+    const was = done(g.world.auth.base.pieces, bots.list[i]), now = done(again.world.auth.base.pieces, b);
+    assert.ok(now >= was); before += was; after += now;
+  });
+  assert.ok(after > before, `${before} → ${after}`);
+});
+
+test('Рядом с игроком бот ходит настоящей физикой и не разбивается', () => {
+  const g = game(SERVERS[0].cast.slice(0, 2)), bots = g.start(), b = bots.list[0];
+  for (let t = 0; t < 240 * 30; t++) {
+    g.clock.t += 1000 / 30;
+    g.player.pos.set(b.av.pos.x + 16, b.av.pos.y, b.av.pos.z);
+    bots.update(1 / 30);
+  }
+  assert.ok(b.near && b.mile > 60, 'прошёл ' + b.mile);
+  assert.equal(b.deaths, 0);
+  assert.ok(b.inv.log > 0 || g.world.auth.base.pieces.some((p) => p.by === b.id));
+});
+
+test('Игрок занял поляну бота — бот селится в другом месте', () => {
+  const g = game(SERVERS[0].cast.slice(0, 1)), bots = g.start(), b = bots.list[0], { x, z } = b.spot;
+  g.world.auth.base.pieces.push({ id: 'h', t: 'heart', g: 0, x, y: uwGround(x, z), z, r: 0, by: g.world.me, auth: [g.world.me] });
+  g.live(bots, 400);
+  assert.ok(Math.hypot(b.spot.x - x, b.spot.z - z) >= B.HEART_R * 2);
+  assert.ok(g.world.auth.base.pieces.some((p) => p.by === b.id));
+});
+
+test('У каждого сервера своё сохранение, настройки общие, вайп не трогает обычный мир', () => {
+  const m = new Map(), raw = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i], get length() { return m.size; } };
+  raw.setItem('bezdna.world', 'мой'); raw.setItem('bezdna.color', '5');
+  assert.equal(currentServer(raw, null), null);
+  assert.equal(worldStorage(raw, null, undefined), raw);
+  const s = SERVERS[1], own = worldStorage(raw, null, s.id), day = 86400000;
+  assert.equal(untilWipe(raw, null, s, 1000), null);
+  assert.equal(openServer(raw, null, s, 1000), false);
+  assert.equal(own.getItem('bezdna.world'), null);
+  assert.equal(own.getItem('bezdna.color'), '5');
+  own.setItem('bezdna.world', 'сервер'); own.setItem('bezdna.color', '6');
+  assert.equal(raw.getItem('bezdna.color'), '6');
+  assert.equal(openServer(raw, null, s, 6 * day), false);
+  assert.equal(own.getItem('bezdna.world'), 'сервер');
+  assert.equal(openServer(raw, null, s, 8 * day), true);
+  assert.equal(own.getItem('bezdna.world'), null);
+  assert.equal(raw.getItem('bezdna.world'), 'мой');
+  assert.equal(untilWipe(raw, null, s, 8 * day), 7 * day);
+});
