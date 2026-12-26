@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Inventory, HOT, BAG } from '../game/src/inventory.js';
+import { Inventory, ITEMS, HOT, BAG } from '../game/src/inventory.js';
 import { World } from '../game/src/world.js';
 import { Crafting } from '../game/src/craft.js';
 
@@ -31,16 +31,16 @@ test('Старое сохранение получает четвёртый сл
 function fullBag(logs) {
   const {inv, craft} = game();
   inv.add('log', logs);
-  inv.add('stone', (HOT+BAG-2)*20);
+  inv.add('stone', (HOT+BAG-2)*ITEMS.stone.max);
   assert.ok(inv.slots.every(Boolean));
   return {inv, craft};
 }
 
 test('Полный рюкзак блокирует крафт и сохраняет все ресурсы', () => {
-  const {inv, craft} = fullBag(20);
+  const {inv, craft} = fullBag(ITEMS.log.max);
   assert.equal(craft.list().find(r => r.what === 'hammer').full, true);
   craft.make('hammer');
-  assert.equal(inv.count('log'), 20);
+  assert.equal(inv.count('log'), ITEMS.log.max);
   assert.equal(inv.count('hammer'), 0);
 });
 
@@ -66,7 +66,7 @@ test('После перезапуска в ящике остаётся толь�
   const store = storage();
   const {inv, world} = game(store);
   inv.add('gear', 1);
-  inv.add('stone', (HOT+BAG-2)*20);
+  inv.add('stone', (HOT+BAG-2)*ITEMS.stone.max);
   const id = world.snapshot().chest.id;
   const open = {type:'openChest', id};
   world.send(open);
@@ -81,4 +81,26 @@ test('После перезапуска в ящике остаётся толь�
   assert.equal(resumed.inv.count('pickaxe'), 1);
   assert.ok(resumed.world.snapshot().chest.opened);
   assert.deepEqual(resumed.world.snapshot().chest.left, {});
+});
+
+test('В одной ячейке помещается 1000 брёвен или камней, лишнее идёт в следующую', () => {
+  const store = storage();
+  const {inv} = game(store);
+  inv.add('log', 1000);
+  inv.add('stone', 1001);
+  const want = [{id:'log',n:1000}, {id:'stone',n:1000}, {id:'stone',n:1}];
+  assert.deepEqual(inv.slots.slice(1, 4), want);
+  assert.deepEqual(game(store).inv.slots.slice(1, 4), want);
+});
+
+test('Старые стопки по 20 складываются касанием в одну', () => {
+  const store = storage();
+  const slots = Array(16).fill(null);
+  slots[4] = {id:'log',n:20}; slots[5] = {id:'log',n:20};
+  store.set('bezdna.inv', JSON.stringify({slots, active:0}));
+  const {inv} = game(store);
+  inv.open = true;
+  inv.tap(4); inv.tap(5);
+  assert.equal(inv.slots[4], null);
+  assert.deepEqual(inv.slots[5], {id:'log',n:40});
 });

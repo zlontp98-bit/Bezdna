@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../game/vendor/three.min.js';
-import { Inventory } from '../game/src/inventory.js';
+import { Inventory, ITEMS } from '../game/src/inventory.js';
 
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
@@ -233,7 +233,7 @@ test('Смола достаётся за три удара, полный рюк�
   reset(...n.pos);
   exp.updateNodes(0);
   assert.equal(n.resin, resin);
-  inv.add('stone', 14 * 20);
+  inv.add('stone', 14 * ITEMS.stone.max);
   inv.active = 1;
   exp.chop(n);
   assert.equal(n.hits, undefined);
@@ -249,7 +249,7 @@ test('Смола достаётся за три удара, полный рюк�
   hit();
   assert.equal(inv.count('log'), 0);
   assert.equal(n.hidden, false);
-  inv.remove('stone', 20);
+  inv.remove('stone', ITEMS.stone.max);
   hit();
   hit();
   assert.deepEqual([shakes, falls], [5, 1]);
