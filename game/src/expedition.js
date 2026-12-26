@@ -214,6 +214,21 @@ export class Expedition {
       this.toast('+' + n.count + ' 🪵' + (resin ? ' · ' + ITEMS[resin].name : ' · Золотолист'));
     });
   }
+  // Побеги, которые может срубить бот. Со смолой не трогает: редкая находка — игроку
+  freeShoots() {
+    return this.nodes.filter((n) => n.shoot && !n.hidden && !n.resin && !(this.state.picked[n.key]?.until > Date.now()));
+  }
+  // Срубил бот, стоящий в (x, z): побег падает у всех на глазах, брёвна — боту. Возвращает их число
+  cutShoot(n, x, z) {
+    if (n.hidden || this.state.picked[n.key]?.until > Date.now()) return 0;
+    const dx = n.pos[0] - x, dz = n.pos[2] - z, d = Math.hypot(dx, dz) || 1;
+    this.state.picked[n.key] = { until: Date.now() + REGROW.log, left: 0 };
+    if (n.shoot.solid) n.shoot.solid.off = true;
+    this.canopy.setNode(n.groveIndex, false);
+    n.hidden = true; n.hits = 0;
+    this.canopy.fell(n.groveIndex, dx / d, dz / d, (at) => this.wood.burst(at, dx / d, dz / d, n.count));
+    return n.count;
+  }
   gather(n) {
     if (n.shoot) return this.chop(n);
     const prev = this.state.picked[n.key],
