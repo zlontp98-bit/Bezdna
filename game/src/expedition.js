@@ -14,6 +14,7 @@ import { setSideCave } from './terrain.js';
 import { RX, makeRift, inRift, riftFloor, riftWater } from './minegen/rift.js';
 import { buildRiftView, makeSail } from './rift-view.js';
 import { groundAt } from './solids.js';
+import * as LIFT from './lift-plan.js';
 
 const key = 'bezdna.expedition';
 const tools = ['sail', 'spring', 'echo', 'bellfruit'];
@@ -125,6 +126,7 @@ export class Expedition {
   plantThorns(grove) {
     const keep = this.nodes.filter((n) => !n.side).map((n) => n.pos);
     for (const [x, z] of [...BARRELS, ...CAMPS]) keep.push([UW.CX + x, 0, UW.CZ + z]);
+    for (let i = 0; i < 9; i++) keep.push([LIFT.X + (i % 3 - 1) * 7, 0, LIFT.Z + (Math.floor(i / 3) - 1) * 7]);
     const spans = grove.vines.flatMap((v) => Array.from({ length: 13 }, (_, i) => {
       const t = i / 12;
       return [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t];
@@ -693,8 +695,10 @@ export class Expedition {
         if (log.open) showResin(rows, album, () => this.open());
       };
     }
-    if (!this.valley) action('Вернуться к лучу', () => this.home());
-    if (!this.inside) action('В верхний лагерь', () => this.travel(this.spawn.toArray(), Math.PI / 2, 0.2));
+    // Когда «Подъёмник» починен, бесплатных переносов наверх и вниз нет.
+    const lift = this.state.lift?.fixed;
+    if (!this.valley && (!lift || this.inside)) action('Вернуться к лучу', () => this.home());
+    if (!this.inside && !lift) action('В верхний лагерь', () => this.travel(this.spawn.toArray(), Math.PI / 2, 0.2));
     if (!log.open) {
       document.body.classList.add('reading');
       log.showModal();

@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.min.js';
 import { LOT } from './guild.js';
+import * as LIFT from './lift-plan.js';
 import { mulberry32, SEED, fbm } from './noise.js';
 import { U, mat } from './shaders.js';
 import { W, SRC, SOURCES, heightAt, normalAt, streamAt, waterAt, pathAt, POOLS } from './terrain.js';
@@ -396,6 +397,9 @@ export function buildFlora(scene) {
     // кристаллы и грибы теперь живут в глубине и добываются (deep.js); вызовы оставлены,
     // чтобы случайная расстановка остального мира (деревья, камни) не сдвинулась
     if (list === lists.crystal || list === lists.small || list === lists.shroom) return false;
+    // с площадки «Подъёмника» куст или камень сдвигаем к её краю: порядок остальных не меняется
+    const lx = x - LIFT.X, lz = z - LIFT.Z, lr = Math.hypot(lx, lz), edge = LIFT.RP + 1.6;
+    if (lr < edge) { x = LIFT.X + lx / (lr || 1) * edge; z = LIFT.Z + lz / (lr || 1) * edge; y += heightAt(x, z) - heightAt(LIFT.X + lx, LIFT.Z + lz); }
     list.push({ x, y, z, s, color, rot, tilt });
     return true;
   };
@@ -680,7 +684,7 @@ export function rockSolid(geo, m, t) {
 // Травинки живут в квадрате со стороной S и заворачиваются по модулю вокруг
 // игрока, поэтому их число не зависит от размера мира. Высоту берут из текстуры.
 const GRASS_VS = /* glsl */ `
-  uniform sampler2D uHmap; uniform vec3 uCenter, uPlayer; uniform float uS;
+  uniform sampler2D uHmap; uniform vec3 uCenter, uPlayer, uLift; uniform float uS;
   #ifdef VALLEY
     uniform sampler2D uVmap; uniform vec4 uVG; uniform vec3 uVTint; // долина у луча: центр x, z, полуширина карты, уровень пола
   #endif
@@ -690,6 +694,7 @@ const GRASS_VS = /* glsl */ `
   void main(){
     vec2 base = aOff.xy + uS * floor((uCenter.xz - aOff.xy)/uS + 0.5);
     float dist = distance(base, uCenter.xz);
+    if (distance(base, uLift.xy) < uLift.z) dist = uS;   // на площадках «Подъёмника» трава не растёт
     // за краем ковра (почти четверть травинок) — сразу выходим, без выборок из текстур:
     // на телефонах выборка текстуры в вершинном шейдере дорогая
     if (dist > uS*0.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); vW = vec3(0.0); vC = vec3(0.0); vSh = 0.0; return; }
@@ -820,7 +825,7 @@ export function buildGrass(scene, count, lite = false) {
       off[i * 4 + 3] = rnd();
     }
     const g = bake(shape, index, count, [['aOff', off, 4]]);
-    const m = new THREE.Mesh(g, mat({ uniforms: { uS: { value: S } }, vertexShader: GRASS_VS, fragmentShader: GRASS_FS, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, mat({ uniforms: { uS: { value: S }, uLift: { value: new THREE.Vector3(LIFT.X, LIFT.Z, LIFT.RP) } }, vertexShader: GRASS_VS, fragmentShader: GRASS_FS, side: THREE.DoubleSide }));
     m.frustumCulled = false;
     scene.add(m);
     out.grass = g;
@@ -850,7 +855,7 @@ export function buildGrass(scene, count, lite = false) {
     }
     const g = bake(shape, index, fc, [['aOff', off, 4], ['color', colr, 3]]);
     const m = new THREE.Mesh(g, mat({
-      uniforms: { uS: { value: S } }, defines: { FLOWER: 1 }, vertexColors: true,
+      uniforms: { uS: { value: S }, uLift: { value: new THREE.Vector3(LIFT.X, LIFT.Z, LIFT.RP) } }, defines: { FLOWER: 1 }, vertexColors: true,
       vertexShader: GRASS_VS, fragmentShader: GRASS_FS, side: THREE.DoubleSide,
     }));
     m.frustumCulled = false;
@@ -861,7 +866,7 @@ export function buildGrass(scene, count, lite = false) {
   // Тот же ковёр травы и цветов в долине у луча: те же травинки (общая геометрия — густота меняется сразу у обоих),
   // но высота и где расти — из карты пола долины (underworld.js valleyGrassMap). Слой — только долины.
   out.addValley = (scene2, tex, g4, layer) => {
-    const uni = { uS: { value: S }, uVmap: { value: tex }, uVG: { value: new THREE.Vector4(...g4) }, uVTint: { value: new THREE.Vector3(1.0, 1.0, 1.0) } };
+    const uni = { uS: { value: S }, uLift: { value: new THREE.Vector3(LIFT.X, LIFT.Z, LIFT.RB) }, uVmap: { value: tex }, uVG: { value: new THREE.Vector4(...g4) }, uVTint: { value: new THREE.Vector3(1.0, 1.0, 1.0) } };
     out.valley = out.meshes.map((src) => {
       const flower = src.material.defines && src.material.defines.FLOWER;
       const m = new THREE.Mesh(src.geometry, mat({

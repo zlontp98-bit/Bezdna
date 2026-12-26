@@ -4,7 +4,7 @@ import { RULES } from './world.js';
 import { remaining } from './survival.js';
 import { UW } from './underworld.js';
 
-const label = { lostpack: 'Твой рюкзак', stash: 'Домашний сундук', bedroll: 'Спальник' };
+const label = { lostpack: 'Твой рюкзак', stash: 'Домашний сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик' };
 const count = (slots) => slots.filter(Boolean).length;
 const depth = (y) => Math.round(y) + ' м';
 
@@ -222,16 +222,16 @@ export class CampUI {
         .join('')}</div>`;
     this.show(
       'storage',
-      pack ? obj.area + ' · ' + depth(obj.y) : 'Дом у луча',
+      pack ? obj.area + ' · ' + depth(obj.y) : obj.kind === 'cargo' ? 'Подъёмник' : 'Дом у луча',
       label[obj.kind],
-      iconHtml(obj.kind),
+      iconHtml(obj.kind === 'cargo' ? 'stash' : obj.kind),
       `
       <div class="sub">${pack ? 'На месте гибели' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
       ${cells(obj.slots, false)}
       <div class="sub">С собой <span>${count(this.inv.slots)} / ${this.inv.slots.length}</span></div>
       ${cells(this.inv.slots, true)}
       <p class="note" role="status"></p><footer>
-        ${!pack && !count(obj.slots) ? '<button class="fold">Убрать сундук</button>' : ''}
+        ${obj.kind === 'stash' && !count(obj.slots) ? '<button class="fold">Убрать сундук</button>' : ''}
         <button class="gold take" ${count(obj.slots) ? '' : 'disabled'}>Забрать всё</button>
       </footer>`
     );
@@ -239,7 +239,7 @@ export class CampUI {
       message || (pack ? 'Нажми на вещь сверху или забери всё сразу.' : 'Коснись стопки, чтобы переложить её.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
-        d.querySelector('.note').textContent = put ? 'В сундуке нет места' : 'Освободи место в рюкзаке';
+        d.querySelector('.note').textContent = put ? 'В ящике нет места' : 'Освободи место в рюкзаке';
       } else if (pack && !this.survival.objects.includes(obj)) {
         d.close();
         this.view.sync();
