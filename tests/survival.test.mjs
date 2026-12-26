@@ -164,3 +164,24 @@ test('Урон за попадание по валуну и кристаллу, 
     assert.equal(target.hp, 2);
   }
 });
+
+test('Перетаскивание в сундуке меняет предметы местами, из рюкзака с места гибели можно только забирать', () => {
+  const { camp, inv, store } = start();
+  inv.add('stash');
+  inv.tap(1);
+  const box = camp.place(place, 'stash');
+  inv.add('log', 30);
+  assert.ok(camp.drag(box, { bag: true, i: 1 }, { bag: false, i: 7 }));
+  assert.deepEqual(box.slots[7], { id: 'log', n: 30 });
+  assert.ok(camp.drag(box, { bag: true, i: 0 }, { bag: false, i: 7 }));
+  assert.equal(inv.slots[0].id, 'log');
+  assert.equal(start(store).camp.objects[0].slots[7].id, 'axe');
+  const pack = camp.die(place, 'Луг', 0);
+  camp.revive('camp');
+  inv.add('stone', 2);
+  assert.equal(camp.drag(pack, { bag: true, i: 0 }, { bag: false, i: 5 }), false);
+  assert.equal(camp.drag(pack, { bag: false, i: 0 }, { bag: true, i: 0 }), false);
+  assert.ok(camp.drag(pack, { bag: false, i: 0 }, { bag: true, i: 3 }));
+  assert.equal(inv.slots[3].n, 30);
+  assert.equal(camp.objects.includes(pack), false);
+});

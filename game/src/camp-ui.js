@@ -1,5 +1,6 @@
 import { sfx } from './audio-engine.js';
 import { iconHtml, iconInline, BAG, HOT, ITEMS, durability, PICK_MAX, REPAIR } from './inventory.js';
+import { bindDrag } from './drag.js';
 import { RULES } from './world.js';
 import { remaining } from './survival.js';
 import { UW } from './underworld.js';
@@ -36,6 +37,32 @@ export class CampUI {
       if (((outside && e.target === d) || e.target.closest('.exit')) && !survival.state.death) d.close();
       outside = false;
     });
+    const cell = (b) => ({ bag: b.dataset.put === 'true', i: +b.dataset.i });
+    bindDrag({
+      areas: [d],
+      host: d,
+      cells: () => (this.page === 'storage' ? [...d.querySelectorAll('.slots [data-i]')] : []),
+      item: (b) => {
+        if (!b.isConnected || b.disabled) return null;
+        const c = cell(b);
+        return (c.bag ? this.inv.slots : this.box.slots)[c.i];
+      },
+      can: (a, b) => survival.canDrag(this.box, cell(a), cell(b)),
+      drop: (a, b) => {
+        if (survival.drag(this.box, cell(a), cell(b))) {
+          sfx('equip', 0.73);
+          this.moved(this.box);
+        }
+      },
+    });
+  }
+  // Окно после переноса: пустой рюкзак с места гибели исчезает
+  moved(obj, message = '') {
+    if (obj.kind === 'lostpack' && !this.survival.objects.includes(obj)) {
+      this.dialog.close();
+      this.view.sync();
+      this.toast('Снаряжение возвращено');
+    } else this.contents(obj, message);
   }
   get open() {
     return this.dialog.open;
@@ -207,6 +234,7 @@ export class CampUI {
     form.querySelector('.fold').onclick = () => this.remove(obj);
   }
   contents(obj, message = '') {
+    this.box = obj;
     const pack = obj.kind === 'lostpack',
       d = this.dialog;
     const cells = (slots, deposit) =>
@@ -236,15 +264,11 @@ export class CampUI {
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (pack ? 'Нажми на вещь сверху или забери всё сразу.' : 'Коснись стопки, чтобы переложить её.');
+      message || (pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
         d.querySelector('.note').textContent = put ? 'В ящике нет места' : 'Освободи место в рюкзаке';
-      } else if (pack && !this.survival.objects.includes(obj)) {
-        d.close();
-        this.view.sync();
-        this.toast('Снаряжение возвращено');
-      } else this.contents(obj, i === 'all' && count(obj.slots) ? 'Остаток на месте · рюкзак заполнен' : '');
+      } else this.moved(obj, i === 'all' && count(obj.slots) ? 'Остаток на месте · рюкзак заполнен' : '');
     };
     for (const b of d.querySelectorAll('[data-i]')) {
       const put = b.dataset.put === 'true';
