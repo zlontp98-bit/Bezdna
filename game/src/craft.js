@@ -3,7 +3,7 @@ import { iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
 // Разделы окна крафта. Раздел без рецептов не показываем.
-export const CATS = { weapon: 'Оружие', tool: 'Инструменты', camp: 'Лагерь', food: 'Еда', parts: 'Материалы' };
+export const CATS = { weapon: 'Оружие', tool: 'Инструменты', camp: 'Лагерь', build: 'Дом', food: 'Еда', parts: 'Материалы' };
 
 // Базовые рецепты остаются у всех игроков, исследования дополняют их.
 export class Crafting {

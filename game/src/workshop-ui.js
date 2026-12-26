@@ -40,18 +40,20 @@ export class Workshop {
         this.list.scrollTop = 0;
         this.render();
       } else if (b.dataset.id) {
-        world.send({ type:'workshop', action:this.tab, what:b.dataset.id });
+        world.send({ type:'workshop', action:this.tab, what:b.dataset.id, bench:this.station === 'bench' });
       }
     });
   }
   open(station) {
     const {built} = this.world.snapshot();
-    this.level = workshopLevel(built, this.world.now(), RULES.build);
+    this.station = station;
+    const house = workshopLevel(built, this.world.now(), RULES.build);
+    this.level = station === 'bench' ? Math.max(1, house) : house;
     if (!this.level) return;
-    this.tab = station === 'research' ? 'research' : 'recycle';
-    this.dialog.querySelector('small').textContent = this.level === 1 ? 'Дом у костра  ·  I' : 'Зал гильдии  ·  II';
+    this.tab = station === 'research' || station === 'bench' ? 'research' : 'recycle';
+    this.dialog.querySelector('small').textContent = station === 'bench' ? 'Верстак' : this.level === 1 ? 'Дом у костра  ·  I' : 'Зал гильдии  ·  II';
     this.dialog.querySelector('nav').hidden = station !== 'workshop';
-    this.dialog.querySelector('h2').textContent = { workshop:'Мастерская', recycle:'Переработчик', research:'Стол исследований' }[station];
+    this.dialog.querySelector('h2').textContent = { workshop:'Мастерская', recycle:'Переработчик', research:'Стол исследований', bench:'Изучение' }[station];
     this.render();
     this.dialog.showModal();
     this.list.scrollTop = 0;
@@ -84,7 +86,7 @@ export class Workshop {
         row(id,icon,s.name,s.tip,done ? '' : costLine(s.cost,inv),
           done ? '✓ Изучено' : locked ? 'Нужен зал' : 'Изучить', done || locked || !inv.planExchange(s.cost,{}).slots);
       }
-      message ||= 'Платишь один раз. Изученное сохранится после экспедиции.';
+      message ||= 'Платишь один раз, только Глубом и деревом. Изученное остаётся навсегда.';
     }
     const y = this.list.scrollTop;
     this.list.innerHTML = rows.join('');

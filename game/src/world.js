@@ -10,7 +10,7 @@
 import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
-import { campRule, applyCamp } from './storage.js';
+import { BENCH, campRule, applyCamp } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -49,6 +49,11 @@ export const RULES = {
   recipes: {
     bedroll: { name:'Спальник', cat:'camp', cost:{ log:3 } },
     stash: { name:'Сундук', cat:'camp', cost:{ log:4 } },
+    bench: { name:'Верстак', cat:'camp', cost:{ log:20, glub:10 } },
+    furnace: { name:'Печь', cat:'camp', cost:{ stone:20, log:5 } },
+    campfire: { name:'Костёр', cat:'camp', cost:{ log:5 } },
+    door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
+    bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
     axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
     ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
       .map(([id, s]) => [id, { name: s.name, cat: s.cat, cost: s.recipe, study: true } ])),
@@ -108,6 +113,7 @@ class LocalAuthority {
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
     this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
+    this.campNow = () => this.camp; // у гостя верстак стоит в мире хозяина (World)
     this.salvage = { sites: {}, paid: false };
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
@@ -189,7 +195,9 @@ class LocalAuthority {
       return;
     }
     if (ev.type === 'workshop') {
-      const level = workshopLevel(this.built, now, RULES.build);
+      // за верстаком дома доступно всё первого уровня; зал гильдии открывает остальное
+      const bench = ev.bench && ev.action === 'research' && this.campNow().objects.some((o) => o.kind === BENCH);
+      const level = Math.max(workshopLevel(this.built, now, RULES.build), bench ? 1 : 0);
       if (!level) return;
       const what = ev.what;
       if (ev.action === 'recycle') {
@@ -365,7 +373,7 @@ class LocalAuthority {
       if (ev.what === 'door') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
-      return done({ type: 'bChanged', piece: B.pack(p), cost: { ...A.cost } });
+      return done({ type: 'bChanged', piece: B.pack(p), cost: ev.item && RULES.recipes[ev.what] ? { [ev.what]: 1 } : { ...A.cost } }); // готовая вещь из рюкзака или сразу из дерева
     }
     if (ev.type === 'bDemolish') {
       const fall = B.collapseAfter(all, [p.id]);
@@ -394,6 +402,7 @@ export class World {
     this.offset = 0; // поправка к часам телефона; сервер пришлёт свою
     this.listeners = [];
     this.auth = new LocalAuthority(store, me, inv);
+    this.auth.campNow = () => this.camp;
     this.link = null;   // игра вместе, мы гость: куда слать общие события (хозяину)
     this.shared = null; // мы гость: общий мир хозяина (то, что он прислал, и все изменения после)
     this.onOut = null;  // игра вместе, мы хозяин: каждое решение мира — ещё и гостям

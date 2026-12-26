@@ -311,7 +311,8 @@ async function build() {
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
   ] });
   campView = new CampView(travelers, survival, base, player);
-  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
+  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
+  base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
   gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
@@ -403,6 +404,7 @@ function showTalk(src) {
   const d = src === 'board' ? town.boardDialog() : src === 'heart' ? base.heartDialog() : src === 'lift' ? lift.dialog() : town.dialog();
   talkOpen = src;
   setCls('talk', 'show', true);
+  setCls('talkActs', 'two', d.acts.length > 3); // четыре кнопки — в два столбца, чтобы все были видны
   setText('talkName', d.name); setText('talkText', d.text);
   const pr = $('talkProg');
   if (pr.hidden !== (d.prog === undefined)) pr.hidden = d.prog === undefined;
