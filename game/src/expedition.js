@@ -4,6 +4,7 @@ import { groveLayout, registerGrove, beginRide, vineCatch, REGROW, resinFor, RES
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
 import { sfx } from './sound.js';
+import { SWING } from './player.js';
 import * as T from '../vendor/three.min.js';
 import { ITEMS } from './inventory.js';
 import { UW, uwGround, uwInside, meadow } from './underworld.js';
@@ -42,8 +43,8 @@ const quests = [
 ];
 
 export class Expedition {
-  constructor({ scene, player, inv, world, store, toast, base, travel }) {
-    Object.assign(this, { scene, player, inv, world, store, toast, base, travel });
+  constructor({ scene, player, inv, world, store, toast, base, travel, wood }) {
+    Object.assign(this, { scene, player, inv, world, store, toast, base, travel, wood });
     let saved;
     try {
       saved = JSON.parse(store.get(key, '{}'));
@@ -155,28 +156,44 @@ export class Expedition {
     if (this.state.picked[n.key]?.until > now || !this.player.grounded) return;
     if (this.inv.held?.id !== 'axe') return this.toast('Возьми топор в руку');
     if (this.chopDelay > 0) return;
-    this.chopDelay = 0.42;
-    this.player.swingT = 0.35;
+    // Как у деревьев наверху: взмах, удар на его середине, на последнем побег падает.
+    const p = this.player.pos,
+      dx = n.pos[0] - p.x,
+      dz = n.pos[2] - p.z,
+      d = Math.hypot(dx, dz) || 1;
+    this.player.facing = Math.atan2(dx, dz);
+    this.chopDelay = this.player.swingT = SWING;
+    this.blow = { n, at: SWING * 0.42, dx: dx / d, dz: dz / d };
+  }
+  // Топор дошёл до ствола.
+  strike({ n, dx, dz }) {
     sfx('chop');
+    this.canopy.shake(n.groveIndex, dx, dz);
     if ((n.hits || 0) < 2) {
       n.hits = (n.hits || 0) + 1;
       return;
     }
-    const loot = { log: n.count };
-    if (n.resin) loot[n.resin] = 1;
+    const loot = { log: n.count },
+      { resin } = n;
+    if (resin) loot[resin] = 1;
     // Нельзя потерять редкую находку, когда осталось место только для брёвен.
     if (!this.inv.exchange({}, loot)) return this.toast('Освободи место в рюкзаке');
-    if (n.resin) {
+    if (resin) {
       const album = (this.state.resins ??= {});
-      album[n.resin] = (album[n.resin] || 0) + 1;
+      album[resin] = (album[resin] || 0) + 1;
     }
-    this.state.picked[n.key] = { until: now + REGROW.log, left: 0 };
+    // Добыча уже в рюкзаке и сохранена, падение и летящие брёвна — только картинка.
+    this.state.picked[n.key] = { until: Date.now() + REGROW.log, left: 0 };
     this.save();
     if (n.shoot.solid) n.shoot.solid.off = true;
     this.canopy.setNode(n.groveIndex, false);
     n.hidden = true;
     n.hits = 0;
-    this.toast('+' + n.count + ' 🪵' + (n.resin ? ' · ' + ITEMS[n.resin].name : ' · Золотолист'));
+    sfx('treeFall');
+    this.canopy.fell(n.groveIndex, dx, dz, (at) => {
+      this.wood.burst(at, dx, dz, n.count);
+      this.toast('+' + n.count + ' 🪵' + (resin ? ' · ' + ITEMS[resin].name : ' · Золотолист'));
+    });
   }
   gather(n) {
     if (n.shoot) return this.chop(n);
@@ -433,6 +450,11 @@ export class Expedition {
   update(dt) {
     const p = this.player.pos;
     this.chopDelay = Math.max(0, (this.chopDelay || 0) - dt);
+    if (this.blow && (this.blow.at -= dt) <= 0) {
+      const { blow } = this;
+      this.blow = null;
+      this.strike(blow);
+    }
     this.inside = inRift(p);
     this.valley = this.atValley();
     if (this.view) this.view.visible = this.inside;
@@ -467,6 +489,7 @@ export class Expedition {
     if (this.canopy) {
       this.canopy.root.visible = this.valley;
       if (this.valley) this.canopy.updateRange(p);
+      this.canopy.animate(dt);
       if (this.player.ride) this.canopy.setRide(p.x, p.y, p.z, this.player.facing, this.player.ride);
       else this.canopy.hideRide(dt);
     }

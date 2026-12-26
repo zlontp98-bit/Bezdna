@@ -289,7 +289,8 @@ async function build() {
   base = new Base({ scene, world, player, inv, toast, store, hud: $('hud') });
   base.mesh.layers.enable(VALLEY_LAYER);
   base.ghost.layers.enable(VALLEY_LAYER);
-  expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel});
+  expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel,wood});
+  wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
   survival = new Survival(inv);
   campView = new CampView(travelers, survival, base, player);
   campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast});
