@@ -15,6 +15,7 @@ export const FOOD = {
   berry: { hp: 10, st: 0 },
   shroom: { hp: 15, st: 30 },
   jelly: { hp: 30, st: 0 },
+  blue_egg: { hp: 50, st: 40 },
   dried_berries: { hp: 0, st: ST.max * 0.2 },   // сушёные ягоды: только силы, +20% шкалы
 };
 
