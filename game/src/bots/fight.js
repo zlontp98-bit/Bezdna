@@ -86,6 +86,7 @@ export const Fights = {
       this.quit(t, this.fallen(t));
       return;
     }
+    if (by !== this.hero && this.friends(t, by)) return;   // своего задело взрывом: не ссорятся
     this.react(t, by);
     // свои рядом видят и бегут на помощь
     for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
@@ -99,7 +100,8 @@ export const Fights = {
   },
   // раз в секунду: не подошёл ли кто чужой вплотную
   notice(b) {
-    const now = this.world.now();
+    const now = this.world.now(), bomb = !b.band && !b.war && !b.indoor && this.steady(b) && this.fuse(b.av.pos);
+    if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z })); return; }
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
     const p = b.av.pos, me = this.player.pos, H = this.hero, near = !H.dead() && Math.abs(me.y - p.y) < 3 && flat(me, p) < 14 && sight(p, me) ? flat(me, p) : 1e9;
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
