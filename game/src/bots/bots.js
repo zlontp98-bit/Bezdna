@@ -8,11 +8,12 @@ import { RULES, rockRule } from '../world.js';
 import { UW, uwGround, uwInside, meadow, uwCanBuild, nearLake } from '../underworld.js';
 import { caveBounds } from '../cave.js';
 import { groundAt } from '../solids.js';
-import { section, limbPoint } from '../mother-tree.js';
+import { limbPoint } from '../mother-tree.js';
 import { SITES } from '../workshop.js';
 import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
 import { Nav } from './nav.js';
+import { Bark, turn } from './bark.js';
 import { ITEMS, HOT, BAG } from '../inventory.js';
 import { Fights } from './fight.js';
 import { Raids } from './raid.js';
@@ -49,8 +50,6 @@ export const TRAITS = {
   tower: { name: 'башенник', houses: ['post', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4, spear: true },
 };
 const TEAM_HOUSES = { 2: ['hall', 'post', 'fort'], 3: ['manor', 'keep', 'fort'] };
-// деревья у луча, где подъём проверен: у остальных мешают корни
-const TREES = new Set([0, 1, 2, 4, 7, 10, 11, 12, 14]);
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60], PORTION = 90;
@@ -908,23 +907,25 @@ export class Bots {
   }
   // Большое дерево: лезет по стволу от развилки к развилке, отдыхает, гуляет по ветке и спускается
   *climbTree(b) {
-    const near = this.giants.filter((t, i) => (this.giants.length < 18 || TREES.has(i)) && !this.taken.has(t)).map((t) => [dist(t, b.av.pos) + this.rnd() * 60, t]).sort((p, q) => p[0] - q[0]), t = near[0]?.[1];
+    const near = this.giants.filter((t) => !this.taken.has(t)).map((t) => [dist(t, b.av.pos) + this.rnd() * 60, t]).sort((p, q) => p[0] - q[0]), t = near[0]?.[1];
     if (!t) return;
     this.taken.set(t, b.id);   // по одному на дерево
     try { yield* this.climb(b, t); } finally { this.taken.delete(t); }
   }
+  bark(t) { return (this.barks ||= new Map()).get(t) || this.barks.set(t, new Bark(t)).get(t); }
   *climb(b, t) {
-    const a = b.av, p = a.pos, rests = t.arms.filter((q) => q.rest).sort((q, w) => q.y - w.y);
+    const a = b.av, p = a.pos, W = this.bark(t), rests = t.arms.filter((q) => q.rest).sort((q, w) => q.y - w.y);
     if (!rests.length) return;
-    const at = (angle, y, pad) => { const c = section(t, y - t.y); return [c.x + (c.r + pad) * Math.cos(angle), c.z + (c.r + pad) * Math.sin(angle)]; };
     b.doing = 'идёт к большому дереву';
-    const foot = at(rests[0].angle, t.y + 1, 1.6);
-    if (!(yield* this.go(b, foot[0], foot[1], 2))) return;
+    // от первой развилки вниз: у какого места ствола браться за кору; к нему можно подойти по земле
+    const [ax, , az] = limbPoint(rests[0], 0.03), foot = W.foot(), out = (n, r) => { const [x, , z] = W.point(n), d = W.angle({ x, y: t.y, z }); return [x + Math.cos(d) * r, z + Math.sin(d) * r]; };
+    const way = yield* this.think(b, W.path(W.node({ x: ax, y: rests[0].y + 0.5, z: az }), (n) => foot(n) && [0.6, 1.4].some((r) => this.nav.height(this.nav.cell(...out(n, r))) < 1e8)));
+    if (!way || !(yield* this.go(b, ...out(way.at(-1), 0.8), 1.2))) return;
     b.doing = 'лезет на дерево'; a.held = null;
     const top = 1 + ((this.rnd() * rests.length) | 0);
     let n = 0;
     for (; n < top; n++) {
-      if (!(yield* this.shin(b, t, rests[n], at))) { if (b.hp > 0) this.diary.note('tree', b, p, `дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`); break; }
+      if (!(yield* this.crawl(b, t, n ? null : way.reverse(), W.over(rests[n])))) { if (b.hp > 0) this.diary.note('tree', b, p, `дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`); break; }
       yield* this.wait(1 + this.rnd() * 2);
       b.trees = Math.max(b.trees || 0, p.y - t.y);
     }
@@ -933,7 +934,8 @@ export class Bots {
       b.doing = 'гуляет по ветке';
       const arm = rests[n - 1], out = [];
       for (let k = 0.08; k < 0.45; k += 0.03) out.push(limbPoint(arm, k));
-      const line = out.map((q) => [q[0], groundAt(q[0], q[2], q[1] + 1), q[2]]);
+      // начало ветки прячется в стволе — оттуда не идём
+      const line = out.map((q) => [q[0], groundAt(q[0], q[2], q[1] + 1), q[2]]).filter((q, i) => Math.abs(q[1] - out[i][1]) < 1.5);
       // золотые побеги у самой ветки — это брёвна
       const stops = [];
       for (const n of this.shoots()) {
@@ -949,57 +951,69 @@ export class Bots {
         b.inv.log += got; b.golden = (b.golden || 0) + got;
       }
       a.held = null; b.doing = 'гуляет по ветке';
-      if (ok && (yield* this.trek(b, line.slice(i), true))) { yield* this.wait(2 + this.rnd() * 3); yield* this.trek(b, line.reverse(), true); }
+      if (ok && (yield* this.trek(b, line.slice(i), true))) { yield* this.wait(2 + this.rnd() * 3); }
+      // назад к стволу, где бы ни остановился: с края ветки вниз не лезут
+      const near = line.reduce((m, q, k) => (Math.hypot(q[0] - p.x, q[2] - p.z) < Math.hypot(line[m][0] - p.x, line[m][2] - p.z) ? k : m), 0);
+      for (let k = 0; k < 3 && b.hp > 0 && !(yield* this.trek(b, line.slice(0, near + 1).reverse(), true)); k++) yield* this.wait(0.5);
       if (b.hp <= 0) return;
     }
     b.doing = 'слезает с дерева';
-    yield* this.shinDown(b, t, at);
+    yield* this.shinDown(b, t);
   }
-  // Один подъём по коре до развилки arm. false — сорвался или не вышло
-  *shin(b, t, arm, at) {
-    const a = b.av, p = a.pos, y0 = p.y;
-    let high = p.y, stuck = 0;
-    for (let s = 0, low = 0; s < 60; s += DT) {
-      if (b.hp <= 0) return false;
-      if (p.y > arm.y - 0.6 && (a.grounded || !b.near)) return true;
-      if (!b.near) {
-        const y = Math.min(arm.y + 0.1, p.y + CLIMB * DT), [x, z] = y > arm.y - 0.2 ? limbPoint(arm, 0.06).filter((_, i) => i !== 1) : at(arm.angle, y, 0.45);
-        p.set(x, y, z); a.facing = Math.atan2(t.x - x, t.z - z);
-        if (p.y >= arm.y) { p.y = groundAt(p.x, p.z, arm.y + 1); return true; }
-        yield null;
-        continue;
+  // Пролезть по коре дорогой way (или найти её самому) до клетки goal и встать там на ноги. false — сорвался или не вышло
+  *crawl(b, t, way, goal) {
+    const a = b.av, p = a.pos, W = this.bark(t), start = p.y;
+    for (let tries = 0; tries < 4 && b.hp > 0; tries++) {
+      way ||= yield* this.think(b, W.path(W.node(p), goal));
+      if (!way) return false;
+      let i = 0, best = -1e9, idle = 0, land = false;
+      while (b.hp > 0) {
+        const last = i === way.length - 1, q = W.point(way[i]);
+        if (!b.near) {   // вдали — той же дорогой, только без физики
+          if (this.glide(b, q)) i++;
+          a.facing = Math.atan2(t.x - p.x, t.z - p.z);
+          if (i < way.length) { yield null; continue; }
+          for (const y = groundAt(p.x, p.z, p.y + 0.6); p.y > y; yield null) p.y = Math.max(y, p.y - CLIMB * 2 * DT);
+          return true;
+        }
+        const wall = Math.atan2(-(t.x - p.x), -(t.z - p.z)), ground = groundAt(p.x, p.z, p.y + 0.5), up = q[1] - p.y;
+        const side = turn((way[i] % 64) / 64 * Math.PI * 2 - W.angle(p)) * Math.hypot(p.x - t.x, p.z - t.z), far = Math.hypot(side, up);
+        if (!last && far < 0.8) { i++; idle = 0; best = -1e9; continue; }
+        if (last && Math.abs(side) < 1 && a.grounded && Math.abs(up) < 2) return true;
+        if (-far > best + 0.1) { best = -far; idle = 0; } else if (!a.grounded || a.st >= 80) idle += DT;
+        if (idle > 4) W.kind[way[i]] = 0;   // сюда не пролезть: больше не пробует
+        if (idle > 4 || far > (i ? 6 : 10)) break;   // снесло или мешает кора — ищет дорогу заново
+        const stay = { mx: 0, my: 0, jump: false, grab: false, sprint: false, yaw: wall };
+        if (a.climbing) {
+          // над целью: спускается, пока не встанет
+          land ||= last && Math.abs(side) < 0.8 && up < 0.5;
+          if (up > 2.2) land = false;
+          const m = Math.max(0.3, far);
+          yield land ? { ...stay, my: -0.7 } : { ...stay, mx: Math.max(-1, Math.min(1, -side / m)), my: Math.max(-1, Math.min(1, up / m)) };
+        } else if (!a.grounded || p.y - ground > 1.2) yield { ...stay, my: 1, grab: this.beat(b) };   // повис у коры — хватается
+        else if (a.st < 80) yield { ...stay, why: 'отдыхает' };
+        else yield { ...stay, my: 1, grab: this.beat(b), jump: idle > 2 && this.beat(b) };
       }
-      if (a.grounded && s > 1 && p.y < y0 + 1 && (low += DT) > 7) return false;
-      const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
-      // упёрся в корень или сук — обходит его вбок
-      if (a.climbing) { if (p.y > high + 0.2) { high = p.y; stuck = 0; } else stuck += DT; } else high = p.y;
-      let side = stuck > 0.7 ? (Math.floor(stuck / 2.5) % 2 ? -1 : 1) : 0, my = side ? [0.4, 0, -0.5][Math.floor(stuck / 5) % 3] : 1;
-      // держится стороны, где растёт ветка; проскочил мимо неё — вбок и вниз, на неё
-      const off = Math.atan2(Math.sin(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)), Math.cos(arm.angle - Math.atan2(p.z - t.z, p.x - t.x)));
-      if (a.climbing && p.y > arm.y + 0.7) { side = Math.abs(off) > 0.08 ? -Math.sign(off) : 0; my = side ? 0 : -0.6; }
-      else if (a.climbing && !side && p.y < arm.y - 5 && Math.abs(off) > 0.15) side = -Math.sign(off) * 0.6;
-      yield { mx: side, my: a.grounded && a.st < 80 ? 0 : my, jump: false, grab: a.grounded && a.st >= 80 && !a.climbing && a.canGrab, sprint: false, yaw };
+      way = null;
+      if (b.near && a.grounded && start - p.y > 8) return false;   // сорвался
     }
     return false;
   }
-  // Вниз по коре; если далеко от игрока — просто сползает
-  *shinDown(b, t, at) {
-    const a = b.av, p = a.pos, ground = () => uwGround(p.x, p.z);
-    for (let s = 0; s < 70 && b.hp > 0 && p.y > ground() + 1.5; s += DT) {
-      const ang = Math.atan2(p.z - t.z, p.x - t.x);
-      if (!b.near) { const y = p.y - CLIMB * 1.5 * DT, [x, z] = at(ang, y, 0.45); p.set(x, Math.max(y, ground()), z); a.facing = Math.atan2(t.x - x, t.z - z); yield null; continue; }
-      const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
-      // на развилке обходит её край и снова берётся за ствол
-      if (a.climbing) yield { mx: 0, my: -1, jump: false, grab: false, sprint: false, yaw };
-      else if (a.grounded && p.y < ground() + 7) yield { mx: 0, my: 1, jump: false, grab: false, sprint: false, yaw: yaw + Math.PI };   // дальше можно спрыгнуть
-      else if (a.grounded && a.st < 60) yield stand('отдыхает');
-      else yield { mx: 0, my: 0.7, jump: false, grab: a.canGrab, sprint: false, yaw: yaw + Math.sin(s * 0.8) * 1.4 };
+  // раз в 0.3 с: хватаются нажатием, а не удержанием
+  beat(b) { return (b.tick = ((b.tick || 0) + 1) % 9) === 0; }
+  // Вниз по коре до земли
+  *shinDown(b, t) {
+    const p = b.av.pos, W = this.bark(t), rests = t.arms.filter((q) => q.rest);
+    // сил хватает метров на сорок: высоко спускается от развилки к развилке и на каждой отдыхает
+    for (let n = 0; n < 9 && b.hp > 0 && p.y - t.y > 30; n++) {
+      const next = rests.filter((q) => q.y < p.y - 5 && q.y > p.y - 27).sort((q, w) => q.y - w.y)[0];
+      if (!next || !(yield* this.crawl(b, t, null, W.over(next)))) break;
     }
-    if (b.hp > 0 && p.y > ground() + 3) {   // не слез сам: ждёт, пока отойдёт игрок
+    if (yield* this.crawl(b, t, null, W.foot())) return;
+    if (b.hp > 0 && p.y > (uwGround(p.x, p.z) ?? p.y) + 3) {   // не слез сам: ждёт, пока отойдёт игрок
       this.diary.note('tree', b, p, `не слез: дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`);
       yield* this.unseen(b, 30);
-      const [x, z] = at(Math.atan2(p.z - t.z, p.x - t.x), t.y + 1, 2);
-      this.place(b, x, uwGround(x, z), z);
+      if (b.hp > 0) this.place(b, ...this.porch(b));
     }
   }
   // Прогулка в горы: по одной из дорог до случайной высоты и обратно тем же путём

@@ -478,3 +478,35 @@ test('Бот с арбалетом стреляет издалека, сквоз
   b.hp = 1; bots.wound(b, 50, H); g.live(bots, 1.5);
   assert.ok(bots.pack(b).slots.some((q) => q?.id === 'crossbow') && bots.pack(b).slots.some((q) => q?.id === 'bolt')); assert.ok(!b.inv.crossbow);
 });
+
+test('Большие деревья: бот лезет по коре в обход веток, не проходит сквозь ствол и слезает целым', async () => {
+  const { solidObjectAt } = await import('../game/src/solids.js');
+  const g = game(SERVERS[1].cast);
+  const bots = new Bots({ world: g.world, store: { get: (k, d) => d, set() {} }, player: g.player, trees, rocks, cast: SERVERS[1].cast, giants: grove.trees, rnd: seeded(5) });
+  bots.pace = 1e9; bots.hero.dead = () => true; bots.seen = () => true;
+  for (const c of bots.list) bots.quit(c, bots.wait(1e9));
+  const b = bots.list[0], p = b.av.pos, falls = [], note = bots.diary.note;
+  bots.diary.note = function (kind, ...a) { if (kind === 'fall' || kind === 'tree') falls.push(kind); return note.call(this, kind, ...a); };
+  for (const near of [true, false]) for (const i of [2, 5, 14]) {
+    const t = grove.trees[i], low = t.arms.filter((q) => q.rest).sort((a, c) => a.y - c.y)[0];
+    for (let r = 14; r < 40; r++) {
+      const x = t.x + r * Math.cos(low.angle), z = t.z + r * Math.sin(low.angle), h = bots.nav.height(bots.nav.cell(x, z));
+      if (h < 1e8) { bots.place(b, x, h, z); break; }
+    }
+    let done = false, top = 0, inside = 0, s = 0;
+    bots.quit(b, (function* () { yield* bots.climb(b, t); done = true; yield* bots.wait(1e9); })());
+    for (; s < 30 * 400 && !done; s++) {
+      g.clock.t += 1000 / 30; b.hp = 100; b.lookCd = 1e9; bots.budget = 1e9;
+      g.player.pos.set(t.x + (near ? 0 : 80), Math.max(t.y, p.y) + (near ? 20 : 0), t.z);
+      bots.step(b);
+      top = Math.max(top, p.y - t.y);
+      if (solidObjectAt(p.x, p.y + 0.8, p.z, 0, true)) inside++;
+    }
+    const at = `дерево ${i} ${near ? 'вблизи' : 'вдали'}`;
+    assert.ok(done, at + ': не вернулся');
+    assert.ok(top > 12, `${at}: поднялся на ${top.toFixed(0)} м`);
+    assert.ok(inside < 60, `${at}: в древесине ${(inside / 30).toFixed(1)} с`);
+    assert.ok(p.y - t.y < 8, at + ': остался наверху');
+  }
+  assert.deepEqual(falls, []);
+});
