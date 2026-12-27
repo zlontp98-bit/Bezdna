@@ -42,10 +42,12 @@ export const Archers = {
     if (b.inv.crossbow) {
       if ((b.inv.bolt || 0) < QUIVER) return yield* this.produce(b, 'bolt', BATCH);
       // нашлась пыль синих кристаллов — часть болтов делает огненными
-      return b.inv.bolt >= QUIVER + 3 && (b.inv.firebolt || 0) < HOT && (yield* this.produce(b, 'firebolt'));
+      if (b.inv.bolt < QUIVER + 3 || (b.inv.firebolt || 0) >= HOT || this.total(b, 'dust') < RULES.recipes.firebolt.cost.dust) return false;
+      return this.knows(b, 'firebolt') ? yield* this.produce(b, 'firebolt') : yield* this.learn(b, 'firebolt');
     }
+    if (!this.knows(b, 'crossbow') && (yield* this.learn(b, 'crossbow'))) return true;
     const cost = RULES.recipes.crossbow.cost, short = Object.keys(cost).filter((id) => this.total(b, id) < cost[id]);
-    if (!short.length) return yield* this.produce(b, 'crossbow');
+    if (!short.length) return this.knows(b, 'crossbow') && (yield* this.produce(b, 'crossbow'));
     if (this.rnd() < 0.5) return false;   // дом тоже надо строить
     if (short.includes('metal') && (yield* this.ore(b, cost.metal))) return true;
     return short.includes('cotton') && (yield* this.pluck(b));
@@ -106,6 +108,7 @@ export const Archers = {
     const { crossbow: { cost }, bolt } = RULES.recipes;
     if (!b.archer || b.inv.crossbow || bag.log < cost.log + BATCH || bag.stone < BATCH) return;
     bag.log -= cost.log + BATCH; bag.stone -= BATCH;
+    if (!this.knows(b, 'crossbow')) b.home.known.push('crossbow');
     b.inv.crossbow = 1; b.inv.bolt = (b.inv.bolt || 0) + bolt.n * BATCH;
   },
 
@@ -119,7 +122,7 @@ export const Archers = {
       this.face(b, q);
       const d = flat(p, q);
       if (!b.near) { yield { ...REST }; return true; }
-      if (this.rnd() < 0.02) b.side = -(b.side || 1);
+      if (b.frozen > 0.3 || this.rnd() < 0.02) { b.side = -(b.side || 1); b.frozen = 0; }   // упёрся — в другую сторону
       const a = Math.atan2(-(q.x - p.x), -(q.z - p.z)) + (b.side || 1) * (d < BACK ? 2.5 : 1.57);
       const safe = groundAt(p.x - Math.sin(a) * 1.4, p.z - Math.cos(a) * 1.4, p.y + 1) > p.y - 3;
       yield safe ? { mx: 0, my: 0.7, jump: false, grab: false, sprint: false, yaw: a } : { ...REST };
@@ -134,7 +137,7 @@ export const Archers = {
   loose(b, foe) {
     const p = b.av.pos, q = foe.av.pos, hero = foe === this.hero, o = { x: p.x, y: p.y + 1.15, z: p.z };
     const T = Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) / BOW.speed, u = hero ? this.player.vel : foe.av.vel, lead = T * this.rnd();   // упреждение берёт на глаз
-    const v = { x: q.x + (u?.x || 0) * lead - o.x, y: q.y + (hero && this.player.sneaking ? 0.55 : 0.8) + BOW.g * T * T / 2 - o.y, z: q.z + (u?.z || 0) * lead - o.z };
+    const v = { x: q.x + (u?.x || 0) * lead - o.x, y: q.y + (foe.beast?.K.aim ?? (hero && this.player.sneaking ? 0.55 : 0.8)) + BOW.g * T * T / 2 - o.y, z: q.z + (u?.z || 0) * lead - o.z };
     const l = Math.hypot(v.x, v.y, v.z) || 1, miss = l * (0.008 + 0.014 * b.T.clumsy), off = () => (this.rnd() + this.rnd() - 1) * 2 * miss;
     v.x += off(); v.y += off() * 0.6; v.z += off();
     for (const k in v) v[k] *= BOW.speed / l;
@@ -154,6 +157,7 @@ export const Archers = {
       if (!this.hero.dead()) add(this.hero, this.player.sneaking ? 1 : MAN.y1);
       const web = b.war?.foe;   // паук ниже человека, целятся чуть выше спины
       if (web?.spider && web.hp > 0) list.push({ x: web.av.pos.x, y: web.av.pos.y, z: web.av.pos.z, y0: -0.4, y1: 0.95, r: 0.65, head: 9, c: web });
+      if (web?.beast && web.hp > 0) list.push(...web.marks().map((m) => ({ ...m, c: web })));
       const hit = fly(s.o, s.v, DT, blocked, list);
       if (!hit) return (s.t += DT) < BOW.far / BOW.speed;
       if (hit.stop) return false;

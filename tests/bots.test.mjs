@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../game/vendor/three.min.js';
+import { STUDIES } from '../game/src/workshop.js';
 
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
@@ -361,7 +362,7 @@ test('Копьё бот делает сам из дерева и камня, в 
   bots.quit(b, bots.forge(b)); Object.assign(b.inv, { log: 0, stone: 0 }); g.live(bots, 0.1);
   assert.equal(b.arms, 'axe', 'не из чего');
   Object.assign(b.inv, { log: 5, stone: 5 }); bots.quit(b, bots.forge(b)); g.live(bots, 4);
-  assert.equal(b.arms, 'spear'); assert.deepEqual([b.inv.log, b.inv.stone], [3, 4]);
+  assert.equal(b.arms, 'spear'); assert.deepEqual([b.inv.log, b.inv.stone], [2, 3]);
   bots.grow(b.home, 1);
   assert.equal(b.inv.spear, 1);
   bots.place(b, ...bots.porch(b)); b.gone = b.hidden = false; b.hp = 5;
@@ -382,9 +383,9 @@ test('Взрывчатка: бот делает заряд из накоплен
   for (const H of bots.bases) bots.grow(H, 1200);
   for (const b of bots.list) { b.truce = b.raidAt = 1e15; }
   bots.quit(a, bots.brew(a)); live(0.2); assert.ok(!a.inv.charge, 'не из чего');
-  Object.assign(a.inv, { pdust: 20, glub: 20, stone: 10 });
+  Object.assign(a.inv, { pdust: 20, glub: 20, metal: 10 });
   bots.quit(a, bots.brew(a)); live(5); assert.ok(!a.inv.charge, 'ещё не изучил');
-  a.inv.glub += 40; bots.quit(a, bots.brew(a)); live(5); assert.equal(a.home.study, 1); assert.equal(a.inv.glub, 20);
+  a.inv.glub += 40; bots.quit(a, bots.brew(a)); live(5); assert.ok(a.home.known.includes('charge')); assert.equal(a.inv.glub, 20);
   for (let k = 0; k < 2; k++) { bots.quit(a, bots.brew(a)); live(5); }
   assert.equal(a.inv.charge, 2); assert.ok(!a.inv.pdust);
   // три заряда на двоих: дорога короче, чем одним топором
@@ -446,8 +447,9 @@ test('Бот стелет спальник дома и возрождается 
   bots.place(b, ...bots.wild(b)); die();
   assert.equal(b.woke, 'дома');
   assert.ok(bed.until > g.world.now());
-  live(25);
-  assert.ok(!b.indoor && Math.hypot(b.av.pos.x - bed.x, b.av.pos.z - bed.z) > 2.5);
+  let out = false;   // вышел через двери; потом может вернуться к сундуку за материалами
+  for (let k = 0; k < 25 && !out; k++) { live(1); out = !b.indoor && Math.hypot(b.av.pos.x - bed.x, b.av.pos.z - bed.z) > 2.5; }
+  assert.ok(out);
   // свой не ломают, чужой — за несколько ударов
   g.clock.t += 120000;
   const hit = () => g.world.send({ type: 'camp', op: 'hit', id: bed.id, tool: 'axe' });
@@ -467,11 +469,11 @@ test('Арбалет: самый смелый сам добывает руду, 
   bots.grow(b.home, 50);
   assert.ok(!b.inv.crossbow, 'сразу его нет');
   for (const c of bots.list) { c.truce = c.raidAt = 1e15; if (c !== b) bots.quit(c, bots.wait(1e9)); }
-  Object.assign(b.inv, { cotton: 20, log: 60, stone: 40 });
+  Object.assign(b.inv, { cotton: 20, log: 60, stone: 40, glub: STUDIES.crossbow.cost.glub });
   const seen = new Set(), mind = function* () { while (!(b.inv.bolt > 0)) { b.hp = 100; yield* bots.arm(b); yield* bots.wait(0.1); seen.add(b.doing); } yield* bots.wait(1e9); };
   bots.quit(b, mind());
   for (let t = 0; t < 40 && !b.inv.bolt; t++) g.live(bots, 60);
-  assert.equal(b.inv.crossbow, 1); assert.equal(b.inv.bolt, 12);
+  assert.equal(b.inv.crossbow, 1); assert.equal(b.inv.bolt, 12); assert.ok(b.home.known.includes('crossbow')); assert.equal(b.inv.glub, 0);
   assert.ok(seen.has('добывает руду'), [...seen].join()); assert.ok(bots.oven(b), 'печь дома');
   for (const id in b.inv) assert.ok(b.inv[id] >= 0, id);
 });
@@ -510,8 +512,10 @@ test('Молотов: бот делает его из синей пыли и х�
   Object.assign(a.inv, { dust: 5, cotton: 20 });
   bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'пыли мало');
   a.inv.dust = 20;
-  for (let k = 0; k < 2; k++) { bots.quit(a, bots.cook(a)); live(5); }
-  assert.equal(a.inv.molotov, 2); assert.equal(a.inv.dust, 0); assert.equal(a.inv.cotton, 0);
+  bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'ещё не изучил');
+  a.inv.glub = STUDIES.molotov.cost.glub;
+  for (let k = 0; k < 3; k++) { bots.quit(a, bots.cook(a)); live(5); }
+  assert.equal(a.inv.molotov, 2); assert.equal(a.inv.glub, 0); assert.equal(a.inv.dust, 0); assert.equal(a.inv.cotton, 0);
   // деревянный дом: рейд начинается с огня
   bots.grow(v.home, 130);
   for (const p of g.world.auth.base.pieces) if (p.by === v.home.id) p.g = B.WOOD;

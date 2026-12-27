@@ -79,14 +79,14 @@ test('Вклад нельзя потерять при полном рюкзак�
   assert.equal(g.inv.count('glub'),0);
   g.inv.remove('log',2*ITEMS.log.max);
   g.station('gear','recycle');
-  assert.equal(g.inv.count('glub'),5);
-  assert.equal(g.inv.count('stone'),2);
+  assert.equal(g.inv.count('glub'),4);
+  assert.equal(g.inv.count('metal'),1);
   g.inv.add('coil',2);
   g.station('coil','recycle');
-  assert.equal(g.inv.count('glub'),8);
+  assert.equal(g.inv.count('glub'),7);
   g.build('hall');
   g.station('coil','recycle');
-  assert.equal(g.inv.count('glub'),12);
+  assert.equal(g.inv.count('glub'),11);
   assert.equal(g.inv.count('coil'),0);
 });
 
@@ -107,10 +107,11 @@ test('Взрывчатка: до изучения не сделать, плат�
   assert.equal(h.inv.count('charge'), 1);
 });
 
-test('Всё, кроме взрывчатки и рюкзака, можно сделать без изучения', () => {
+test('Сложные вещи сперва изучают, простые открыты сразу', () => {
   const g = game();
-  assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)).sort(), ['backpack', 'charge']);
-  assert.deepEqual(Object.keys(STUDIES).sort(), ['backpack', 'charge']);
+  const hard = ['backpack', 'charge', 'crossbow', 'firebolt', 'flamer', 'molotov', 'spyglass'];
+  assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)).sort(), hard);
+  assert.deepEqual(Object.keys(STUDIES).sort(), hard);
   g.inv.add('berry', 2); g.inv.add('shroom', 1);
   g.craft.make('ration');
   assert.equal(g.inv.count('ration'), 1);
@@ -128,7 +129,16 @@ test('Верстак: изучение дома только за Глуб, бе
   assert.deepEqual(g.world.snapshot().known, ['charge']);
 });
 
-test('Паутина изучения: у каждого рецепта своё место, до взрывчатки можно дойти', () => {
-  for (const id of Object.keys(STUDIES)) assert.ok(WEB[id] && !opened(id, []) && reachable(id, []), id);
+test('До первого металла можно дойти без металла, а изучать и делать железное — уже с ним', () => {
+  for (const id of ['axe', 'pickaxe', 'hammer', 'spear', 'furnace', 'stash', 'campfire', 'door', 'bedroll']) assert.ok(!RULES.recipes[id].cost.metal && !RULES.recipes[id].study, id);
+  assert.ok(!RULES.recipes.axe.cost.log, 'бревна без топора не добыть');
+  for (const id of ['bars', 'gear', 'bench', 'charge', 'crossbow', 'flamer', 'backpack', 'spyglass']) assert.ok(RULES.recipes[id].cost.metal, id);
+});
+
+test('Паутина изучения: у каждого рецепта своё место, до всего можно дойти по порядку', () => {
+  const known = [];
+  for (let k = 0; k < 9; k++) for (const id of Object.keys(STUDIES)) if (!known.includes(id) && reachable(id, known)) known.push(id);
+  assert.equal(known.length, Object.keys(STUDIES).length);
+  assert.ok(!reachable('flamer', []) && reachable('flamer', ['molotov']));
   for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
 });

@@ -36,6 +36,7 @@ import { Chests } from './chest.js';
 import { planDeep, Deep, deepRocks } from './deep.js';
 import { Jellies } from './jelly.js';
 import { Spiders } from './spiders.js';
+import { Beasts } from './beasts.js';
 import { Vitals, FOOD, HP } from './vitals.js';
 import { buildDescent, waterDebris, clearShaftDebris, clearWallStones } from './descent.js';
 import { buildTunnels, TUN_LIGHTS } from './tunnels.js';
@@ -121,7 +122,7 @@ const extras = []; // украшения, которые в режиме «Ни�
 let caveBg = 0, sky;
 let fishing;
 const _rodTip = new THREE.Vector3();
-let base, vitals, vines, spores, deep, jelly, spiders, lift, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, cotton, craft, mine, chest, starter;
+let base, vitals, vines, spores, deep, jelly, spiders, beasts, lift, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, cotton, craft, mine, chest, starter;
 const scope = new Spyglass();
 let baseFov = 62, scopeBack = false;
 let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
@@ -339,6 +340,8 @@ async function build() {
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
   // кристальные пауки: гнёзда, одиночки и засады на потолке в пещере после озера
   spiders = new Spiders({ scene, player, inv, world, toast, vitals, deep, bots: () => bots, nests: buildMines.world.plan.nests });
+  // животные на лугу и в долине: мясо, кожа и кости (beasts.js)
+  beasts = new Beasts({ scene, player, inv, world, toast, vitals, toss: tossItem, bots: () => bots, layer: VALLEY_LAYER });
   // стартовые находки: рюкзаки у останков искателей у озера и в первых ходах, семь вещей и их действия
   starter = new Starter({ scene:travelers, player, inv, store, deep, hands, toast, quality: Q });
   // стройка как в Rust: молоток в руке, детали, улучшение до камня, Сердце лагеря (base.js, build/engine.js)
@@ -360,8 +363,9 @@ async function build() {
     const field = new Pickups(scene, 'cotton', plan.cotton, cottonShape, player, inv, world, toast);
     field.mesh.layers.set(VALLEY_LAYER);
     cotton.push(field);
+    beasts.settle('valley');
   };
-  bombs = new Bombs({ scene: travelers, player, inv, world, toast, spiders, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by) : hurtable() && (vitals.hurt(n, 'bomb'), true) });
+  bombs = new Bombs({ scene: travelers, player, inv, world, toast, spiders, beasts, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by) : hurtable() && (vitals.hurt(n, 'bomb'), true) });
   campView = new CampView(travelers, survival, base, player);
   campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
   base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
@@ -372,7 +376,7 @@ async function build() {
   // арбалет: прицел на экране, болты летят вместе с подвижными объектами (crossbow.js)
   const crossEl = $('cross');
   bow = new Crossbow({
-    scene: travelers, player, inv, toast, targets: { bots: () => bots, rivals: () => rivals, jelly, miners: lift.miners, spiders },
+    scene: travelers, player, inv, toast, targets: { bots: () => bots, rivals: () => rivals, jelly, miners: lift.miners, spiders, beasts },
     mark: (head) => { crossEl.classList.remove('hit', 'head'); void crossEl.offsetWidth; crossEl.classList.add('hit'); crossEl.classList.toggle('head', !!head); },
     send: (o, v, hot) => coop.shot([o.x, o.y, o.z, v.x, v.y, v.z], hot ? 'fire' : ''),
     flare: (o) => fires.flare(o), ignite: (o) => world.send({ type: 'fire', kind: 'bolt', ...o }),
@@ -380,7 +384,7 @@ async function build() {
   // удочка: поплавок, поклёвка, рыба (fishing.js)
   fishing = new Fishing({ scene: travelers, player, inv, toast, toss: tossItem });
   // огонь: пятна на земле и домах (fire.js), огнемёт и молотов (fire-arms.js)
-  fires = new Fires({ scene: travelers, camera, player, world, base, spiders, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by, 'fire') : hurtable() && vitals.hurt(n, 'fire') });
+  fires = new Fires({ scene: travelers, camera, player, world, base, spiders, beasts, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by, 'fire') : hurtable() && vitals.hurt(n, 'fire') });
   arms = new FireArms({ scene: travelers, player, inv, world, toast, fires, targets: () => bow.list(), aim: (c, from) => bow.aim(c, from), mark: bow.mark, send: (o, v, k) => coop.shot([o.x, o.y, o.z, v.x, v.y, v.z], k) });
   coop.onBolt = (b, k) => {
     if (!running) return;
@@ -443,7 +447,7 @@ function updateHud(dt) {
   // с заряженным арбалетом в руках стреляем, а не бьём и не собираем; без болтов — всё как с пустыми руками
   const gun = arms.up ? arms : bow, shoot = gun.ready && !creative.on;
   act = player.web ? 'web' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target && !(shoot && lift.target.type === 'foe') ? 'lift' : lift.riding || lift.inCart ? '' :
-    duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : bombs.spot && !creative.on ? 'bomb' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
+    duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : beasts.target && !creative.on && !shoot ? 'beast' : bombs.spot && !creative.on ? 'bomb' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
   setCls('cross', 'on', gun.up && !creative.on && !falling);
   setCls('ammo', 'show', bow.up && bow.both && !creative.on);
   setIcon('ammo', ITEMS[bow.ammo].icon);
@@ -453,12 +457,12 @@ function updateHud(dt) {
   setCls('chop', 'bite', act === 'fish' && fishing.state === 'bite');
   setCls('chop', 'bad', (act === 'build' && !!base.why) || (act === 'raid' && !base.raid.dmg) || (act === 'camp' && !!campView.target.why));
   const loot = salvage.target?.stage === 'loot';
-  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'cotton' ? 'Собрать хлопок' : act === 'silk' ? 'Собрать нитки' : act === 'web' || act === 'spider' ? spiders.hint : act === 'fight' ? duel.hint : act === 'shoot' ? gun.hint : act === 'look' ? scope.hint : act === 'fish' ? fishing.hint : act === 'eat' && FOOD[inv.held.id].fx?.[0] < 0 ? '☠ Ядовитая! Сначала поджарь' : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
+  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'cotton' ? 'Собрать хлопок' : act === 'silk' ? 'Собрать нитки' : act === 'web' || act === 'spider' ? spiders.hint : act === 'beast' ? beasts.hint : act === 'fight' ? duel.hint : act === 'shoot' ? gun.hint : act === 'look' ? scope.hint : act === 'fish' ? fishing.hint : act === 'eat' && FOOD[inv.held.id].fx?.[0] < 0 ? '☠ Ядовитая! Сначала поджарь' : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
   const text = !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : !act && !creative.on && fishing.up ? 'Подойди к воде и смотри на неё' : '');
   if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
   setText('contextHint', text);
-  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: arms.up ? ITEMS[arms.id].icon : '🏹', look: '🔭', fish: '🎣' }[act]);
+  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: arms.up ? ITEMS[arms.id].icon : '🏹', look: '🔭', fish: '🎣' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
   $('packGuide').hidden = !pack || creative.on;
@@ -1085,6 +1089,7 @@ function frame(now) {
     deep.update(dt, act === 'deep' && inp.chop, act === 'deep' && inp.chop && !actHeld);
     jelly.update(dt, act === 'hunt' && inp.chop);
     if (caveReady) spiders.update(dt, act === 'spider' && inp.chop, hurtable(), act === 'silk' && inp.chop && !actHeld, camera.position);
+    beasts.update(dt, act === 'beast' && inp.chop, hurtable(), camera.position, !expedition.inside);
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
     for (const c of cotton) c.update(act === 'cotton' && inp.chop && !actHeld);
@@ -1298,7 +1303,7 @@ async function openBots() {
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
     world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
-    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), iron: mine.list.filter((t) => t.ore && uwInside(t.x, t.z, t.y + 1)),
+    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), animals: () => beasts.game(), iron: mine.list.filter((t) => t.ore && uwInside(t.x, t.z, t.y + 1)),
     arrow: (o, v, hot) => Object.assign(bow.launch(o, v, false, hot), { keep: true }), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20 && !t.ore) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
@@ -1678,7 +1683,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
+    window.__game = { fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;

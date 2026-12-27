@@ -283,3 +283,32 @@ export function sfx(name, vol = 1, position = 0) {
   src.start(now, offset, duration);
   S.played[name] = (S.played[name] || 0) + 1;
 }
+
+// Голоса животных (beasts.js) собираются на ходу: [вид волны, частота от, до, секунд, дрожь Гц, глубина дрожи, фильтр Гц, шум, повторов]
+const CRIES = {
+  ushan: { fear: ['triangle', 900, 1700, 0.13, 0, 0, 3200, 0, 2], death: ['triangle', 1300, 420, 0.35, 0, 0, 2600, 0.05, 1] },
+  dolgonog: { fear: ['sawtooth', 330, 560, 0.55, 17, 0.12, 1500, 0.04, 1], death: ['sawtooth', 420, 130, 1.1, 11, 0.14, 1100, 0.08, 1] },
+  valunnik: { rage: ['sawtooth', 62, 84, 0.8, 23, 0.25, 480, 0.35, 1], death: ['sawtooth', 78, 34, 1.4, 14, 0.2, 380, 0.3, 1] },
+  cherepolov: { rage: ['sawtooth', 120, 92, 0.75, 31, 0.3, 900, 0.3, 1], bite: ['sawtooth', 150, 270, 0.3, 38, 0.3, 1500, 0.4, 1], death: ['sawtooth', 210, 60, 0.9, 24, 0.3, 800, 0.25, 1] },
+};
+let hiss;
+export function cry(kind, mood, vol = 1) {
+  const c = CRIES[kind]?.[mood];
+  if (!c || !foley || !audible() || vol <= 0.02) return;
+  const [wave, f0, f1, long, wob, deep, cut, noise, times] = c, tune = random(0.92, 1.09);
+  if (!hiss) {
+    hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  for (let n = 0; n < times; n++) {
+    const t0 = ctx.currentTime + n * long * 1.3, t1 = t0 + long, amp = gain(buses.effects, 0), low = ctx.createBiquadFilter(), o = ctx.createOscillator(), all = [amp, low, o];
+    low.type = 'lowpass'; low.frequency.value = cut; low.Q.value = 3; low.connect(amp); amp.connect(echo);
+    o.type = wave; o.frequency.setValueAtTime(f0 * tune, t0); o.frequency.exponentialRampToValueAtTime(f1 * tune, t1); o.connect(low);
+    if (wob) { const w = ctx.createOscillator(), k = gain(o.frequency, f0 * deep); w.frequency.value = wob; w.connect(k); w.start(t0); w.stop(t1); all.push(w, k); }
+    if (noise) { const s = ctx.createBufferSource(), k = gain(low, noise); s.buffer = hiss; s.loop = true; s.connect(k); s.start(t0); s.stop(t1); all.push(s, k); }
+    amp.gain.setValueAtTime(0, t0); amp.gain.linearRampToValueAtTime(0.3 * Math.min(1, vol), t0 + long * 0.15); amp.gain.setValueAtTime(0.3 * Math.min(1, vol), t0 + long * 0.55); amp.gain.linearRampToValueAtTime(0, t1);
+    o.start(t0); o.stop(t1);
+    o.onended = () => { for (const q of all) q.disconnect(); };
+  }
+}

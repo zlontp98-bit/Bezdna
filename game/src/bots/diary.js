@@ -2,6 +2,7 @@
 // Хранится в сохранении сервера; из списка серверов его можно скопировать и отправить разработчику.
 // Места, где застревали, поиск дороги потом обходит (bots.js), так что боты учатся на своих ошибках.
 const KEY = 'bezdna.botlog', MAX = 200, CELL = 3;
+const V = 2;   // боты поумнели (27 декабря): старые записи уже ни о чём не говорят, журнал начинаем заново
 export const KINDS = { stuck: 'застрял', still: 'стоял без дела', fall: 'сорвался', dead: 'погиб', noway: 'не нашёл дорогу', home: 'не вошёл в дом', tree: 'не смог лезть по дереву', raid: 'рейд сорвался' };
 
 export class Diary {
@@ -9,6 +10,7 @@ export class Diary {
     Object.assign(this, { store, now });
     let old = {};
     try { old = JSON.parse(store.get(KEY, '{}')) || {}; } catch (_) { /* начнём новый */ }
+    if (old.v !== V) old = {};
     this.list = new Map((old.list || []).map((e) => [e.key, e]));
     this.watch = old.watch || { all: 0 };   // сколько секунд боты были рядом с игроком и сколько из них стояли, по причинам
     this.dirty = false;
@@ -26,7 +28,7 @@ export class Diary {
   }
   // бот рядом с игроком провёл dt секунд; why — почему стоит ('' — занят делом)
   tick(dt, why) { this.watch.all += dt; if (why) this.watch[why] = (this.watch[why] || 0) + dt; }
-  save() { this.store.set(KEY, JSON.stringify({ watch: this.watch, list: [...this.list.values()] })); }
+  save() { this.store.set(KEY, JSON.stringify({ v: V, watch: this.watch, list: [...this.list.values()] })); }
   clear() { this.list.clear(); this.watch = { all: 0 }; this.save(); }
   text(title) {
     const { all, ...why } = this.watch, pc = (v) => Math.round((v / Math.max(1, all)) * 100), sum = Object.values(why).reduce((a, v) => a + v, 0);

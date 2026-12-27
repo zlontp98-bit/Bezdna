@@ -255,7 +255,7 @@ export class CampUI {
       'Дом у луча',
       this.survival.isMine(obj) ? label.bench : 'Чужой верстак' + (obj.who ? ' · ' + obj.who : ''),
       iconHtml('bench'),
-      `<p>Здесь за Глуб изучают взрывчатку и рюкзак. Остальные рецепты открыты сразу.</p>
+      `<p>Здесь за Глуб изучают сложные вещи: арбалет, рюкзак, трубу, огонь и взрывчатку. Простые рецепты открыты сразу.</p>
       <p class="note" role="status"></p>
       <footer>${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
       <button class="make">Крафт</button><button class="gold study">Изучение</button></footer>`
@@ -337,10 +337,10 @@ export class CampUI {
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (fire ? (fire.smelt ? 'Положи брёвна и подожги: выйдет уголь. Добавь железную руду, и она переплавится в металл.' : 'Положи брёвна и сырую рыбу, потом подожги. На одном бревне жарится одна рыба, 6 секунд.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
+      message || (fire ? (fire.smelt ? 'Положи брёвна и подожги: выйдет уголь. Добавь железную руду, и она переплавится в металл.' : 'Положи брёвна и сырую рыбу или мясо, потом подожги. На одном бревне жарится одна рыба или кусок мяса, 6 секунд.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
-        d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево и рыбу') : 'Здесь нет места') : 'Освободи место в рюкзаке';
+        d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево, рыбу и мясо') : 'Здесь нет места') : 'Освободи место в рюкзаке';
       } else this.moved(obj);
     };
     for (const b of d.querySelectorAll('[data-i]')) {

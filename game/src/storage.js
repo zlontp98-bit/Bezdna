@@ -4,7 +4,7 @@
 //   мир  → { type: 'camp', op, by, obj, gone?, got?, back?, why? }
 // got и back кладёт к себе тот, кто просил (survival.js): рюкзак у каждого свой.
 import { BAG, EXTRA, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
-import { cookOf, fishOf } from './fish.js';
+import { cooks, edible } from './meat.js';
 import { privileged, heartAt } from './build/engine.js';
 
 export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal', DROP = 'drop', SACK = 'backpack';
@@ -16,10 +16,10 @@ export const MAX_OWN = 60; // вещей лагеря на игрока
 // Чужой спальник ломают любым инструментом: сколько прочности снимает удар (рука — 8)
 export const BED_HP = 100, BED_HIT = { axe: 25, pickaxe: 25, spear: 20, hammer: 15 };
 const KINDS = [BOX, BED, PACK, BENCH, ...Object.keys(FIRE)];
-// куда можно класть вещи и что именно: в огонь — дерево и уголь, в печь ещё руду и металл, в костёр — рыбу
-export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL || (FIRE[kind].smelt && (id === ORE || id === METAL)) || (FIRE[kind].cook && !!fishOf(id))));
+// куда можно класть вещи и что именно: в огонь — дерево и уголь, в печь ещё руду и металл, в костёр — рыбу и мясо
+export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL || (FIRE[kind].smelt && (id === ORE || id === METAL)) || (FIRE[kind].cook && edible(id))));
 // что получится из вещи на этом огне
-const product = (kind, id) => (FIRE[kind].smelt && id === ORE ? METAL : FIRE[kind].cook ? cookOf(id) : null);
+const product = (kind, id) => (FIRE[kind].smelt && id === ORE ? METAL : FIRE[kind].cook ? cooks(id) : null);
 
 const coalCell = (slots) => {
   const i = slots.findIndex((s) => s?.id === COAL && s.n < ITEMS[COAL].max);
@@ -27,7 +27,7 @@ const coalCell = (slots) => {
 };
 // Дерево в печи и костре сгорает в уголь. Считаем по часам мира, когда на огонь смотрят:
 // поэтому он горит и пока игра закрыта. lit — с какого мига горит следующее бревно, 0 — не горит
-// На каждом бревне в печи ещё и плавится одна руда, а на костре жарится одна рыба.
+// На каждом бревне в печи ещё и плавится одна руда, а на костре жарится одна рыба или кусок мяса.
 export function burn(obj, now) {
   if (!obj.lit || !FIRE[obj.kind]) return;
   const { ms } = FIRE[obj.kind], slots = obj.slots;
@@ -141,7 +141,7 @@ export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
     if (!item) return null;
     // нет сундука или это рюкзак погибшего (из него можно только забирать) — вещь вернётся хозяину
     if (!obj || (obj.kind !== BOX && !FIRE[obj.kind])) return { ...base, back: item, why: 'Сундука уже нет' };
-    if (!holds(obj.kind, item.id)) return { ...base, obj, back: item, why: FIRE[obj.kind].smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево и рыбу' };
+    if (!holds(obj.kind, item.id)) return { ...base, obj, back: item, why: FIRE[obj.kind].smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево, рыбу и мясо' };
     const to = Number.isInteger(ev.to) && ev.to >= 0 && ev.to < obj.slots.length ? ev.to : -1;
     const box = [item];
     if (to >= 0) moveCell(box, 0, obj.slots, to); // другой предмет в ячейке поменяется местами
