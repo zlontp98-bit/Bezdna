@@ -2,6 +2,8 @@ import { BARRELS, CAMPS } from './valley-plan.js';
 import { valleyFlora } from './valley-flora.js';
 import { valleyNests } from './nests.js';
 import { Temple } from './temple.js';
+import { Ruins } from './ruins-view.js';
+import { ruinPoint, ruinSites } from './ruins-plan.js';
 import { HALF } from './temple-plan.js';
 import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, RESINS } from './grove.js';
 import { thornLayout, registerThorns } from './thorn-vines.js';
@@ -108,6 +110,7 @@ export class Expedition {
     const grove = (this.grove = groveLayout(UW.CX, UW.CZ, uwGround));
     registerGrove(grove);
     this.temple = new Temple(this);
+    this.ruins = new Ruins(this.scene);
     this.plants = valleyFlora(this);
     this.thorns = this.plantThorns(grove);
     this.canopy = buildGroveView(this.scene, grove, this.thorns);
@@ -127,6 +130,7 @@ export class Expedition {
   plantThorns(grove) {
     const keep = this.nodes.filter((n) => !n.side).map((n) => n.pos);
     for (const [x, z] of [...BARRELS, ...CAMPS]) keep.push([UW.CX + x, 0, UW.CZ + z]);
+    for (const s of ruinSites()) for (const u of [-5, 0, 5, 10]) for (const v of [-5, 0, 5]) { const p = ruinPoint(s, [u, 0, v]); keep.push([p.x, p.y, p.z]); }
     for (let i = 0; i < 9; i++) keep.push([LIFT.X + (i % 3 - 1) * 7, 0, LIFT.Z + (Math.floor(i / 3) - 1) * 7]);
     const spans = grove.vines.flatMap((v) => Array.from({ length: 13 }, (_, i) => {
       const t = i / 12;
@@ -543,6 +547,7 @@ export class Expedition {
     }
     this.plants?.(p, this.valley, Date.now());
     this.nests?.(p, this.valley, Date.now());
+    this.ruins?.update(this.player.pos, this.valley);
     const target = this.temple?.update();
     if (target) {
       this.icon = target.icon;

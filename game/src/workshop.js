@@ -1,4 +1,4 @@
-import { BARRELS as SITES } from './valley-plan.js';
+import { BARRELS, RUIN_BARRELS } from './valley-plan.js';
 // Правила мастерской. Изучение оплачивается один раз и только Глубом, изготовление — за каждый предмет.
 // Изучать нужно только взрывчатку (27.12, по просьбе Андрюхи), остальные рецепты открыты сразу.
 export const STUDIES = {
@@ -39,7 +39,8 @@ export function workshopLevel(built, now, durations) {
   return 0;
 }
 
-export { SITES };
+// Номера бочек постоянны: сначала храм и полки гор, потом мини-данжи.
+export const SITES = [...BARRELS, ...RUIN_BARRELS];
 export const CONTRACT = { log: 12, stone: 8 };
 export const RESPAWN_MS = 240000;
 // сколько разных бочек открыли сами игроки, без ботов
