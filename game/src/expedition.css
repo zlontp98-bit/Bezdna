@@ -156,6 +156,12 @@
     width: 56px;
     height: 56px;
   }
+  #hud #crouch {
+    bottom: 108px;
+    right: 171px;
+    width: 52px;
+    height: 52px;
+  }
   #hud #hot .cell {
     width: 46px;
     height: 46px;

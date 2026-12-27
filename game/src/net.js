@@ -297,7 +297,8 @@ export class Coop {
     return [r3(R.position.x), r3(R.position.y), r3(R.position.z), r3(R.rotation.x), r3(R.rotation.y), r3(R.rotation.z),
       r3(m.rig.rotation.x), r3(m.rig.rotation.z), r3(m.rig.position.y),
       r3(m.armL.rotation.x), r3(m.armL.rotation.z), r3(m.armR.rotation.x), r3(m.armR.rotation.z),
-      r3(m.legL.rotation.x), r3(m.legR.rotation.x), r3(m.head.rotation.x), r3(m.head.rotation.z), R.visible ? 1 : 0];
+      r3(m.legL.rotation.x), r3(m.legR.rotation.x), r3(m.head.rotation.x), r3(m.head.rotation.z), R.visible ? 1 : 0,
+      pl.sneaking || pl.climbing || pl.swimming || pl.airT > 0.3 ? 1 : 0];   // последнее: шагов не слышно (крадётся, лезет, плывёт)
   }
   tick(dt, inside) {
     this.inside = !!inside; this.live = true; // герой уже в мире, его место настоящее

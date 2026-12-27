@@ -3,10 +3,12 @@ export class Input {
   constructor(canvas, ui) {
     this.mx = 0; this.my = 0; this.lookX = 0; this.lookY = 0;
     this.jump = false; this.grab = false; this.sprint = false; this.sprintLock = false; this.chop = false; this.chopTap = false; // tap — короткое нажатие, доживает до кадра
+    this.crouch = false; // крадёмся: кнопка или Z включает и выключает
     this.keys = new Set();
     this.touch = false;
     this.stick = null; this.look = null;
     this.jx = 0; this.jy = 0;
+    this.ui = ui;
     const { stickEl, knobEl } = ui;
 
     const down = (e) => {
@@ -66,6 +68,8 @@ export class Input {
       if (e.code === 'Space') { this.jump = true; e.preventDefault(); }
       if (e.code === 'KeyE' && !e.repeat) this.grab = true;
       if (e.code === 'KeyF' && !e.repeat) this.chopTap = true;
+      if (e.code === 'KeyZ' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.target.matches?.('input, textarea')) this.setCrouch(!this.crouch);
+      if (e.code.startsWith('Shift') && !e.repeat) this.setCrouch(false);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -77,9 +81,22 @@ export class Input {
     btn(ui.chopEl, () => { this.chop = true; this.chopTap = true; });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) ui.chopEl.addEventListener(ev, () => { this.chop = false; });
     btn(ui.runEl, () => {
-      this.sprintLock = !this.sprintLock; this.sprint = this.sprintLock;
-      ui.runEl.classList.toggle('on', this.sprintLock);
+      this.setRun(!this.sprintLock);
+      if (this.sprintLock) this.setCrouch(false);
     });
+    btn(ui.crouchEl, () => this.setCrouch(!this.crouch));
+  }
+
+  setRun(on) {
+    this.sprintLock = this.sprint = on;
+    this.ui.runEl.classList.toggle('on', on);
+  }
+  // Присел — кнопка бега выключается; бег и прыжок поднимают на ноги
+  setCrouch(on) {
+    if (this.crouch === on) return;
+    this.crouch = on;
+    this.ui.crouchEl.classList.toggle('on', on);
+    if (on) this.setRun(false);
   }
 
   // вызывается раз в кадр
@@ -93,8 +110,9 @@ export class Input {
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     this.mx = x; this.my = y;
-    const sprint = this.sprint || k.has('ShiftLeft') || k.has('ShiftRight');
-    const out = { mx: x, my: y, jump: this.jump, grab: this.grab, sprint, chop: this.chop || this.chopTap || k.has('KeyF'), lookX: this.lookX, lookY: this.lookY };
+    if (this.jump) this.setCrouch(false);
+    const sprint = !this.crouch && (this.sprint || k.has('ShiftLeft') || k.has('ShiftRight'));
+    const out = { mx: x, my: y, jump: this.jump, grab: this.grab, sprint, crouch: this.crouch, chop: this.chop || this.chopTap || k.has('KeyF'), lookX: this.lookX, lookY: this.lookY };
     this.jump = false; this.grab = false; this.chopTap = false; this.lookX = 0; this.lookY = 0;
     return out;
   }
