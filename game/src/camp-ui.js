@@ -235,7 +235,7 @@ export class CampUI {
       'Дом у луча',
       this.survival.isMine(obj) ? label.bench : 'Чужой верстак' + (obj.who ? ' · ' + obj.who : ''),
       iconHtml('bench'),
-      `<p>Изучай новые рецепты за Глуб. Изученное сразу появится в крафте.</p>
+      `<p>Здесь за Глуб изучают взрывчатку. Остальные рецепты открыты сразу.</p>
       <p class="note" role="status"></p>
       <footer>${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
       <button class="make">Крафт</button><button class="gold study">Изучение</button></footer>`

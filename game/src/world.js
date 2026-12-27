@@ -54,7 +54,7 @@ export const RULES = {
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
   recipes: {
-    bedroll: { name:'Спальник', cat:'camp', cost:{ log:3 } },
+    bedroll: { name:'Спальник', cat:'camp', cost:{ cotton:30 } },
     stash: { name:'Сундук', cat:'camp', cost:{ log:4 } },
     bench: { name:'Верстак', cat:'camp', cost:{ log:20, glub:10 } },
     furnace: { name:'Печь', cat:'camp', cost:{ stone:20, log:5 } },
@@ -62,10 +62,10 @@ export const RULES = {
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
     axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
-    ...Object.fromEntries(Object.entries(STUDIES).filter(([, s]) => s.recipe)
-      .map(([id, s]) => [id, { name: s.name, cat: s.cat, cost: s.recipe, study: true } ])),
+    gear:    { name: 'Шестерёнка', cat: 'parts', cost: { glub: 6, stone: 3 } },
+    ration:  { name: 'Походный паёк', cat: 'food', cost: { berry: 2, shroom: 1 } },
     pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 2 } },
-    charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 } },
+    charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 }, study: true },
     spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 2, stone: 1 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
@@ -81,6 +81,8 @@ export const RULES = {
   chest: { loot: { gear: 1, pickaxe: 1, metal: 6 }, islands: 7, respawnMs: () => 180000 + Math.random() * 120000 },
   // ягодные кусты: собрал — через 2.5–4 минуты ягоды снова висят; ягоды не на каждом кусте
   bush: { berries: 3, share: 0.4, respawnMs: (id) => 150000 + idRand(id) * 90000 },
+  // хлопок: один куст — 10, как конопля в Rust; через 4–6 минут вырастает снова
+  cotton: { n: 10, respawnMs: (id) => 240000 + idRand(id) * 120000 },
   // глубина (deep.js): синие кристаллы (маленькие и большие) — киркой, большие грибы — топором, маленькие — рукой
   deep: {
     crystal: { tool: 'pickaxe', hits: 3, reward: (id) => ({ dust: 2 + (idRand(id) < 0.4 ? 1 : 0) }), respawnMs: (id) => 300000 + idRand(id) * 120000 },
@@ -106,6 +108,8 @@ export const RULES = {
 
 // что за глыба, видно по её номеру: у железной он начинается с iron
 export const rockRule = (id) => (String(id).startsWith('iron:') ? RULES.iron : RULES.boulder);
+// что подбирают рукой — тоже по началу номера
+const pickRule = (id) => (id.startsWith('bush:') ? RULES.bush : id.startsWith('cotton:') ? RULES.cotton : RULES.pebble);
 
 const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
 
@@ -156,7 +160,7 @@ class LocalAuthority {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
     for (const id in this.mined) if (now - this.mined[id] > rockRule(id).respawnMs(id) + 60000) delete this.mined[id];
-    for (const id in this.picked) if (now - this.picked[id] > (id.startsWith('bush:') ? RULES.bush : RULES.pebble).respawnMs(id) + 60000) delete this.picked[id];
+    for (const id in this.picked) if (now - this.picked[id] > pickRule(id).respawnMs(id) + 60000) delete this.picked[id];
     for (const id in this.dug) { const r = RULES.deep[id.split(':')[0] === 'bigshroom' ? 'big' : id.split(':')[0]]; if (!r || now - this.dug[id] > r.respawnMs(id) + 60000) delete this.dug[id]; }
     for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
@@ -286,14 +290,14 @@ class LocalAuthority {
       this.save();
       emit({ type: 'hunted', id: ev.id, kind: ev.kind, at: now, by: this.me, reward: rule.reward(ev.id) });
     }
-    // подобрать с земли или с куста: камушек — камень, ягодный куст — ягоды
+    // подобрать с земли или с куста: камень, ягоды, хлопок
     if (ev.type === 'pick') {
-      const bush = ev.id.startsWith('bush:'), rule = bush ? RULES.bush : RULES.pebble;
+      const rule = pickRule(ev.id);
       const at = this.picked[ev.id];
       if (at !== undefined && now - at < rule.respawnMs(ev.id)) return; // уже собрано
       this.picked[ev.id] = now;
       this.save();
-      emit({ type: 'picked', id: ev.id, at: now, by: this.me, reward: bush ? { berry: RULES.bush.berries } : { stone: RULES.pebble.stones } });
+      emit({ type: 'picked', id: ev.id, at: now, by: this.me, reward: rule === RULES.bush ? { berry: rule.berries } : rule === RULES.cotton ? { cotton: rule.n } : { stone: rule.stones } });
     }
     // Чертежи, изучение, крафт. Игра сама проверяет инвентарь; сервер потом будет проверять его у себя
     if (ev.type === 'buyBlueprint' && RULES.blueprints[ev.what]) {
@@ -308,7 +312,7 @@ class LocalAuthority {
       k.push(ev.what); this.save();
       emit({ type: 'learned', what: ev.what, by: this.me, known: k.slice() });
     }
-    // Только новые рецепты мастерской закрыты до исследования.
+    // Взрывчатка закрыта до исследования.
     if (ev.type === 'craft' && RULES.recipes[ev.what]) {
       if (RULES.recipes[ev.what].study && !this.known[this.me]?.includes(ev.what)) return;
       emit({ type: 'crafted', what: ev.what, by: this.me, cost: { ...RULES.recipes[ev.what].cost } });

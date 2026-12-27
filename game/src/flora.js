@@ -1,3 +1,4 @@
+import { COTTON } from './cotton.js';
 import * as THREE from '../vendor/three.min.js';
 import { LOT } from './guild.js';
 import * as LIFT from './lift-plan.js';
@@ -662,7 +663,16 @@ export function buildFlora(scene) {
     if (split) FLORA_CELLS.push({ im, x: im.boundingSphere.center.x, z: im.boundingSphere.center.z, r: im.boundingSphere.radius });
    }
   }
-  return { colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, geos, berryBushes, berryGeo: berryGeo(geos.bush) };
+  // хлопок: последним, чтобы не сдвинуть всё, что уже растёт
+  const cotton = [];
+  scatter(COTTON.meadow, W.PIT + 4, W.MEADOW - 8, (x, y, z, ny) => {
+    if (ny < 0.92 || y < -3 || !free(x, z, 1) || lists.bush.some((b) => Math.hypot(b.x - x, b.z - z) < 1.6 + b.s)) return false;
+    if (cotton.some((c) => Math.hypot(c.x - x, c.z - z) < COTTON.apart)) return false;
+    cotton.push({ x, y, z, s: 0.95 + rnd() * 0.35, rot: rnd() * TAU });
+    return true;
+  });
+
+  return { cotton, colliders, blobs, spawn, trees, pebbles, boulders, rockGeo: geos.rock, geos, berryBushes, berryGeo: berryGeo(geos.bush) };
 }
 
 // Валун становится твёрдым: верх его настоящей модели запекается в карту высот

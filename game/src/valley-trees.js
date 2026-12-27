@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.min.js';
+import { COTTON } from './cotton.js';
 import { IRON, buildIron } from './iron.js';
 import { mulberry32 } from './noise.js';
 import { propMaterial, rockSolid, stoneTint, T } from './flora.js';
@@ -22,7 +23,7 @@ const RINGS = [
 // Одинаковая расстановка у всех игроков: только место, без сеток. busy — занятые точки [x, z, радиус].
 export function planValley(grove, busy = []) {
   const rnd = mulberry32(9127);
-  const out = { leaf: [], pine: [], bush: [], rock: [], iron: [] };
+  const out = { leaf: [], pine: [], bush: [], rock: [], iron: [], cotton: [] };
   const taken = [...busy];
   function put(kind, x, z, s, room) {
     const y = uwGround(x, z);
@@ -78,6 +79,11 @@ export function planValley(grove, busy = []) {
     roadsNear(x - UW.CX, z - UW.CZ, (q, { half }) => { if (hypot(q[0] - x + UW.CX, q[2] - z + UW.CZ) < half + 2.5) near = true; });
     if (!near) put('iron', x, z, s, s + 0.8);
   }
+  // Хлопок: на ровных местах по обе стороны от жилого кольца
+  for (let tries = 0; out.cotton.length < COTTON.valley && tries < 6000; tries++) {
+    const a = rnd() * TAU, r = tries % 4 ? 149 + rnd() * 140 : 62 + rnd() * 16, x = UW.CX + r * cos(a), z = UW.CZ + r * sin(a);
+    if (out.cotton.every((o) => hypot(o.x - x, o.z - z) > COTTON.apart)) put('cotton', x, z, 0.95 + rnd() * 0.35, 0.9);
+  }
   return out;
 }
 
@@ -101,7 +107,7 @@ export function plantValley({ scene, geos, grove, player, wood, mine, busy }) {
   const col = new THREE.Color();
   const meshes = {};
   for (const [kind, list] of Object.entries(plan)) {
-    if (!list.length || kind === 'iron') continue;
+    if (!list.length || kind === 'iron' || kind === 'cotton') continue;
     const mesh = (meshes[kind] = new THREE.InstancedMesh(geos[kind], propMaterial(), list.length));
     list.forEach((o, i) => {
       const rock = kind === 'rock';
