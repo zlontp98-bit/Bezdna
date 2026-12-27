@@ -178,7 +178,7 @@ function roof(k, g, nb) {
   const rows = Math.round(len / 0.38), l = len / rows;
   if (g === 3) { const n = Math.round((x1 - x0) / 0.3), w = (x1 - x0) / n; for (let i = 0; i < n; i++) k.mat(3, w - 0.006, 0.05, len, k.c(SHEET), x0 + (i + 0.5) * w, ...on(mid, 0.1 + (i % 2) * 0.02), { rx: -a }); }
   else for (let i = 0; i < rows; i++) for (let x = x0 - (i % 2) * 0.25; x < x1; x += 0.5) {
-    const p = Math.max(x, x0), q = Math.min(x + 0.5, x1);
+    const cut = (i % 2) * 0.012, p = Math.max(x, x0 + cut), q = Math.min(x + 0.5, x1 - cut);   // торцы соседних рядов — не в одной плоскости
     if (q - p < 0.06) continue;
     const f = (-low + (i + 0.5) * l) / L - 0.5;
     if (g === 1) k.wood(q - p - 0.014, 0.045, l + 0.07, k.c(set), (p + q) / 2, ...on(f, 0.095 + 0.008 * k.rnd()), { rx: -a + 0.1, along: 2 });
