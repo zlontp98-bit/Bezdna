@@ -8,7 +8,7 @@ import { bindDrag } from './drag.js';
 export const ITEMS = {
   bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
   stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
-  bench: { name:'Верстак', icon:'🪚', max:1, tool:true, art:'svg', tip:'Поставь дома или на поляне у луча. За верстаком изучают взрывчатку, не поднимаясь в лагерь.' },
+  bench: { name:'Верстак', icon:'🪚', max:1, tool:true, art:'svg', tip:'Поставь дома или на поляне у луча. За верстаком изучают взрывчатку и рюкзак, не поднимаясь в лагерь.' },
   furnace: { name:'Печь', icon:'🧱', max:1, tool:true, art:'svg', tip:'Поставь дома, положи брёвна и подожги. Дерево пережигается в уголь, а железная руда вместе с ним плавится в металл.' },
   campfire: { name:'Костёр', icon:'🔥', max:5, tool:true, art:'svg', tip:'Светит в темноте. Жжёт брёвна медленно, по одному за 6 секунд, от них остаётся уголь.' },
   coal: { name:'Уголь', icon:'⚫', max:1000, art:'svg', tip:'Остаётся, когда в печи или костре сгорает дерево.' },
@@ -17,7 +17,7 @@ export const ITEMS = {
   cotton: { name:'Хлопок', icon:'☁️', max:1000, art:'svg', tip:'Кусты с белыми коробочками растут на лугу и в Долине луча. Из хлопка делают спальник.' },
   door: { name:'Дверь', icon:'🚪', max:5, tool:true, art:'svg', tip:'Возьми в руку и наведи на пустой дверной проём.' },
   bars: { name:'Решётка на окно', icon:'🪟', max:5, tool:true, art:'svg', tip:'Возьми в руку и наведи на окно без решётки.' },
-  glub: { name: 'Глуб', icon: '🌀', max: 1000, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки в долине луча. Нужен для крафта и изучения взрывчатки' },
+  glub: { name: 'Глуб', icon: '🌀', max: 1000, art: 'svg', tip: 'Металл древних экспедиций. Разбивай бочки в долине луча. Нужен для крафта и изучения' },
   temple_key: { name: 'Ключ храма', icon: '🗝️', max: 5, art: 'svg', tip: 'Иногда попадается в бочках. Открывает одну тайную комнату в заброшенном храме у луча. Ищи в кладке замочную скважину' },
   coil: { name: 'Катушка', icon: '🧵', max: 20, art: 'svg', tip: 'Из бочек. Пригодится для исследований и шестерёнок. Лишние можно разобрать на Глуб' },
   ration: { name: 'Походный паёк', icon: '🍱', max: 10, art: 'svg', tip: 'Восстанавливает 35 здоровья и 60 выносливости' },
@@ -32,6 +32,7 @@ export const ITEMS = {
   bellfruit: { name: 'Звоногруша', icon: '🍐', max: 5, tool: true, art: 'svg', tip: 'Выбери плод и нажми кнопку действия. Хват не расходует выносливость 8 секунд' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
   charge: { name: 'Взрывчатка', icon: '💣', max: 5, tool: true, art: 'svg', tip: 'Положи под стену или дверь и отбеги на 6 метров: взрыв через 6 секунд. Дерево ломает один заряд, камень — два' },
+  backpack: { name: 'Рюкзак', icon: '🎒', max: 1, art: 'svg', tip: 'Сам надевается на спину и даёт ещё 12 ячеек. Если погибнешь, останется вместе с вещами' },
   hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
   fiber: { name:'Лунное волокно', icon:'🌿', max: 1000, art:'svg', tip:'Собирай зелёные пучки на тропах. Из волокна плетут верёвки и паруса' },
   pollen: { name:'Звёздная пыльца', icon:'🌸', max:20, art:'svg', tip:'Цветы в Перевёрнутом лесу и долине луча' },
@@ -63,7 +64,7 @@ export const ITEMS = {
 // Описания оставлены, чтобы старые сохранения, где эти вещи уже лежат, открывались как раньше.
 export const RETIRED = new Set(['spring', 'sail', 'echo', 'bellfruit', 'fiber', 'pollen', 'coil', 'amber_shell', 'amber_wing', 'amber_beetle',
   'glow_pebble', 'dried_berries', 'rope_coil', 'grip_resin', 'miners_chalk', 'shelf_spore', 'firefly_amber']);
-export const HOT = 4, BAG = 12;
+export const HOT = 4, BAG = 12, EXTRA = 12; // EXTRA — ячейки надетого рюкзака
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
 // Значки действий в мире не занимают ячейки инвентаря.
 const ICONS = { ...ITEMS, lostpack:{icon:'🎒', art:'svg'}, vine: { icon: '🍃', art: 'svg' } };
@@ -153,6 +154,7 @@ export class Inventory {
       let sv = d && Array.isArray(d.slots) ? d.slots : null;
       // сохранение с тремя активными слотами: четвёртый слот вставляем после них, рюкзак едет следом
       if (sv && sv.length === OLD_HOT + BAG) sv = [...sv.slice(0, OLD_HOT), null, ...sv.slice(OLD_HOT)];
+      if (sv && sv.length === HOT + BAG + EXTRA) this.slots.push(...Array(EXTRA).fill(null)); // был надет рюкзак
       if (sv && sv.length === this.slots.length) {
         // предметов, которых больше нет в игре (факел, верёвка, ягоды), в старых сохранениях не будет
         this.slots = sv.map(s => {
@@ -173,7 +175,19 @@ export class Inventory {
     this.store.set('bezdna.axe', '1');
   }
   save() { this.store.set('bezdna.inv', JSON.stringify({ slots: this.slots, active: this.active, camp: this.camp })); }
-  changed() { this.save(); if (this.onChange) this.onChange(); if (this.onCraft) this.onCraft(); }
+  // Рюкзак за спиной: ячеек больше, сам он ячейку не занимает
+  get pack() { return this.slots.length > HOT + BAG; }
+  wear() {
+    if (this.pack) return false;
+    this.slots.push(...Array(EXTRA).fill(null));
+    return true;
+  }
+  // рюкзак попал в ячейку, а спина свободна — надеваем
+  dress() {
+    const i = this.pack ? -1 : this.slots.findIndex((s) => s?.id === 'backpack');
+    if (i >= 0) { this.slots[i] = null; this.wear(); }
+  }
+  changed() { this.dress(); this.save(); if (this.onChange) this.onChange(); if (this.onCraft) this.onCraft(); }
 
   // Положить n предметов; возвращает, сколько не поместилось
   add(id, n = 1) {
@@ -187,7 +201,7 @@ export class Inventory {
   }
   // Расход может освободить место для результата даже в полном рюкзаке.
   planCraft(id, cost, n = 1) {
-    if (ITEMS[id].max === 1 && this.count(id)) return { have: true };
+    if ((ITEMS[id].max === 1 && this.count(id)) || (id === 'backpack' && this.pack)) return { have: true };
     return this.planExchange(cost, { [id]: n });
   }
   planExchange(cost, reward) {
@@ -243,7 +257,7 @@ export class Inventory {
   }
   get held() { return this.slots[this.active]; }
 
-  // Выбросить из ячейки i: n штук (по умолчанию всю стопку). Предмет просто исчезает
+  // Выбросить из ячейки i: n штук (по умолчанию всю стопку). Что с ним дальше, решает вызвавший
   discard(i, n = Infinity) {
     const s = this.slots[i];
     if (!s) return;
@@ -258,19 +272,6 @@ export class Inventory {
     this.changed();
     return true;
   }
-  // Вытащили из рюкзака: вся стопка исчезает. Возвращаем её, чтобы можно было передумать.
-  toss(i) {
-    const item = this.slots[i] && { ...this.slots[i] };
-    if (item) this.discard(i);
-    return item;
-  }
-  untoss(item, i) {
-    const box = [item];
-    if (!moveStack(box, 0, this.slots, i)) return item;
-    this.changed();
-    return box[0];
-  }
-
   // Касание ячейки выбирает предмет. Переносят его перетаскиванием.
   tap(i) {
     // рюкзак закрыт: касание слота только выбирает его (раньше оно ещё и «брало» предмет
@@ -329,7 +330,7 @@ export function bindInventoryUI(inv, ui) {
     cells[i] = b;
   };
   for (let i = 0; i < HOT; i++) mk(i, hotEl);
-  for (let i = HOT; i < HOT + BAG; i++) mk(i, bagEl);
+  for (let i = HOT; i < HOT + BAG + EXTRA; i++) mk(i, bagEl);
 
   // панель выбранного предмета: что это и как его выбросить
   const actEl = document.createElement('div');
@@ -344,32 +345,17 @@ export function bindInventoryUI(inv, ui) {
   const selName = actEl.querySelector('.sel b'), selTip = actEl.querySelector('.sel span');
   const dropOne = actEl.querySelector('.dropOne'), dropAll = actEl.querySelector('.dropAll'), dropTxt = dropAll.querySelector('span');
   const eatOne = actEl.querySelector('.eatOne');
-  onTap(eatOne, () => { disarm(); const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
+  onTap(eatOne, () => { const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
 
-  // выбросить всю стопку — со вторым касанием, чтобы не потерять нужное случайно
-  let armed = false, armTimer = 0;
-  const disarm = () => { armed = false; clearTimeout(armTimer); dropAll.classList.remove('armed'); };
-  onTap(dropOne, () => { disarm(); if (inv.pick >= 0) inv.discard(inv.pick, 1); });
-  onTap(dropAll, () => {
-    if (inv.pick < 0) return;
-    if (!armed) { armed = true; dropAll.classList.add('armed'); armTimer = setTimeout(() => { disarm(); render(); }, 2500); render(); return; }
-    disarm();
-    inv.discard(inv.pick);
-  });
-
-  // выброшенное перетаскиванием можно вернуть, пока видна строка на месте заголовка
-  const undoEl = document.createElement('div');
-  undoEl.id = 'bagUndo';
-  undoEl.innerHTML = '<span></span><button type="button">Вернуть</button>';
-  bagPanel.insertBefore(undoEl, actEl);
-  let tossed = null, undoTimer = 0;
-  const forget = () => { tossed = null; clearTimeout(undoTimer); };
-  onTap(undoEl.querySelector('button'), () => {
-    if (!tossed) return;
-    const { item, i } = tossed, left = inv.untoss(item, i);
-    if (!left) { sfx('equip', .73); forget(); }
-    render();
-  });
+  // выбросить на землю: ui.drop кладёт вещь рядом с героем и отвечает, вышло ли
+  const throwOut = (i, n = Infinity) => {
+    const s = inv.slots[i];
+    if (!s || (ui.drop && !ui.drop({ ...s, n: Math.min(n, s.n) }))) return;
+    sfx('bag');
+    inv.discard(i, n);
+  };
+  onTap(dropOne, () => throwOut(inv.pick, 1));
+  onTap(dropAll, () => throwOut(inv.pick));
 
   const cellNo = (c) => cells.indexOf(c);
   bindDrag({
@@ -378,21 +364,12 @@ export function bindInventoryUI(inv, ui) {
     item: (c) => (inv.open ? inv.slots[cellNo(c)] : null),
     drop: (a, b) => { sfx('equip', .73); inv.move(cellNo(a), cellNo(b)); },
     zones: () => [bagPanel, hotEl.closest('#hotbar') || hotEl],
-    toss: (c) => {
-      const i = cellNo(c), item = inv.toss(i);
-      if (!item) return;
-      forget();
-      sfx('bag');
-      tossed = { item, i };
-      undoEl.querySelector('span').innerHTML = `Выброшено ${iconInline(item.id)}${item.n > 1 ? '×' + item.n : ''}`;
-      undoTimer = setTimeout(() => { forget(); render(); }, 8000);
-      inv.pick = -1;
-      render();
-    },
+    toss: (c) => throwOut(cellNo(c)),
   });
 
-  let lastPick = -1;
   const render = () => {
+    bagPanel.classList.toggle('big', inv.pack);
+    for (let i = HOT + BAG; i < cells.length; i++) if (cells[i].hidden === inv.pack) cells[i].hidden = !inv.pack;
     // меняем в ячейке только то, что поменялось: иначе каждое бревно заново разбирало
     // все картинки и заставляло телефон перерисовывать весь интерфейс
     inv.slots.forEach((s, i) => {
@@ -409,17 +386,15 @@ export function bindInventoryUI(inv, ui) {
     bagBtn.classList.toggle('on', inv.open);
 
     const p = inv.pick >= 0 ? inv.slots[inv.pick] : null;
-    if (inv.pick !== lastPick) { lastPick = inv.pick; disarm(); }
-    if (tossed && !inv.open) forget();
-    actEl.classList.toggle('show', !!p); undoEl.classList.toggle('show', !p && !!tossed);
-    bagPanel.classList.toggle('picked', !!p || !!tossed);
+    actEl.classList.toggle('show', !!p);
+    bagPanel.classList.toggle('picked', !!p);
     if (p) {
       const it = ITEMS[p.id];
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;
       selTip.textContent = p.id === 'pickaxe' ? 'Прочность '+durability(p)+'/'+PICK_MAX+' · ремонт в крафте' : it.tip || '';
       dropOne.hidden = p.n < 2;
       eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
-      dropTxt.textContent = armed ? 'Точно?' : p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места
+      dropTxt.textContent = p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места
     }
   };
   inv.onChange = render;

@@ -3,6 +3,8 @@ import { groundAt, solidAt, clearWay } from './solids.js';
 import { residence } from './base.js';
 import { rot, privileged } from './build/engine.js';
 import { DEPLOY } from './survival.js';
+import { heldGeometry, TOOL_IDS } from './held-items.js';
+import { propMaterial } from './flora.js';
 import { ITEMS } from './inventory.js';
 
 // половина ширины и глубины: по ним проверяем ровность места; r — чтобы вещи не стояли друг в друге
@@ -168,7 +170,7 @@ function flame() {
 
 const radius = (obj) => (SIZE[obj.kind] || SIZE.stash).r;
 export function overlapsPiece(obj, b) {
-  if (obj.kind === 'lostpack' || b.y - b.hy > obj.y + 1.7 || b.y + b.hy <= obj.y + 0.025) return false;
+  if (obj.kind === 'lostpack' || obj.kind === 'drop' || b.y - b.hy > obj.y + 1.7 || b.y + b.hy <= obj.y + 0.025) return false;
   const [x, z] = rot(obj.x - b.x, obj.z - b.z, -b.r);
   return Math.hypot(Math.max(0, Math.abs(x) - b.hx), Math.max(0, Math.abs(z) - b.hz)) < radius(obj);
 }
@@ -196,11 +198,23 @@ export function previewSpot(player, yaw, kind, objects, base) {
           return 'Мешает стена или перепад высоты';
       }
     for (const o of objects)
-      if (Math.abs(o.y - y) < 1.8 && Math.hypot(o.x - x, o.z - z) < radius(spot) + radius(o)) return 'Место занято';
+      if (o.kind !== 'drop' && Math.abs(o.y - y) < 1.8 && Math.hypot(o.x - x, o.z - z) < radius(spot) + radius(o)) return 'Место занято';
     return '';
   }
   spot.why = reason();
   return spot;
+}
+
+// Выброшенная вещь: та же модель, что в руке, только крупнее. Инструмент лежит плашмя
+function lying(id) {
+  const g = heldGeometry(id), tool = TOOL_IDS.includes(id), m = new T.Mesh(g, propMaterial()), root = new T.Group();
+  g.computeBoundingBox();
+  const b = g.boundingBox, size = b.getSize(new T.Vector3());
+  const k = tool ? 1.35 : 0.46 / Math.max(size.x, size.y, size.z);
+  m.scale.setScalar(k);
+  if (tool) { m.rotation.x = Math.PI / 2; m.position.y = b.max.z * k; } else m.position.y = -b.min.y * k;
+  root.add(m);
+  return root;
 }
 
 export class CampView {
@@ -224,7 +238,7 @@ export class CampView {
       if (ev.type !== 'bRemoved') return;
       // После сноса пола опускаем вещи на оставшуюся опору.
       for (const o of survival.objects) {
-        if (o.kind === 'cargo' || (o.kind === 'lostpack' && o.y > -350)) continue;
+        if (o.kind === 'cargo' || ((o.kind === 'lostpack' || o.kind === 'drop') && o.y > -350)) continue;
         const y = groundAt(o.x, o.z, o.y);
         if (y < o.y - 0.05 && y > -560) o.y = y;
       }
@@ -241,7 +255,7 @@ export class CampView {
     for (const obj of this.survival.objects) {
       let m = this.meshes.get(obj.id);
       if (!m) {
-        m = new T.Mesh(this.geometry(obj.kind), this.mat);
+        m = obj.kind === 'drop' ? lying(obj.slots[0]?.id) : new T.Mesh(this.geometry(obj.kind), this.mat);
         this.meshes.set(obj.id, m);
         this.scene.add(m);
         if (FLAME[obj.kind]) {
@@ -268,14 +282,16 @@ export class CampView {
       held = this.survival.inv.held?.id;
     let nearest = 2.45,
       bestPack = Infinity;
-    this.target = this.spot = this.pack = null;
+    this.target = this.spot = this.pack = this.full = null;
     this.ghost.visible = false;
     for (const o of this.survival.objects) {
       const dx = o.x - p.x,
         dz = o.z - p.z,
         dy = o.y - p.y;
       const d = Math.hypot(dx, dy, dz);
-      this.meshes.get(o.id).visible = d < 72;
+      // последние 15 секунд выброшенное мигает
+      const left = o.kind === 'drop' ? o.until - this.survival.world.now() : Infinity;
+      this.meshes.get(o.id).visible = d < (o.kind === 'drop' ? 45 : 72) && left > 0 && (left > 15000 || left % 500 > 170);
       const fire = this.fires.get(o.id);
       if (fire && d < 72) {
         this.survival.burn(o);
@@ -287,7 +303,8 @@ export class CampView {
         this.pack = o;
         bestPack = d;
       }
-      if (d >= 2.45 || Math.abs(dy) > 1.65) continue;
+      if (d >= (o.kind === 'drop' ? 2 : 2.45) || Math.abs(dy) > 1.65 || left <= 0) continue;
+      if (o.kind === 'drop' && !this.survival.fits(o)) { this.full = o; continue; }
       // Рюкзак может оказаться прямо на спальнике. Сначала даём забрать вещи.
       const score = d + 0.4 * (dx * Math.sin(yaw) + dz * Math.cos(yaw)) - (o.kind === 'lostpack' ? 3 : 0);
       if (score < nearest && clearWay(p, o)) {
@@ -312,6 +329,7 @@ export class CampView {
   get hint() {
     const t = this.target;
     if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить: ' + ITEMS[t.kind].name.toLowerCase());
+    if (t?.kind === 'drop') { const s = t.slots[0]; return s ? 'Поднять: ' + ITEMS[s.id].name.toLowerCase() + (s.n > 1 ? ' ×' + s.n : '') : ''; }
     if (t?.kind === 'lostpack') return this.survival.isMine(t) ? 'Забрать рюкзак' : 'Обыскать рюкзак' + (t.who ? ' · ' + t.who : '');
     if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? (t.hp ? `Чужой спальник · ${Math.ceil(t.hp)}/100` : 'Сломать чужой спальник') : t.kind === 'stash' ? 'Открыть чужой сундук' : ITEMS[t.kind].name + ' соседа') + (t.who ? ' · ' + t.who : '');
     if (t?.kind === 'cargo') return 'Грузовой ящик';
