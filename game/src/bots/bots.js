@@ -146,7 +146,7 @@ export class Bots {
   make(c, H, s = {}) {
     const lure = U_LURE.value.clone(), av = new Player(this.stage, new THREE.Vector3(H.spot.x, 0, H.spot.z), []);
     U_LURE.value.copy(lure);
-    av.cells = this.player.cells;
+    av.cells = this.player.cells; av.noHouse = true;   // боты по домам не лазают
     const b = {
       ...c, T: TRAITS[c.trait] || TRAITS.gatherer, home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
       get spot() { return H.spot; }, get steps() { return H.steps; }, get house() { return H.house; },
