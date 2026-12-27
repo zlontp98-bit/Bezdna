@@ -13,7 +13,7 @@ const KINDS = {
   pebble: { rule: () => RULES.pebble, reach: () => 1.6, toast: (n) => `+${n} 🪨 Камень`, item: 'stone' },
   bush: { rule: () => RULES.bush, reach: (p) => p.s * 0.95 + 1.0, toast: (n) => `+${n} 🫐 Ягоды`, item: 'berry' },
   cotton: { rule: () => RULES.cotton, reach: () => 1.7, toast: (n) => `+${n} ☁️ Хлопок`, item: 'cotton', tall: true, pluck: true },
-  web: { rule: () => RULES.web, reach: () => 1.9, toast: (n) => `+${n} 🕸️ Паутина`, item: 'web', mat: webMaterial },
+  web: { rule: () => RULES.web, reach: () => 1.9, toast: (n) => `+${n} 🧶 Нитки`, item: 'web', mat: webMaterial },
 };
 
 export class Pickups {
