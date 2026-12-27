@@ -72,3 +72,23 @@ test('wallBetween: поперёк стены — да, вдоль, поверх,
   removeSolid(s);
   assert.equal(go(1, -1, 1), false);
 });
+
+test('Через открытую дверь проходят наружу и внутрь', () => {
+  for (const h of [0.2, 0.5, 0.8, 1, 1.6]) for (const up of ['floor', 'hatch', 'roof']) for (const turn of [0, 0.7]) for (const off of [-0.2, 0, 0.2]) for (const out of [true, false]) for (const dt of [1 / 60, 1 / 12]) {
+    if (!out && (h > 1 || up === 'hatch')) continue;   // так высоко без ступеней не шагнуть; у люка на пути лестница
+    const at = (t, x, y, z, r = 0, more = {}) => { const [dx, dz] = B.rot(x, z, turn); return { id: t + x + y + z, t, g: 1, x: dx, y: Y + y, z: dz, r: r + turn, ...more }; };
+    const house = [at('fnd', 0, h, 0), at('wall', 0, h, 1.5), at('wall', 1.5, h, 0, Q), at('wall', -1.5, h, 0, Q), at('doorway', 0, h, -1.5, 0, { door: { open: true } }), at(up, 0, h + 3, 0, 0, up === 'hatch' ? { door: { open: false } } : {})];
+    const solids = house.flatMap((p) => { const l = pieceSolids(p, ground); for (const s of l) s.base = true; return l; });
+    const pl = new Player(new THREE.Group(), new THREE.Vector3(0, Y, -3), []), p = pl.pos;
+    const [x0, z0] = B.rot(off, out ? 0 : -3.2, turn), [tx, tz] = B.rot(off, out ? -4 : 0, turn);
+    p.set(x0, Y + (out ? h : 0), z0); pl.grounded = true;
+    let ok = false;
+    for (let t = 0; t < 4 && !ok; t += dt) {
+      pl.update(dt, { mx: 0, my: 1, jump: false, grab: false, sprint: true }, Math.atan2(p.x - tx, p.z - tz));
+      const z = B.rot(p.x, p.z, -turn)[1];
+      ok = out ? z < -2.4 : z > -0.9;
+    }
+    for (const s of solids) removeSolid(s);
+    assert.ok(ok, `${out ? 'наружу' : 'внутрь'}: фундамент ${h}, сверху ${up}, сбоку ${off}, поворот ${turn}`);
+  }
+});
