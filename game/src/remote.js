@@ -73,6 +73,7 @@ export class RemotePlayers {
       for (const t in m.tools) m.tools[t].visible = p.held === t && !P[19];
       r.wing = Math.max(0, Math.min(1, (r.wing || 0) + (P[19] ? dt / 0.35 : -dt / 0.25)));   // планер раскрыт
       spread(m.wing, r.wing);
+      m.rig.position.z = -0.22 * r.wing;   // руки попадают на стойки, как у самого летящего (player.js)
 
       // имя над головой: аккуратная плашка, только рядом с нами и не сквозь стены
       _v.set(c[0], c[1] + 1.75, c[2]);
