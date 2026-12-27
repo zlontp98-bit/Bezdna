@@ -52,6 +52,7 @@ import { Base } from './base.js';
 import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
 import { GameMap } from './map.js';
+import { Footsteps } from './footsteps.js';
 import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
 import { UpdateNotice } from './updated.js';
 import { Bots, TRAITS } from './bots/bots.js';
@@ -63,6 +64,7 @@ const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map();
 let bombs, rivals = null, expedition, salvage, workshop, survival, campView, campUI, gameMap;
+const footsteps = new Footsteps();
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
@@ -401,6 +403,11 @@ function updateHud(dt) {
   if (SOURCES.some((s) => Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 30 && y > s.base - 4)) z = 'Исток ручья';
   // названия зон на экране пока не показываем; zone считается дальше для будущих заданий
   zoneName = z;
+  // шаги ботов рядом: звук слева/справа и значок шагов на компасе (footsteps.js)
+  const near = [];
+  if (bots && !expedition.inside) for (const b of bots.list) if (b.hp > 0 && !b.gone && !b.hidden && b.av) near.push({ id: b.id, x: b.av.pos.x, y: b.av.pos.y, z: b.av.pos.z });
+  footsteps.update(dt, near, player.pos, camera, creative.on);
+  gameMap.heard = creative.on ? [] : footsteps.heard;
   gameMap.update(dt, yaw, !creative.on);
 }
 
@@ -1427,7 +1434,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { coop, duel, bombs, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap };
+    window.__game = { coop, duel, bombs, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;

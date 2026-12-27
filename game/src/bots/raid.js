@@ -4,6 +4,7 @@ import * as B from '../build/engine.js';
 import { uwGround, uwInside } from '../underworld.js';
 import { ITEMS } from '../inventory.js';
 import { sight } from './fight.js';
+import { RULES } from '../world.js';
 
 const MIN = 60000, TOOL = 'axe';
 const HERO_FIRST = 10 * MIN, HERO_NEXT = 40 * MIN;   // дом игрока: не раньше чем через столько после входа и не чаще
@@ -12,6 +13,8 @@ const HARD = 420;            // столько ударов уже не по з�
 const POOR = 20;             // беднее — не стоит возни, вещей
 const SACK = 5;              // сколько стопок уносит один
 const PARTY = 3;
+const BANG = 35;             // заряд «стоит» столько ударов: взрывчатку берегут, но дверь взорвать быстрее, чем рубить
+const HIDE = 7.5;            // ближе к горящему заряду не стоят, м
 const HOLD = 60000;          // пока дом ломают, хозяева не строят
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false, why: 'сторожит' };
@@ -23,9 +26,17 @@ export function barrier(w, who) {
   if (w.t === 'doorway') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
   return (w.bars ? blows('bars') : 0) + blows('body');
 }
-// Дорога к сундуку в доме из деталей all: { hits, out: где стоять снаружи, steps: [{ at: середина стены, from, to }] } или null.
+// Сколько зарядов нужно на то же самое
+export function charges(w, who) {
+  const cut = barrier(w, who);
+  if (!cut) return 0;
+  const n = (part) => Math.ceil(B.partHp(w, part) / RULES.bomb.main);
+  return w.t === 'doorway' ? n('door') : (w.bars ? 1 : 0) + n('body');
+}
+// Дорога к сундуку в доме из деталей all: { hits, out: где стоять снаружи, steps: [{ at: середина стены, from, to, boom: взрывать ли }] } или null.
+// have — сколько зарядов у отряда: не хватает на всю дорогу — ищем ту, где справится топор.
 // ground(x, z) — земля снаружи, null — туда не подойти
-export function breach(all, box, who, ground) {
+export function breach(all, box, who, ground, have = 0) {
   const cells = all.filter((p) => p.t === 'fnd' && flat(p, box) < 30), walls = all.filter((p) => B.isWall(p.t));
   const inside = (c, p) => { const [x, z] = B.rot(p.x - c.x, p.z - c.z, -c.r); return Math.abs(x) <= B.S / 2 && Math.abs(z) <= B.S / 2 && Math.abs(p.y - c.y) < 0.6; };
   const goal = cells.find((c) => inside(c, box));
@@ -40,19 +51,29 @@ export function breach(all, box, who, ground) {
     done.add(c);
     const mess = all.some((p) => (p.t === 'heart' || p.t === 'stairs') && inside(c, p)) ? 80 : 0;   // мебель на дороге
     for (const e of B.edges(c)) {
-      const far = { x: e.x * 2 - c.x, z: e.z * 2 - c.z }, v = cost.get(c) + mess + 1 + barrier(walls.find((w) => Math.abs(w.y - c.y) < 0.3 && flat(w, e) < 0.3), who);
+      const far = { x: e.x * 2 - c.x, z: e.z * 2 - c.z }, w = walls.find((q) => Math.abs(q.y - c.y) < 0.3 && flat(q, e) < 0.3), cut = barrier(w, who), n0 = have && cut ? charges(w, who) : 0;
+      const boom = n0 > 0 && n0 <= have && n0 * BANG < cut ? n0 : 0, v = cost.get(c) + mess + 1 + (boom ? boom * BANG : cut);
       const n = cells.find((q) => flat(q, far) < 0.4 && Math.abs(q.y - c.y) < 0.4), at = [e.x, c.y, e.z];
-      if (n) { if (v < (cost.get(n) ?? Infinity)) { cost.set(n, v); next.set(n, { at, to: c }); } continue; }
+      if (n) { if (v < (cost.get(n) ?? Infinity)) { cost.set(n, v); next.set(n, { at, to: c, boom }); } continue; }
       if (cells.some((q) => Math.hypot(q.x - far.x, q.z - far.z) < 1.6) || !(v < (best?.hits ?? Infinity))) continue;
       const x = e.x + (e.x - c.x) * 1.15, z = e.z + (e.z - c.z) * 1.15, y = ground(x, z);
       if (y === null || c.y - y > 2.3 || c.y - y < -1) continue;
-      best = { hits: v, out: [x, y, z], first: { at, to: c } };
+      best = { hits: v, out: [x, y, z], first: { at, to: c, boom } };
     }
   }
   if (!best) return null;
   const steps = [];
   let from = best.out;
-  for (let s = best.first; s; s = next.get(s.to)) { const to = [s.to.x, s.to.y, s.to.z]; steps.push({ at: s.at, from, to }); from = to; }
+  for (let s = best.first; s; s = next.get(s.to)) { const to = [s.to.x, s.to.y, s.to.z]; steps.push({ at: s.at, from, to, boom: s.boom }); from = to; }
+  if (steps.reduce((n, s) => n + s.boom, 0) > have) {
+    // на такую дорогу зарядов мало: идём там, где справится топор, а заряды тратим на первые двери
+    const P = breach(all, box, who, ground, 0);
+    for (const q of P?.steps || []) {
+      const w = walls.find((o) => Math.abs(o.y - q.at[1]) < 0.3 && Math.hypot(o.x - q.at[0], o.z - q.at[2]) < 0.3), n = charges(w, who);
+      if (n === 1 && have > 0) { q.boom = 1; have--; P.hits -= barrier(w, who) - BANG; }
+    }
+    return P;
+  }
   return { hits: best.hits, out: best.out, steps };
 }
 
@@ -65,12 +86,12 @@ export const Raids = {
   },
   wealth(o) { return o.slots.reduce((n, s) => n + (s?.n || 0), 0); },
   // самый выгодный сундук и дорога к нему
-  prize(b, id) {
+  prize(b, id, have = b.inv.charge || 0) {
     const all = this.pieces().filter((p) => p.by === id), ground = (x, z) => { const y = uwGround(x, z); return y === null || this.nav.height(this.nav.cell(x, z)) > 1e8 ? null : y; };
     let best = null;
     for (const o of this.world.auth.camp.objects) {
       if (o.kind !== 'stash' || o.by !== id || !uwInside(o.x, o.z, o.y + 1) || !this.wealth(o)) continue;
-      let P = breach(all, o, b.home.id, ground);
+      let P = breach(all, o, b.home.id, ground, have);
       if (!P) { const y = ground(o.x + 1.2, o.z); if (all.some((p) => p.t === 'fnd' && flat(p, o) < 2.2) || y === null || Math.abs(y - o.y) > 1) continue; P = { hits: 0, out: [o.x + 1.2, y, o.z], steps: [] }; }
       const gain = Math.min(300, this.wealth(o)) / (P.hits / 2 + 60);
       if (P.hits < HARD && (!best || gain > best.gain)) best = { ...P, box: o, gain, loot: this.wealth(o) };
@@ -116,7 +137,7 @@ export const Raids = {
     b.busy = true; b.av.held = TOOL;
     try {
       if (over()) return;
-      const P = this.prize(b, R.id);
+      const P = this.prize(b, R.id, this.party(R).reduce((n, m) => n + (m.inv.charge || 0), 0));
       if (!P) { R.done = true; return; }
       b.doing = 'идёт в рейд: ' + R.name;
       // уже внутри — продолжает с той комнаты, где стоит
@@ -132,7 +153,7 @@ export const Raids = {
       if (n > 1 && P.steps.length) yield* this.guard(b, R, P, over);
       else {
         let ok = true;
-        for (; ok && k < P.steps.length; k++) ok = !over() && (yield* this.smash(b, R, P.steps[k], n, over)) && (yield* this.trek(b, [P.steps[k].at, P.steps[k].to], true));
+        for (; ok && k < P.steps.length; k++) ok = !over() && (yield* this.smash(b, R, P, k, n, over)) && (yield* this.trek(b, [P.steps[k].at, P.steps[k].to], true));
         if (ok && b.hp > 0) yield* this.rob(b, R, P.box);
         else if (!over() && b.hp > 0) this.diary.note('raid', b, p, 'не прошёл внутрь: ' + R.name);
       }
@@ -145,16 +166,30 @@ export const Raids = {
     if (b.hp > 0 && uwInside(p.x, p.z, p.y + 1)) { const [x, , z] = this.porch(b); yield* this.go(b, x, z, 2.5); }
   },
   // Сломать то, что стоит на дороге (открытое — просто пройти)
-  *smash(b, R, s, n, over) {
-    const { at, from } = s, l = Math.hypot(at[0] - from[0], at[2] - from[2]) || 1, dx = (at[0] - from[0]) / l, dz = (at[2] - from[2]) / l, side = n ? 0.75 : this.party(R).length > 1 ? -0.55 : 0;
+  *smash(b, R, P, k, n, over) {
+    const s = P.steps[k], { at, from } = s, l = Math.hypot(at[0] - from[0], at[2] - from[2]) || 1, dx = (at[0] - from[0]) / l, dz = (at[2] - from[2]) / l, side = n ? 0.75 : this.party(R).length > 1 ? -0.55 : 0;
     const find = () => this.pieces().find((w) => w.by === R.id && B.isWall(w.t) && Math.abs(w.y - at[1]) < 0.3 && Math.hypot(w.x - at[0], w.z - at[2]) < 0.3);
     let w = find(), tries = 0, told = false;
     while ((w = find()) && barrier(w, b.home.id)) {
       if (over() || b.hp <= 0) return false;
+      if (this.fuse(b.av.pos)) { yield* this.hide(b, P, k); continue; }
+      const sapper = s.boom && this.party(R).find((m) => m.inv.charge);
+      if (sapper && sapper !== b) { yield* this.hide(b, P, k, () => !over() && sapper.band === R && sapper.inv.charge && barrier(find(), b.home.id)); continue; }
+      if (!sapper && barrier(w, b.home.id) === Infinity) return false;
       const x = at[0] - dx * 1.15 - dz * side, z = at[2] - dz * 1.15 + dx * side;
       if (Math.hypot(x - b.av.pos.x, z - b.av.pos.z) > 0.9) {
         const ok = yield* this.trek(b, [[x, from[1], z]], true);
         if (!ok && Math.hypot(at[0] - b.av.pos.x, at[2] - b.av.pos.z) > 2.6 && ++tries > 3) return false;
+      }
+      if (sapper) {
+        b.doing = 'закладывает взрывчатку: ' + R.name; b.av.held = null; this.face(b, w);
+        yield* this.wait(1.2, 'закладывает заряд');
+        if (b.hp <= 0 || over()) return false;
+        if (!this.act(b, { type: 'bomb', x: at[0] - dx * 0.5, y: b.av.pos.y, z: at[2] - dz * 0.5 })) return false;
+        b.blasts = (b.blasts || 0) + 1;
+        if (R.me) this.say(`💣 ${b.name} заложил взрывчатку у твоего дома! Отойди`);
+        yield* this.hide(b, P, k);
+        continue;
       }
       const part = B.weakPart(w), id = w.id;
       b.doing = `ломает ${part === 'door' ? 'дверь' : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
@@ -164,6 +199,44 @@ export const Raids = {
     // незапертую дверь открывает рукой
     if (w?.door && !w.door.open) { this.act(b, { type: 'bDoor', id: w.id }); yield* this.wait(0.35); }
     return b.hp > 0;
+  },
+  // Горящий заряд рядом с точкой p
+  fuse(p) { return this.world.auth.bombs.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < HIDE - 0.5 && Math.abs(q.y - p.y) < 6); },
+  // Отбежать от заряда на улицу тем же путём, переждать взрыв (и пока wait() велит) и вернуться
+  *hide(b, P, k, wait = () => false) {
+    const [x, , z] = P.out, s = P.steps[0], l = Math.hypot(x - s.at[0], z - s.at[2]) || 1, p = b.av.pos;
+    b.doing = 'отбегает от взрывчатки'; b.av.held = b.arms;
+    const back = P.steps.slice(0, k).reverse().flatMap((q) => [q.to, q.at]);
+    if (back.length) yield* this.trek(b, [...back, P.out], true);
+    b.indoor = false;
+    if (b.hp > 0) yield* this.walk(b, x + (x - s.at[0]) / l * HIDE, z + (z - s.at[2]) / l * HIDE, 1.5);
+    b.doing = 'ждёт взрыва';
+    const burning = () => this.world.auth.bombs.some((q) => Math.hypot(q.x - s.at[0], q.z - s.at[2]) < 14);
+    for (let t = 0; b.hp > 0 && t < 40 && (burning() || wait()); t++) { this.face(b, { x: s.at[0], z: s.at[2] }); yield* this.wait(0.5, 'ждёт взрыва'); }
+    if (b.hp <= 0) return;
+    yield* this.wait(0.6, 'ждёт взрыва');
+    if (Math.hypot(P.out[0] - p.x, P.out[2] - p.z) > 1.6) yield* this.walk(b, P.out[0], P.out[2], 1.4);
+    b.indoor = true;
+    if (k && b.hp > 0) yield* this.trek(b, P.steps.slice(0, k).flatMap((q) => [q.at, q.to]), true);
+  },
+  // Увидел чужой горящий заряд — прочь от него
+  *dodge(b, q) {
+    b.busy = true; b.doing = 'убегает от взрывчатки';
+    for (let t = 0, bad = 0; t < 6 && b.hp > 0 && this.fuse(b.av.pos); t += 1 / 30) if (!(yield* this.toward(b, q, true, true)) && ++bad > 20) return;
+    yield* this.wait(1.5, 'ждёт взрыва');
+  },
+  // Сделать заряд: пыль и Глубы копят в сундуке. false — пока не из чего
+  *brew(b) {
+    const cost = RULES.recipes.charge.cost, short = () => Object.keys(cost).some((id) => (b.inv[id] || 0) < cost[id]);
+    if ((b.inv.charge || 0) >= 2 || Object.keys(cost).some((id) => this.total(b, id) < cost[id])) return false;
+    if (short() && (b.away > this.world.now() || !(yield* this.fetch(b, cost)))) return false;
+    if (short() || b.hp <= 0) return true;
+    b.busy = true; b.doing = 'делает взрывчатку'; b.av.held = 'hammer';
+    yield* this.wait(4, 'делает взрывчатку');
+    if (short() || b.hp <= 0) return true;
+    for (const id in cost) b.inv[id] -= cost[id];
+    b.inv.charge = (b.inv.charge || 0) + 1;
+    return true;
   },
   // Обчистить сундук
   *rob(b, R, box) {

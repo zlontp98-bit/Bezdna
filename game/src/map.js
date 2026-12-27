@@ -435,6 +435,8 @@ export class GameMap {
       items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
     };
     for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
+    // шаги противников рядом (footsteps.js): значок с той стороны, где идут; ярче — ближе
+    for (const h of this.heard || []) items.push({ a: h.a, html: STEP, key: 's' + h.id, mark: true, step: true, k: h.k, col: '#0000', icon: STEP_ICON });
     const html = [], pos = [];
     for (const it of items) {
       let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
@@ -442,7 +444,7 @@ export class GameMap {
       if (off && !it.mark) continue;
       // метка за краем — маленький значок у края полоски
       html.push(it.key + (off ? (x < 0 ? '<' : '>') : ''));
-      pos.push([off ? { html: `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%']);
+      pos.push([off ? { html: it.step ? STEP : `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%', it.step ? it.k : 1]);
     }
     const sig = html.join('|');
     if (sig !== this.cSig) { this.cSig = sig; this.cIn.innerHTML = pos.map(([it]) => it.html).join(''); }
@@ -450,8 +452,13 @@ export class GameMap {
     for (let i = 0; i < pos.length; i++) {
       const el = kids[i]; if (!el) break;
       el.style.transform = `translateX(${pos[i][1].toFixed(1)}px) translateX(${pos[i][2]})`;
+      if (pos[i][3] !== 1) el.style.opacity = pos[i][3].toFixed(2);
     }
   }
 }
+
+// значок шагов: два следа босых ног
+const STEP_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="#fff"><ellipse cx="8" cy="9" rx="3" ry="4.6" transform="rotate(-12 8 9)"/><circle cx="6.2" cy="3.1" r="1"/><circle cx="8.6" cy="2.6" r="1"/><circle cx="10.6" cy="3.6" r=".9"/><ellipse cx="16" cy="16" rx="3" ry="4.6" transform="rotate(12 16 16)"/><circle cx="13.6" cy="10.4" r=".9"/><circle cx="15.6" cy="9.6" r="1"/><circle cx="18" cy="10.2" r="1"/></g></svg>';
+const STEP = `<span class="cStep">${STEP_ICON}</span>`;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
