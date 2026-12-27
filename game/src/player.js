@@ -19,6 +19,7 @@ const _lp = new THREE.Vector3();
 // это будущие слоты брони и скинов. Цвет тела — параметр.
 export const SKIN_COLORS = [0xff7a52, 0xffc93a, 0xa3dc4c, 0x58d3ae, 0x6fb1ff, 0xb48bff, 0xff8fc0, 0xf1ece0];
 
+const LOOK_ARM = -2.5;   // рука у глаза, когда герой смотрит в подзорную трубу
 export function buildModel(look) {
   const M = heroMaterial();
   const skin = new THREE.Color(look.color);
@@ -164,6 +165,12 @@ export function buildModel(look) {
     t.visible = false;
     armR.add(t);
     if (id === 'crossbow') t.position.set(-0.06, -0.41, 0.05);
+    // труба опущена вниз вдоль руки, а с поднятой рукой (LOOK_ARM) смотрит ровно вперёд
+    if (id === 'spyglass') {
+      const ahead = new THREE.Vector3(0, Math.sin(LOOK_ARM), Math.cos(LOOK_ARM));
+      t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ahead);
+      t.position.addScaledVector(ahead, 0.18).add(new THREE.Vector3(0, -0.06, 0));   // держит за глазок, стекло перед глазом
+    }
     tools[id] = t;
     // тот же инструмент за спиной, пока руки заняты
     const b = heldMesh(id, M);
@@ -1700,6 +1707,8 @@ export class Player {
       // рука уходит за плечо и возвращается
       const k = Math.sin(Math.PI * Math.min(1, this.drawK));
       m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
+    } else if (this.drawn === 'spyglass' && this.looking) {
+      m.armR.rotation.x = LOOK_ARM; m.armR.rotation.z = -0.1;
     } else if (this.drawn === 'crossbow') {
       // держит двумя руками перед собой; отдача чуть подбрасывает
       const kick = 0.35 * (this.shotT || 0);
