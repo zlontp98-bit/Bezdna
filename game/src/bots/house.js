@@ -88,7 +88,7 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
   const front = entry(name, at, y, mirror).way.at(-2).door, first = findPiece(doors, front);
   add(0, ...[...frame, ...low].map((p) => ({ p })), { on: first, what: 'door' }, { p: put('heart', T[0], T[1], 0) });
   add(0, ...lid.map((p) => ({ p })), ...doors.filter((p) => p !== first).map((on) => ({ on, what: 'door' })));
-  if (lock) add(0, ...doors.map((on) => ({ on, what: 'lock' })));
+  if (lock) add(1, ...doors.map((on) => ({ on, what: 'lock' })));   // замки железные: на них металл копят уже под крышей
   const stone = (stage, list) => {
     const w = list.filter((p) => p.t === 'wall'), weak = flaw >= 0 && w.length ? w[flaw % w.length] : null;
     if (tier > 1) add(stage, ...list.filter((p) => p !== weak && (B.isCell(p.t) || B.isWall(p.t))).map((on) => ({ on, g: 2 })));

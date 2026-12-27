@@ -151,7 +151,7 @@ export class Bots {
     const [c] = group, T = TRAITS[c.trait] || TRAITS.gatherer, list = TEAM_HOUSES[Math.min(3, group.length)] || T.houses;
     const H = {
       id: c.id, name: c.team || c.name, T, spot, mates: [], house: PLANS[s.house] ? s.house : list[(this.rnd() * list.length) | 0], mirror: s.mirror ?? this.rnd() < 0.5,
-      flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), open: s.open || 0, study: s.study || 0, denials: 0, pause: 0, full: false, builder: null, guest: null,
+      flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), open: s.open || 0, known: s.known || (s.study ? ['charge'] : []), denials: 0, pause: 0, full: false, builder: null, guest: null,
     };
     this.plan(H);
     this.bases.push(H);
@@ -658,9 +658,11 @@ export class Bots {
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
+      // на изучение нужны Глуб — чаще ходит к бочкам
+      const want = (b.archer && !this.knows(b, 'crossbow')) || (b.T.raid && this.raids && !this.knows(b, 'charge')) ? 0.24 : 0.12;
       // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало
       const free = build ? 0.35 : 1;
-      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next?.stage === 0 ? 0 : next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
+      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next?.stage === 0 ? 0 : next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + want) * free ? 'scavenge' : '';
       b.busy = !!what;
       if (!build && this.rnd() < 0.05 && !H.guest) { yield* this.homey(b); continue; }
       if (what) { yield* this[what](b); continue; }
@@ -1264,7 +1266,7 @@ export class Bots {
       list[b.id] = { inv: b.inv, hp: Math.round(Math.max(1, b.hp)), deaths: b.deaths, pos: b.hp > 0 ? [p.x, p.y, p.z].map((v) => +v.toFixed(2)) : undefined };
     }
     const bases = {};
-    for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, study: H.study };
+    for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, known: H.known };
     this.store.set('bezdna.bots', JSON.stringify({ v: 2, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
     this.world.saveNow();
   }

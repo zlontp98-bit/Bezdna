@@ -59,8 +59,8 @@ export const PIECES = {
 // не детали, а то, что ставится на деталь
 export const ADDONS = {
   door: { name: 'Дверь', icon: '🚪', on: ['doorway', 'hatch'], cost: { log: 4 } },
-  bars: { name: 'Решётка', icon: '▦', on: ['window'], cost: { log: 2 } },
-  lock: { name: 'Замок', icon: '🔒', cost: { stone: 3 } },
+  bars: { name: 'Решётка', icon: '▦', on: ['window'], cost: { metal: 4 } },
+  lock: { name: 'Замок', icon: '🔒', cost: { metal: 2 } },
 };
 export const addonFits = (id, p) => (id === 'lock' ? !!p.door && !p.door.lock : ADDONS[id].on.includes(p.t) && !p[id]);
 export const WALLS = new Set(['wall', 'doorway', 'window', 'arch', 'half', 'low']);
