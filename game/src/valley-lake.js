@@ -24,7 +24,10 @@ function stone(R, x, y, z, s) {
 }
 // Все камни: [треугольники, размер]. ground(x, z) — пол долины. Большие стоят группами: вокруг крупного — помельче и галька.
 export function lakeStones(ground) {
-  const R = rng(5150), out = [], add = (x, z, s, sink = 0.3) => { const y = ground(x, z); if (y !== null) out.push([stone(R, x, y + s * (0.55 - sink), z, s), s]); };
+  const R = rng(5150), out = [], add = (x, z, s, sink = 0.3) => {   // на склоне сажаем по нижнему краю, чтобы бок не висел
+    const q = s * 0.8, y = min(...[[0, 0], [q, 0], [-q, 0], [0, q], [0, -q]].map(([u, v]) => ground(x + u, z + v)));
+    out.push([stone(R, x, y + s * (0.55 - sink), z, s), s]);
+  };
   const group = (x, z, s, n, clear = () => true) => {
     add(x, z, s);
     for (let i = 0, a = R() * TAU; i < n; i++, a += 0.9 + R() * 1.6) {

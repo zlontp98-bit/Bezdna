@@ -5,7 +5,7 @@ import * as T from '../game/vendor/three.min.js';
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
 const { clear } = await import('../game/src/bots/archer.js');
-const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
+const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld, nearLake } = await import('../game/src/underworld.js');
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { groveLayout, registerGrove } = await import('../game/src/grove.js');
 const { planValley } = await import('../game/src/valley-trees.js');
@@ -177,6 +177,17 @@ test('Соседи со старой версии переезжают: стар
   assert.ok(next.world.auth.base.pieces.some((p) => p.by === c.id && p.t === 'heart'));
   assert.equal(bots.total(b, 'glub'), 9); assert.equal(b.inv.stash, undefined);
   assert.ok(Object.values(b.inv).every((n) => n >= 0));
+});
+
+test('Дом бота стоял там, где теперь озеро: бот переезжает на сушу, вещи с ним', () => {
+  const g = game([]), A = g.world.auth, c = { ...SERVERS[1].cast[3] }, x = UW.CX - 88, z = UW.CZ + 80, y = uwGround(x, z);
+  for (let k = 0; k < 20; k++) A.base.pieces.push({ id: 'o' + k, t: 'wall', g: 1, x, y, z, r: 0, by: c.id });
+  A.save();
+  g.data.set('bezdna.bots', JSON.stringify(JSON.stringify({ v: 2, at: g.clock.t, bases: { [c.id]: { spot: { x, z, r: 0 }, house: 'hut' } }, list: { [c.id]: { inv: { glub: 9 }, hp: 100 } } })));
+  const next = game([c], g.data), bots = next.start(), b = bots.list[0];
+  assert.ok(!nearLake(b.home.spot.x, b.home.spot.z, 9));
+  assert.ok(!next.world.auth.base.pieces.some((p) => String(p.id).startsWith('o')));
+  assert.equal(bots.total(b, 'glub'), 9);
 });
 
 test('Бот ломает бочку: добыча его, в задание игрока не засчитана', async () => {
