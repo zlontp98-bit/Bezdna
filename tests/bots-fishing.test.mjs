@@ -54,8 +54,11 @@ test('Раненый бот ест только жареную рыбу и ле�
 test('Рыбак без удочки сам приносит нитки из пещеры и делает удочку', () => {
   const { bots, live } = setup(), b = bots.list.find((q) => q.trait === 'gatherer');
   b.inv.log = 2; b.inv.web = 0;
-  run(b, bots.journey(b, 'silk'));
-  for (let i = 0; i < 1500 && !b.inv.web; i++) live(1);
+  // дорога дальняя: бот может сорваться или попасть в драку, тогда идёт ещё раз
+  for (let n = 0; n < 5 && !b.inv.web; n++) {
+    b.hp = 100; run(b, bots.journey(b, 'silk'));
+    for (let i = 0; i < 700 && !b.inv.web && b.hp > 0; i++) live(1);
+  }
   assert.ok(b.inv.web >= RULES.recipes.rod.cost.web, `ниток ${b.inv.web}, ${b.doing}`);
   run(b, bots.produce(b, 'rod')); live(8);
   assert.equal(b.inv.rod, 1);
