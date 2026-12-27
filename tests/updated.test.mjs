@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isUpdated, UpdateNotice } from '../game/src/updated.js';
+import { isUpdated, newsSince, UpdateNotice } from '../game/src/updated.js';
 
 const memory = (init = {}) => {
   const m = new Map(Object.entries(init));
@@ -27,4 +27,12 @@ test('старый игрок без отметки видит окно, пок�
   assert.equal(n.fresh, true);
   n.remember();
   assert.equal(new UpdateNotice(raw, 'a').fresh, false);
+});
+
+test('в списке только то, что вышло после виденной версии', () => {
+  const news = 'gfedcba'.split('').map((v) => ({ v, text: [v + '1', v + '2'] }));
+  assert.deepEqual(newsSince(news, 'e'), ['g1', 'g2', 'f1', 'f2']);
+  assert.deepEqual(newsSince(news, 'g'), []);
+  assert.equal(newsSince(news, 'старая').length, 10);
+  assert.deepEqual(newsSince(null, 'a'), []);
 });
