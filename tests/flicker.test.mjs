@@ -7,6 +7,18 @@ globalThis.location ??= { search: '', hash: '' };
 globalThis.Image ??= class {};
 const { pieceParts } = await import('../game/src/base.js');
 
+// второй дом рядом: в нём остальные детали
+function more(a) {
+  const X = 20, TR = 3 / (2 * Math.sqrt(3)), k = [[0.75, TR / 2, Math.PI / 3], [-0.75, TR / 2, -Math.PI / 3]], cz = 4.5 + TR;
+  const cells = [[0, 0], [3, 0], [0, 3], [3, 3]];
+  return [
+    ...cells.map(([x, z]) => a('fnd', X + x, 1, z)), a('steps', X, 1, -3, Math.PI), a('arch', X, 1, -1.5), a('wall', X + 3, 1, -1.5), a('wall', X + 3, 1, 4.5), a('arch', X, 1, 4.5),
+    ...[0, 3].flatMap((z) => [a('wall', X - 1.5, 1, z, Q), a('window', X + 4.5, 1, z, Q)]), a('ustairs', X, 1, 3), a('spiral', X + 3, 1, 3),
+    a('hatch', X + 3, 4, 0, 0, { door: { open: false, lock: { auth: [] } } }), a('hatch', X, 4, 0, 0, { door: { open: true } }),
+    a('tfnd', X, 1, cz), a('tfloor', X, 4, cz), a('troof', X, 7, cz), ...k.flatMap(([x, z, r]) => [a('window', X + x, 1, cz + z, r), a('low', X + x, 4, cz + z, r), a('wall', X + x, 5.5, cz + z, r)]),
+    ...[-1.5, 4.5].flatMap((z) => [0, 3].flatMap((x) => [a('half', X + x, 4, z), a('low', X + 6 + x, 4, z)])), a('roof', X, 5.5, 0), a('roof', X + 3, 5.5, 0), a('roof', X, 5.5, 3, Math.PI), a('roof', X + 3, 5.5, 3, Math.PI),
+  ];
+}
 const Q = Math.PI / 2, AX = [0, 1, 2];
 function house(g, open) {
   let n = 0;
@@ -17,12 +29,14 @@ function house(g, open) {
     a('wall', 4.5, 1, 0, Q), a('window', 4.5, 1, 3, Q), a('wall', 0, 1, 4.5), a('wall', 3, 1, 4.5), a('doorway', 1.5, 1, 0, Q),
     a('floor', 0, 4, 0), a('floor', 3, 4, 0), a('floor', 0, 4, 3), a('roof', 0, 7, 0), a('roof', 3, 7, 0), a('roof', 3, 7, 3, 2 * Q), a('stairs', 3, 1, 3),
     a('wall', 0, 4, -1.5), a('wall', -1.5, 4, 0, Q), a('doorway', 1.5, 4, 0, Q), a('window', 0, 4, 1.5),
+    // новые детали: ступени, треугольный эркер под шатром, люк, лестницы, арка, перила, полстены под крышей
+    ...more(a),
   ];
 }
 // Треугольники деталей и закрытые прямые коробки (за ними ничего не видно)
 function read(pieces) {
   const tris = [], boxes = [];
-  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C } } } of pieceParts(p, null)) {
+  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C } } } of pieceParts(p, null, pieces)) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join();
     A.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
     if (A.length === 108 && A.every((v, i) => Math.min(v - lo[i % 3], hi[i % 3] - v) < 1e-3)) boxes.push({ lo, hi });
@@ -52,14 +66,15 @@ function fights(pieces) {
       const x = AX.map((m) => a.P[0][m] + (a.P[1][m] - a.P[0][m]) * u / N + (a.P[2][m] - a.P[0][m]) * v / N);
       if (inside(b, x) && !hidden(AX.map((m) => x[m] + a.n[m] * 0.006))) seen++;
     }
-    if (seen) found.push({ pair: `${a.t}+${b.t} ${a.n.map((v) => v.toFixed(1))}`, area: a.area * seen / all });
+    if (seen) found.push({ pair: `${a.t}+${b.t} ${a.n.map((v) => v.toFixed(1))} d${a.d.toFixed(2)}`, area: a.area * seen / all });
   }
   return found;
 }
 
+const top = (list) => { const m = {}; for (const f of list) m[f.pair] = (m[f.pair] || 0) + f.area; return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => k + ' = ' + v.toFixed(3)).join('; '); };
 test('Доски и камни дома не мигают: видимых граней в одной плоскости нет', () => {
-  for (const g of [1, 2]) for (const open of [false, true]) {
+  for (const g of [1, 2, 3]) for (const open of [false, true]) {
     const list = fights(house(g, open)), area = list.reduce((n, f) => n + f.area, 0);
-    assert.ok(area < 0.05, `уровень ${g}: ${area.toFixed(3)} м² — ${[...new Set(list.map((f) => f.pair))].join(', ')}`);
+    assert.ok(area < 0.05, `уровень ${g}: ${area.toFixed(3)} м² — ${top(list)}`);
   }
 });
