@@ -75,7 +75,7 @@
     box-shadow:0 8px 36px #06132166; font:500 15px/1.35 system-ui,sans-serif;
   }
   #panel:not([hidden]) {display:flex;flex-direction:column;}
-  #panel[hidden], #panelShade[hidden], #toGrove[hidden] {display:none!important;}
+  #panel[hidden], #panelShade[hidden], #toGrove[hidden], #stuck[hidden], #admin[hidden] {display:none!important;}
   #panelShade {position:absolute;inset:0;width:100%;height:100%;background:#09142170;z-index:11;border:0;}
   #panel .panelHead,#panel footer {flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;background:linear-gradient(105deg,#313952,#204151);}
   #panel .panelHead {border-bottom:1px solid #385065;}
@@ -99,6 +99,7 @@
   .levels.muted {opacity:.62;}
   #settingsDialog small {font:13px/1.4 system-ui,sans-serif;color:#c6dfdd;}
   #panel .settingLine strong {color:#acdcd9;font-weight:600;}
+  #adminTip {margin:0 0 6px;font-size:13px;line-height:1.35;color:#9fb4c0;}
   .switchTrack {width:36px;height:20px;border-radius:12px;background:#576979;padding:3px;box-sizing:border-box;}
   .switchTrack::before {content:'';display:block;width:14px;height:14px;border-radius:50%;background:#f1f6f5;}
   [aria-pressed=true]>.switchTrack {background:#479690;}
@@ -333,6 +334,8 @@
     <div class="panelScroll">
       <button id="toGrove" hidden class="settingLine">К роще у луча</button>
       <button id="stuck" hidden class="settingLine">Застрял — вернуться в лагерь</button>
+      <button id="admin" class="settingLine" aria-pressed="false"><span>Режим админа</span><span class="switchTrack" aria-hidden="true"></span></button>
+      <p id="adminTip">Ты бессмертен, а крафт, изучение и стройка бесплатны. Всё полученное останется в этом мире.</p>
       <h3>Изображение</h3>
       <fieldset><legend>Качество графики</legend>
         <div class="seg"><button data-q="low">Лёгкая</button><button data-q="auto">Авто</button><button data-q="high">Чёткая</button></div>

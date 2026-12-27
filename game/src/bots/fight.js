@@ -153,6 +153,7 @@ export const Fights = {
     const W = weapon(b.arms), p = b.av.pos, hero = foe === this.hero;
     b.war = { foe, run: false }; b.busy = true; b.av.held = b.arms;
     b.doing = 'дерётся: ' + foe.name;
+    const calm = () => { if (!hero || !this.hero.god?.()) bored = 0; };   // бессмертного бьёт 20 секунд и бросает
     let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0, dodge = null;
     while (b.hp > 0 && !this.over(foe)) {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
@@ -174,13 +175,13 @@ export const Fights = {
       if (d > (bow ? SHOT.far : 34) || bored > 20 || dy > (bow ? SHOT.high : 9)) break;   // убежал или не достать
       if (bow && d > SHOT.near) {
         const hits = b.hits;
-        if (yield* this.snipe(b, foe)) { stuck = 0; if (b.hits !== hits) bored = 0; continue; }
+        if (yield* this.snipe(b, foe)) { stuck = 0; if (b.hits !== hits) calm(); continue; }
       } else b.av.held = b.arms;
       // втроём на одного не бьют: третий ждёт в стороне
       const queue = this.list.filter((c) => c.war?.foe === foe && !c.war.run).indexOf(b) > 1;
       if (d < W.reach * 0.85 && dy < 1.8 && !queue) {
         stuck = 0;
-        if (cd <= 0) { cd = 0.6 + this.rnd() * (0.4 + b.T.clumsy * 0.5); if (yield* this.lunge(b, foe, W)) bored = 0; continue; }
+        if (cd <= 0) { cd = 0.6 + this.rnd() * (0.4 + b.T.clumsy * 0.5); if (yield* this.lunge(b, foe, W)) calm(); continue; }
         // между ударами ходит боком и чуть отступает
         if (b.frozen > 0.3 || this.rnd() < 0.02) { side = -side; b.frozen = 0; }
         yield* this.circle(b, q, d, side);
