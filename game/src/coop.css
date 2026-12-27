@@ -29,6 +29,13 @@
   background:#ffda8326; border:1px solid #ffda8388; font-weight:700; text-align:left; }
 .coopList button small { margin-left:auto; font-weight:400; opacity:.75; }
 .coopList:has(button) li { padding:0; background:none; }
+.coopSwitch { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:52px; margin:12px 0; padding:6px 12px; border-radius:10px; background:#ffffff12; cursor:pointer; }
+.coopSwitch small { display:block; opacity:.65; }
+#coopDialog .coopSwitch input { appearance:none; flex:none; width:50px; min-width:0; height:28px; min-height:0; padding:0; border:0; margin:0; border-radius:14px; background:#ffffff2b; position:relative; transition:background .15s; }
+#coopDialog .coopSwitch input::after { content:''; position:absolute; left:3px; top:3px; width:22px; height:22px; border-radius:50%; background:#f3f7f8; transition:transform .15s; }
+#coopDialog .coopSwitch input:checked { background:#e8583c; }
+#coopDialog .coopSwitch input:checked::after { transform:translateX(22px); }
+#coopDialog .coopSwitch input:focus-visible { outline:2px solid #ffda83; outline-offset:2px; }
 .coopManual { display:flex; gap:8px; margin-top:12px; }
 .coopManual .mbtn { flex:0 0 96px !important; height:44px !important; }
 #coopErr { margin:12px 0 0; padding:8px 12px; border-radius:10px; background:#ff6b5b2e; border:1px solid #ff8b7b66; color:#ffd9d2; }
