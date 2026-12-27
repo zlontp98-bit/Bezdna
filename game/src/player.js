@@ -5,7 +5,7 @@ import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climb
 // лазание: и по глыбам, и по стенам шахт
 const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockAt, fieldTop);
 const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, rockAt);
-import { part, merge, T, propMaterial } from './flora.js';
+import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
@@ -20,7 +20,7 @@ const _lp = new THREE.Vector3();
 export const SKIN_COLORS = [0xff7a52, 0xffc93a, 0xa3dc4c, 0x58d3ae, 0x6fb1ff, 0xb48bff, 0xff8fc0, 0xf1ece0];
 
 export function buildModel(look) {
-  const M = propMaterial();
+  const M = heroMaterial();
   const skin = new THREE.Color(look.color);
   const dark = skin.clone().multiplyScalar(0.72).getHex();
   const belly = skin.clone().lerp(new THREE.Color(0xfff6e0), 0.72).getHex();
