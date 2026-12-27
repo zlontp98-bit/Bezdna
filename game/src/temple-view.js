@@ -75,10 +75,11 @@ export function buildTemple(scene, seals) {
     a.roof = roof;
     return a;
   }
-  function wall(c, x, base, z, w, h, d, roof) {
-    box(c, x, base, z, w, h, d);
-    return solid(x, base, z, w, h, d, roof);
+  function wall(c, x, base, z, w, h, d, roof, ry = 0) {
+    box(c, x, base, z, w, h, d, ry);
+    return solid(x, base, z, w, h, d, roof, ry);
   }
+  const drum = (x, base, z, r, h, climb = false) => addCyl(UW.CX + x, UW.CZ + z, r, Y + base + h, Y + base, climb);
   const pick = (...list) => list[Math.floor(rng() * list.length)];
 
   // ---- зелень и обломки ----
@@ -146,14 +147,14 @@ export function buildTemple(scene, seals) {
     line(ax, line0, m - 1.6, m + 1.6, y + 5.5, y + STOREY, th, true);
     // Подоконник, скруглённый верх и остатки каменного переплёта.
     const [x, z] = at(ax, m, line0);
-    box(pale, x, y + 1.1, z, ax === 'x' ? 3.7 : 1.6, 0.22, ax === 'x' ? 1.6 : 3.7);
+    wall(pale, x, y + 1.1, z, ax === 'x' ? 3.7 : 1.6, 0.22, ax === 'x' ? 1.6 : 3.7);
     for (const s of [-1, 1])
       for (let k = 0; k < 2; k++) {
         const [u, v] = at(ax, m + s * (1.4 - k * 0.5), line0);
         const w = 0.5 + k * 0.5;
-        box(slate, u, y + 4.6 + k * 0.45, v, ax === 'x' ? w : 1.05, 0.9 - k * 0.45, ax === 'x' ? 1.05 : w);
+        wall(slate, u, y + 4.6 + k * 0.45, v, ax === 'x' ? w : 1.05, 0.9 - k * 0.45, ax === 'x' ? 1.05 : w, true);
       }
-    if (rng() < 0.6) box(slate, x, y + 1.3, z, 0.26, 4.2, 0.26);
+    if (rng() < 0.6) wall(slate, x, y + 1.3, z, 0.26, 4.2, 0.26);
     if (rng() < 0.5) creeper(...at3(ax, m + rng() * 2 - 1, y + 1.2, line0, 0.85), 1.5 + rng() * 2.6);
     garden(x, y + 1.35, z, 1.4, 2);
   }
@@ -177,8 +178,9 @@ export function buildTemple(scene, seals) {
   }
   // Круглая колонна от пола до потолка или обломок.
   function column(x, z, y, h, r = 0.95, whole = true) {
-    addCyl(UW.CX + x, UW.CZ + z, r, Y + y + h, Y + y, !whole);
-    box(slate, x, y, z, r * 2.7, 0.4, r * 2.7);
+    drum(x, y, z, r, h, !whole);
+    wall(slate, x, y, z, r * 2.7, 0.4, r * 2.7);
+    drum(x, y, z, r * 1.17, 0.8);
     draw(cone, jade, x, y + 0.6, z, r * 1.22, 0.4, r * 1.22);
     draw(round, gold, x, y + 0.85, z, r * 1.12, 0.1, r * 1.12);
     const top = whole ? h - 0.9 : h,
@@ -187,7 +189,8 @@ export function buildTemple(scene, seals) {
     for (let j = 0; j < n; j++) draw(cone, j % 3 === 1 ? stone : pale, x, y + 0.9 + (j + 0.5) * d, z, r * (1 - 0.02 * j), d - 0.05, r * (1 - 0.02 * j), rng());
     if (whole) {
       draw(cone, jade, x, y + h - 0.68, z, r * 1.3, 0.4, r * 1.3, 0, 0, PI);
-      box(pale, x, y + h - 0.5, z, r * 2.6, 0.5, r * 2.6);
+      drum(x, y + h - 0.88, z, r * 1.2, 0.4);
+      wall(pale, x, y + h - 0.5, z, r * 2.6, 0.5, r * 2.6, true);
     } else {
       draw(pebble, pale, x, y + h - 0.1, z, r * 0.9, 0.3, r * 0.85, rng() * 6);
       garden(x, y + h, z, r * 1.6, 3);
@@ -210,6 +213,12 @@ export function buildTemple(scene, seals) {
   // ---- цоколь, лестница, пол ----
   for (let i = 0; i < 8; i++)
     for (let j = 0; j < 8; j++) solid(-28 + i * 8, -4, -28 + j * 8, 8, 4, 8);
+  for (const s of [-1, 1])
+    for (const ax of ['x', 'z']) {
+      const [x, z] = at(ax, 0, s * 31.7);
+      solid(x, -4, z, ax === 'x' ? 64.4 : 1, 3.5, ax === 'x' ? 1 : 64.4);
+      solid(x, -0.5, z, ax === 'x' ? 64.9 : 1.5, 0.5, ax === 'x' ? 1.5 : 64.9);
+    }
   for (const s of [-1, 1])
     for (let k = 0; k < 16; k++) {
       const u = -30 + k * 4;
@@ -261,7 +270,7 @@ export function buildTemple(scene, seals) {
           if (yard) {
             // Карниз двора, перила с проломами и плети.
             const [ex, ez] = [x + a * 4, z + b * 4];
-            box(pale, ex, y - 0.9, ez, a ? 0.7 : 8, 0.5, a ? 8 : 0.7);
+            wall(pale, ex, y - 0.9, ez, a ? 0.7 : 8, 0.5, a ? 8 : 0.7, true);
             box(gold, ex + a * -0.02, y - 1.02, ez + b * -0.02, a ? 0.5 : 8, 0.12, a ? 8 : 0.5);
             for (let k = 0; k < 4; k++) {
               if (rng() < 0.3) continue;
@@ -353,7 +362,7 @@ export function buildTemple(scene, seals) {
               u = m - 3.2 + 6.4 * t;
             const [x, z] = at(ax, u, side * 16.9);
             const y = s * STOREY + 4.15 + up;
-            box(q % 2 ? pale : stone, x, y, z, ax === 'x' ? 0.68 : 0.9, (s + 1) * STOREY - 0.6 - y, ax === 'x' ? 0.9 : 0.68);
+            wall(q % 2 ? pale : stone, x, y, z, ax === 'x' ? 0.68 : 0.9, (s + 1) * STOREY - 0.6 - y, ax === 'x' ? 0.9 : 0.68, true);
           }
         }
   // Внутренние столбы галерей держат стыки плит.
@@ -382,10 +391,10 @@ export function buildTemple(scene, seals) {
         // Не загораживаем вход и лестницы.
         if ((z === 0 && (x === 24 ? s !== 1 : x === -24 && s === 0)) || (x === 0 && ((s === 0 && z === -24) || (s === 1 && z === 24)))) continue;
         solid(x, y, z, 1.1, h, 1.1);
-        box(slate, x, y, z, 1.7, 0.45, 1.7);
+        wall(slate, x, y, z, 1.7, 0.45, 1.7);
         box(rng() < 0.5 ? stone : pale, x, y + 0.45, z, 1.1, h - 0.45, 1.1);
         if (full) {
-          box(pale, x, y + h - 0.7, z, 1.8, 0.7, 1.8);
+          wall(pale, x, y + h - 0.7, z, 1.8, 0.7, 1.8, true);
           box(gold, x, y + h - 0.85, z, 1.3, 0.12, 1.3);
           if (rng() < 0.3) draw(gem, 0xff9859, x + (x > 0 ? -0.72 : 0.72), y + 3.1, z, 0.16, 0.42, 0.16, 0, 0.85);
         } else garden(x, y + h, z, 1, 3);
@@ -420,12 +429,12 @@ export function buildTemple(scene, seals) {
   ])
     body(cone, pale, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(PI / 2, 0, turn)), new THREE.Vector3(1.2, 3.4, 1.2)), 0.2);
   box(gold, 31.95, 12.75, 0, 0.3, 0.24, 17);
-  box(jade, 31.5, 13, 0, 1.4, 1.1, 18);
+  wall(jade, 31.5, 13, 0, 1.4, 1.1, 18, true);
   for (let r = 0; r < 8; r++) {
     const w = 15.6 - r * 1.75,
       right = r < 2 ? w : min(w, 9.5 - r * 0.9 + rng() * 1.4);
     line('z', 31.4, -w, right, 14 + r, 15 + r, 1.3);
-    box(r % 2 ? pale : gold, 31.5, 14.8 + r, -w + 0.35, 1.7, 0.22, 1);
+    wall(r % 2 ? pale : gold, 31.5, 14.8 + r, -w + 0.35, 1.7, 0.22, 1);
     garden(31.4, 15 + r, right - 0.6, 1.2, 2);
   }
   crest(32.15, 17.9, 0, 2.6);
@@ -437,23 +446,23 @@ export function buildTemple(scene, seals) {
       y = -1.85;
     wall(slate, x, y - 0.6, z, 6.4, 1.6, 5.4);
     box(gold, x, y + 0.86, z, 6.5, 0.18, 5.5);
-    solid(x - 0.6, y + 1, z, 4.2, 6.4, 4);
-    box(granite, x - 1.3, y + 1, z, 2.8, 2.4, 4.2);
+    wall(granite, x + 0.9, y + 1, z, 2.6, 2.3, 1.4);
+    wall(granite, x - 1.3, y + 1, z, 2.8, 2.4, 4.2);
     for (const s of [-1, 1]) {
-      box(granite, x + 0.9, y + 2.3, z + s * 1.05, 3.4, 1.25, 1.35);
-      box(granite, x + 2.1, y + 1, z + s * 1.05, 1.2, 2, 1.3);
-      draw(cone, granite, x - 0.9, y + 5.1, z + s * 1.75, 0.55, 2.7, 0.55, 0, 0, -0.18);
-      box(granite, x + 0.5, y + 3.5, z + s * 1.35, 2.6, 0.62, 0.72);
+      wall(granite, x + 0.9, y + 2.3, z + s * 1.05, 3.4, 1.25, 1.35);
+      wall(granite, x + 2.1, y + 1, z + s * 1.05, 1.2, 2, 1.3);
+      body(cone, granite, T(x - 0.9, y + 5.1, z + s * 1.75, 0.55, 2.7, 0.55, 0, -0.18), 0.2);
+      wall(granite, x + 0.5, y + 3.5, z + s * 1.35, 2.6, 0.62, 0.72);
     }
-    draw(cone, granite, x - 1.2, y + 4.8, z, 1.55, 3.2, 1.7);
+    body(cone, granite, T(x - 1.2, y + 4.8, z, 1.55, 3.2, 1.7), 0.2);
     box(jade, x - 0.4, y + 4.9, z, 1.6, 0.5, 2.4);
     crest(x + 0.44, y + 5.6, z, 0.55);
     const [hx, hy, hz, tilt] = side < 0 ? [x - 1, y + 7.3, z, 0] : [x + 5, y + 0.75, z - 2.5, 1.2];
-    draw(block, granite, hx, hy, hz, 2, 2.2, 1.9, side < 0 ? 0 : 0.8, 0, tilt);
+    body(block, granite, T(hx, hy, hz, 2, 2.2, 1.9, side < 0 ? 0 : 0.8, tilt), 0.2);
     if (side < 0) {
       draw(gem, gold, hx, hy + 1.5, hz, 0.5, 1.1, 1.1);
       for (const s of [-1, 1]) draw(gem, light, hx + 1.0, hy + 0.15, hz + s * 0.4, 0.09, 0.14, 0.24, 0, 0.95);
-    } else solid(hx, hy - 1, hz, 1.8, 1.9, 1.8);
+    }
     garden(x - 1, y + 6.2, z, 3, 7);
     creeper(x - 0.9, y + 6, z + side * 2.4, 4);
   }
@@ -485,7 +494,7 @@ export function buildTemple(scene, seals) {
       z = 11.6 * sin(a),
       h = [5.4, 5.4, 2.1, 5.4, 1.4, 5.4, 5.4, 3][i];
     solid(x, 0, z, 1.3, h, 1.3, false, -a);
-    box(slate, x, 0, z, 1.9, 0.5, 1.9, -a);
+    wall(slate, x, 0, z, 1.9, 0.5, 1.9, false, -a);
     draw(new THREE.CylinderGeometry(0.6, 0.92, 1, 4).rotateY(PI / 4), dark, x, 0.5 + (h - 0.5) / 2, z, 0.85, h - 0.5, 0.85, -a);
     for (let k = 1; k < h - 0.6; k++) draw(gem, light, x - 0.62 * cos(a), k + 0.4, z - 0.62 * sin(a), 0.07, 0.24, 0.13, -a, 0.9);
     if (h > 5) draw(gem, gold, x, h + 0.55, z, 0.42, 0.8, 0.42, 0, 0.6);
@@ -516,15 +525,13 @@ export function buildTemple(scene, seals) {
     ];
     const wood = 0x6b5138,
       up = new THREE.Vector3(0, 1, 0);
+    // Ствол, корни и толстые ветки твёрдые, сквозь листву пройти можно.
     const limb = (a, b, r) => {
       const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
         l = d.length();
-      put(cone, wood, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), new THREE.Quaternion().setFromUnitVectors(up, d.normalize()), new THREE.Vector3(r, l * 1.04, r)));
+      body(cone, wood, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), new THREE.Quaternion().setFromUnitVectors(up, d.normalize()), new THREE.Vector3(r, l * 1.04, r)), 0.15);
     };
-    for (let k = 0; k < 3; k++) {
-      limb(stem[k], stem[k + 1], stem[k][3]);
-      addCyl(UW.CX + (stem[k][0] + stem[k + 1][0]) / 2, UW.CZ + (stem[k][2] + stem[k + 1][2]) / 2, stem[k][3] * 0.95, Y + stem[k + 1][1], Y + stem[k][1], true);
-    }
+    for (let k = 0; k < 3; k++) limb(stem[k], stem[k + 1], stem[k][3]);
     const crown = (x, y, z, s) => {
       limb(stem[2], [x, y, z], 0.24);
       const c = new THREE.Vector3(x, y, z);
@@ -546,7 +553,8 @@ export function buildTemple(scene, seals) {
     draw(round, jade, x, y + 0.18, z, 1.2, 0.36, 1.2);
     draw(cone, pale, x, y + 0.77, z, 0.81, 0.82, 0.81);
     draw(round, gold, x, y + 1.23, z, 0.8, 0.16, 0.8);
-    addCyl(UW.CX + x, UW.CZ + z, 0.78, Y + y + 1.31, Y + y);
+    drum(x, y, z, 1.18, 0.36);
+    drum(x, y, z, 0.78, 1.31);
     draw(gem, 0xff9859, x, y + 2.35, z, 0.51, 0.91, 0.51, 0, 0.92);
     for (let j = 0; j < 3; j++) draw(gem, gold, x, y + 3.69 + j * 0.6, z, 0.24 - 0.06 * j, 0.28, 0.24 - 0.06 * j, 0, 0.75);
   }
