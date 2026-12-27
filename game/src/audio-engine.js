@@ -111,6 +111,24 @@ export function setLoop(name, vol, position = 0, tc = 0.46) {
   l.volume.gain.setTargetAtTime(vol, ctx.currentTime, tc);
   l.stereo.pan?.setTargetAtTime(position, ctx.currentTime, 0.25);
 }
+// Треск огня: шум с редкими щелчками, собираем сами при первом пожаре
+export function fireSound(vol) {
+  if (!ctx || S.menu || (!loops.fire && !vol)) return;
+  if (!loops.fire) {
+    const n = ctx.sampleRate * 3, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    let low = 0, pop = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      low += (w - low) * 0.05;
+      if (Math.random() < 14 / ctx.sampleRate) pop = 0.35 + Math.random() * 0.6;
+      pop *= 0.994;
+      // края сводим к нулю, чтобы стык не щёлкал
+      d[i] = (low * 1.5 + w * pop * 0.55) * Math.min(1, i / 2000, (n - i) / 2000);
+    }
+    loop('fire', buf, buses.effects, 0, 3);
+  }
+  setLoop('fire', vol, 0, 0.15);
+}
 export function setReverb(amount) {
   echo.gain.setTargetAtTime(amount, ctx.currentTime, 0.44);
 }

@@ -8,7 +8,7 @@ import { sfx } from '../sound.js';
 import { weapon, BOT_DMG } from './fight.js';
 import { bedSpots } from './bed.js';
 
-const DT = 1 / 30, QUIVER = 6, BATCH = 4;   // меньше QUIVER болтов — делает ещё BATCH раз по рецепту
+const DT = 1 / 30, QUIVER = 6, BATCH = 4, HOT = 3;   // меньше QUIVER болтов — делает ещё BATCH раз по рецепту
 const BACK = 10;                            // ближе отходит, пока заряжает, м
 export const ARCHERS = 2;                   // столько стрелков на сервере
 export const SHOT = { near: 5, far: 48, high: 30, see: 30 };   // ближе near берётся за копьё; докуда стреляет, на сколько выше или ниже, откуда замечает игрока
@@ -39,7 +39,11 @@ export const Archers = {
     if (!b.archer || !this.indoors(b).ok || b.away > this.world.now()) return false;
     const o = this.oven(b);
     if (o && !o.lit && count(o, METAL)) return yield* this.collect(b, o);
-    if (b.inv.crossbow) return (b.inv.bolt || 0) < QUIVER && (yield* this.produce(b, 'bolt', BATCH));
+    if (b.inv.crossbow) {
+      if ((b.inv.bolt || 0) < QUIVER) return yield* this.produce(b, 'bolt', BATCH);
+      // нашлась пыль синих кристаллов — часть болтов делает огненными
+      return b.inv.bolt >= QUIVER + 3 && (b.inv.firebolt || 0) < HOT && (yield* this.produce(b, 'firebolt'));
+    }
     const cost = RULES.recipes.crossbow.cost, short = Object.keys(cost).filter((id) => this.total(b, id) < cost[id]);
     if (!short.length) return yield* this.produce(b, 'crossbow');
     if (this.rnd() < 0.5) return false;   // дом тоже надо строить
@@ -134,11 +138,12 @@ export const Archers = {
     const l = Math.hypot(v.x, v.y, v.z) || 1, miss = l * (0.008 + 0.014 * b.T.clumsy), off = () => (this.rnd() + this.rnd() - 1) * 2 * miss;
     v.x += off(); v.y += off() * 0.6; v.z += off();
     for (const k in v) v[k] *= BOW.speed / l;
-    b.inv.bolt--; b.shots = (b.shots || 0) + 1;
+    const hot = b.inv.firebolt > 0;
+    b.inv[hot ? 'firebolt' : 'bolt']--; b.shots = (b.shots || 0) + 1;
     b.bowAt = this.world.now() + BOW.reload * 1000 + this.rnd() * 1500;
     b.av.shotT = 1;
     if (this.heard(p)) { sfx('swing', 0.8); sfx('doorClose', 0.3); }
-    this.bolts.push({ b, o, v, t: 0, view: this.arrow(o, v) });
+    this.bolts.push({ b, o, v, t: 0, hot, view: this.arrow(o, v, hot) });
   },
   // Болты ботов в полёте: своих не задевают
   flight() {
@@ -153,8 +158,10 @@ export const Archers = {
       if (!hit) return (s.t += DT) < BOW.far / BOW.speed;
       if (hit.stop) return false;
       if (s.view) s.view.cut = true;
-      const { c } = hit.t, dmg = Math.round(weapon(hit.head ? 'boltHead' : 'bolt').dmg * BOT_DMG);
+      const { c } = hit.t, dmg = Math.round(weapon((s.hot ? 'firebolt' : 'bolt') + (hit.head ? 'Head' : '')).dmg * BOT_DMG);
       b.hits = (b.hits || 0) + 1;
+      // поджигает только под тем, в кого попал: мимо цели чужие дома не палит
+      if (s.hot) this.send(b, { type: 'fire', kind: 'bolt', x: c.av.pos.x, y: c.av.pos.y, z: c.av.pos.z });
       if (c !== this.hero) { this.wound(c, dmg, b); return false; }
       const l = Math.hypot(s.v.x, s.v.z) || 1;
       c.hurt(dmg); this.player.vel.x += s.v.x / l * 2; this.player.vel.z += s.v.z / l * 2;

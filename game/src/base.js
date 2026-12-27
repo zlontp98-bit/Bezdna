@@ -159,7 +159,7 @@ export class Base {
       const fx = x + Math.sin(pl.facing) * 1.2, fz = z + Math.cos(pl.facing) * 1.2;
       let bd = 0.9;
       for (const p of this.pieces.values()) {
-        if (Math.abs(p.x - x) > 4 || Math.abs(p.z - z) > 4 || Math.abs(p.y - y) > 5 || p.t === 'fnd') continue;
+        if (Math.abs(p.x - x) > 4 || Math.abs(p.z - z) > 4 || Math.abs(p.y - y) > 5 || B.isFnd(p.t)) continue;
         const d = B.distTo(p, fx, y, fz);
         if (d < bd) { bd = d; best = p; }
       }

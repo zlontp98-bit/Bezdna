@@ -11,7 +11,9 @@ const DT = 1 / 30, HIT_AT = SWING * 0.42;
 // чем бьют: урон игрока по боту и докуда достаёт, м
 export const WEAPONS = { spear: { dmg: 22, reach: 2.9 }, axe: { dmg: 16, reach: 2.3 }, pickaxe: { dmg: 14, reach: 2.3 }, hammer: { dmg: 10, reach: 2.1 },
   // болт арбалета (crossbow.js): range — докуда хозяин игры вместе засчитывает попадание
-  bolt: { dmg: 60, reach: 0, range: 150 }, boltHead: { dmg: 90, reach: 0, range: 150 } };
+  bolt: { dmg: 60, reach: 0, range: 150 }, boltHead: { dmg: 90, reach: 0, range: 150 },
+  // горящий болт бьёт слабее, но поджигает; flame — струя огнемёта за 0.4 с (fire-arms.js)
+  firebolt: { dmg: 50, reach: 0, range: 150 }, fireboltHead: { dmg: 75, reach: 0, range: 150 }, flame: { dmg: 20, reach: 0, range: 9 } };
 export const FIST = { dmg: 7, reach: 1.9 };
 export const weapon = (id) => (Object.hasOwn(WEAPONS, id || '') ? WEAPONS[id] : FIST);
 export const BOT_DMG = 0.65;         // бот бьёт слабее игрока тем же оружием
@@ -80,13 +82,14 @@ export const Fights = {
   // с пауками дерутся и робкие: в пещере от них не спрятаться
   brave(b, foe) { return foe?.spider ? b.hp > 25 : b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
   // t получил удар от by (другой бот или this.hero — игрок)
-  wound(t, dmg, by) {
+  // soft — жжёт огонь: не отбрасывает и не звенит
+  wound(t, dmg, by, soft = false) {
     if (t.spider) { t.spider(dmg, by); return; }   // кристальный паук (spiders.js)
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
-    if (t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4; t.av.vel.z += (p.z - q.z) / d * 4; }
-    if (this.heard(p)) sfx(t.hp > 0 ? 'barrel' : 'bonk', by === this.hero ? 0.8 : 0.45);
+    if (!soft && t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4; t.av.vel.z += (p.z - q.z) / d * 4; }
+    if ((!soft || t.hp <= 0) && this.heard(p)) sfx(t.hp > 0 ? 'barrel' : 'bonk', by === this.hero ? 0.8 : 0.45);
     t.truce = this.world.now() + TRUCE;
     if (by === this.hero) t.grudge = this.world.now() + 300000;   // пять минут помнит обиду
     if (t.hp <= 0) {
@@ -117,8 +120,8 @@ export const Fights = {
   },
   // раз в секунду: не подошёл ли кто чужой вплотную
   notice(b) {
-    const now = this.world.now(), bomb = !b.band && !b.war && !b.indoor && this.steady(b) && this.fuse(b.av.pos);
-    if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z })); return; }
+    const now = this.world.now(), free = !b.band && !b.war && !b.indoor && this.steady(b), bomb = free && this.danger(b.av.pos);
+    if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z }, bomb.until ? 'огня' : 'взрывчатки')); return; }
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
     const p = b.av.pos, H = this.hero, near = this.spots(b);
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
@@ -152,6 +155,8 @@ export const Fights = {
     let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0;
     while (b.hp > 0 && !this.over(foe)) {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
+      const hot = this.blaze(p, 0.3);
+      if (hot && (yield* this.dodge(b, { x: hot.x, y: p.y, z: hot.z }, 'огня', 0.1))) b.doing = 'дерётся: ' + foe.name;
       const q = foe.av.pos, d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
       const bow = this.ranged(b);
