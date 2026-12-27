@@ -230,12 +230,16 @@
   #chop { display: grid; }
   #chop:not(.show) { visibility: hidden; pointer-events: none; }
   #chop .key { position: absolute; bottom: -18px; font-size: 11px; opacity: .85; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-  /* прицел арбалета: чёрточки, кольцо перезарядки (--k от 0 до 1), вспышка при попадании */
+  /* подзорная труба: круг стекла в латунном ободе, вокруг темно */
+  #scope { position: absolute; inset: 0; pointer-events: none; visibility: hidden;
+    background: radial-gradient(circle at 50% 50%, transparent 0 40vmin, rgba(10,8,14,.35) 45vmin, #2a1a10 45.4vmin, #c98f3c 46.4vmin, #f2cd7a 47vmin, #7c4c22 48vmin, #0b0910 48.6vmin); }
+  #scope.on { visibility: visible; }
   /* кружок открывания (hold.js): заполняется, пока держишь кнопку */
   #openRing { position: absolute; left: -42px; top: -42px; width: 84px; height: 84px; pointer-events: none; visibility: hidden; filter: drop-shadow(0 2px 5px rgba(0,0,0,.55)); }
   #openRing.on { visibility: visible; }
   #openRing circle { fill: rgba(20,16,24,.34); stroke: rgba(20,16,24,.62); stroke-width: 8; }
   #openRing #openFill { fill: none; stroke: #fffdf2; stroke-width: 6; stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: butt; }
+  /* прицел арбалета: чёрточки, кольцо перезарядки (--k от 0 до 1), вспышка при попадании */
   #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; visibility: hidden; --k: 0; }
   #cross.on { visibility: visible; }
   #cross i { position: absolute; left: -1.5px; top: -14px; width: 3px; height: 9px; border-radius: 2px; background: #fffdf2; box-shadow: 0 0 0 1px rgba(20,16,24,.6); transform-origin: 1.5px 14px; }
@@ -280,6 +284,7 @@
 <div id="fade"></div>
 
 <div id="hud">
+  <div id="scope" aria-hidden="true"></div>
   <div id="depthBox" class="glass">
     <div id="gauge"><div id="bar"></div></div>
     <div><div id="depth">0 м</div></div>
