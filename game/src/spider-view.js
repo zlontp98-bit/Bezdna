@@ -200,7 +200,7 @@ const webShader = (extra = {}) => mat({
       if (vY > uWrap + 0.12 * sin(vU.x * 19.0)) discard;
       float cd = distance(vW, cameraPosition);
       float t = vA.x < 0.5 ? texture2D(tNet, vU).a : texture2D(tFelt, vU).a;
-      float a = (vA.x < 0.5 ? t : vA.x < 1.5 ? smoothstep(0.12, 0.75, t) : 0.5 + 0.5 * smoothstep(0.2, 0.7, t)) * vA.y * smoothstep(0.35, 1.3, cd);
+      float a = (vA.x < 0.5 ? t : vA.x < 1.5 ? smoothstep(0.12, 0.75, t) : 0.5 + 0.5 * smoothstep(0.2, 0.7, t)) * vA.y * (vA.x < 0.5 ? smoothstep(0.7, 3.0, cd) : smoothstep(0.35, 1.3, cd));
       if (a < 0.02) discard;
       vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
       vec3 c = shade(vec3(0.62, 0.68, 0.8) * (0.65 + 0.5 * t), n, 0.7) * 0.8 + vec3(0.02, 0.025, 0.045);
