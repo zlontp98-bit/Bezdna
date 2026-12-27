@@ -248,6 +248,30 @@ const BUILD = {
     }
   },
   stone: (m) => m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.042, 0, 0.058, 0.046, 0.05), (y, i) => rock(0, 0, hash(i + 4)), { flat: true, chip: 0.28, gloss: 0.15 }),
+  iron_ore(m) {
+    m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.044, 0, 0.06, 0.048, 0.052), (y, i) => mix(rgb(0x5b5652), rgb(0x9a938c), hash(i + 4)), { flat: true, chip: 0.25, gloss: 0.1 });
+    for (const [x, y, z] of [[-0.03, 0.07, 0.024], [0.018, 0.058, 0.044], [-0.018, 0.034, 0.046], [0.044, 0.04, 0.026], [0.02, 0.086, 0.004], [-0.052, 0.046, 0.004], [0.004, 0.06, -0.044]])
+      m.add(new THREE.DodecahedronGeometry(1, 0), M4(x, y, z, 0.0145, 0.0145, 0.0145, x * 30, y * 40), (h, i) => mix(rgb(0xa8431c), rgb(0xf08a3c), hash(i + x * 99)), { flat: true, gloss: 0.6 });
+  },
+  metal(m) {
+    for (const [x, y, z, r] of [[-0.032, 0.018, 0.008, 0.3], [0.034, 0.018, 0, -0.25], [0.002, 0.053, 0.002, 0.7]])
+      m.add(new THREE.BoxGeometry(0.058, 0.036, 0.046), M4(x, y, z, 1, 1, 1, 0, r), (h, i) => mix(rgb(0x71859a), rgb(0xc3d2e0), hash((i >> 1) + x * 77)), { flat: true, gloss: 0.8 });
+  },
+  cotton(m) {
+    m.add(new THREE.CylinderGeometry(0.006, 0.007, 0.035, 8), M4(0, 0.014, 0), rgb(0x6b4325));
+    m.add(new THREE.ConeGeometry(0.04, 0.036, 7).rotateX(PI), M4(0, 0.04, 0), rgb(0x8a5a30), { flat: true });
+    for (const [x, y, z] of [[-0.027, 0.066, 0], [0.027, 0.066, 0], [0, 0.066, 0.027], [0, 0.066, -0.027], [0, 0.09, 0]]) m.add(new THREE.SphereGeometry(0.0275, 14, 10), M4(x, y, z), (h) => mix(rgb(0xd9d2c6), rgb(0xffffff), (h - 0.045) * 22));
+    m.add(new THREE.SphereGeometry(1, 10, 6), M4(0.038, 0.022, 0.006, 0.03, 0.004, 0.015, 0, 0, 0.3), rgb(0x5fa548));
+  },
+  temple_key(m) {
+    const g = rgb(0xe6a63a), hi = rgb(0xf7cf72);
+    m.add(new THREE.CylinderGeometry(0.0075, 0.0075, 0.085, 12), M4(0, 0.045, 0), g, { gloss: 0.9 });
+    m.add(new THREE.CylinderGeometry(0.012, 0.012, 0.01, 12), M4(0, 0.083, 0), hi, { gloss: 0.9 });
+    for (const y of [0.009, 0.027]) box(m, 0.014, y, 0, 0.022, 0.009, 0.009, g, 0.9);
+    m.add(new THREE.CylinderGeometry(0.028, 0.028, 0.013, 20), M4(0, 0.114, 0, 1, 1, 1, PI / 2), hi, { gloss: 0.9 });
+    for (let i = 0; i < 10; i++) { const a = i * TAU / 10; m.add(new THREE.ConeGeometry(0.0085, 0.013, 4), M4(0.032 * cos(a), 0.114 + 0.032 * sin(a), 0, 1, 1, 1, 0, 0, a - PI / 2), g, { gloss: 0.9 }); }
+    m.add(new THREE.SphereGeometry(1, 14, 10), M4(0, 0.114, 0, 0.0155, 0.0155, 0.012), rgb(0x35cdb6), { gloss: 1, glow: 0.35 });
+  },
   coal: (m) => m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.04, 0, 0.05, 0.042, 0.046), (y, i) => mix(rgb(0x23222c), rgb(0x4c4a5c), hash(i)), { flat: true, chip: 0.32, gloss: 0.7 }),
   shroom(m) {
     m.add(new THREE.CylinderGeometry(0.013, 0.02, 0.085, 10), M4(0, 0.042, 0), rgb(0xf2e6d0));
