@@ -27,6 +27,7 @@ export class Vitals {
   constructor(store, player) {
     this.store = store; this.player = player;
     this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.ouchT = 0; this.saveT = 0;
+    this.god = false; // режим админа: ничто не ранит
     this.fx = null;   // еда, которая ещё действует: { rate — здоровья в секунду, t — сколько секунд осталось }
     const v = parseFloat(store.get('bezdna.hp', ''));
     if (v > 0 && v <= HP.max) this.hp = v;
@@ -36,7 +37,7 @@ export class Vitals {
 
   // урон; why — откуда (для звука): 'fall' | 'sting' | 'fog'
   hurt(n, why) {
-    if (n <= 0 || this.hp <= 0) return;
+    if (this.god || n <= 0 || this.hp <= 0) return;
     this.hp = Math.max(0, this.hp - n); this.calm = 0;
     this.flash = Math.min(1, this.flash + (why === 'fog' || why === 'fire' ? n / 25 : 0.4 + n / 60));
     if (this.ouchT <= 0 && this.hp > 0) { sfx('ouch', Math.min(1, 0.5 + n / 40)); this.ouchT = why === 'fog' || why === 'fire' ? 0.6 : 0.15; }
@@ -64,6 +65,10 @@ export class Vitals {
     return true;
   }
   revive() { this.hp = HP.max; this.fx = null; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
+  setGod(on) {
+    this.god = on;
+    if (on) { this.hp = HP.max; this.fx = null; this.flash = 0; }
+  }
   save() { this.store.set('bezdna.hp', String(Math.round(this.hp * 10) / 10)); }
 
   update(dt) {
@@ -72,6 +77,7 @@ export class Vitals {
     this.ouchT -= dt;
     this.calm += dt;
     if (this.hp > 0 && this.calm > HP.regenDelay) this.hp = Math.min(HP.max, this.hp + HP.regen * dt);
+    if (this.god && this.fx?.rate < 0) this.fx = null;   // яд не берёт
     if (this.fx) {
       if (this.fx.rate < 0) this.calm = 0;   // пока действует яд, само не заживает
       if (this.hp > 0) this.hp = stepFx(this.fx, this.hp, dt, HP.max);
@@ -98,6 +104,8 @@ export class Vitals {
 #hpBox .hb i{background:linear-gradient(#ff6b6b,#c62e3a)}
 #hpBox.low .hb i{animation:vitBlink .5s infinite alternate}
 #hpBox .hn{min-width:24px;text-align:right}
+#hpBox.god{border-color:#ffdc89;color:#ffe7ab}
+#hpBox.god .hb{display:none}
 #hpBox .fx{color:#8dffa0;white-space:nowrap}
 #hpBox .fx:empty{display:none}
 #hpBox.regen .hb i{background:linear-gradient(#a6ff8f,#2fae54);animation:vitBlink .8s infinite alternate}
@@ -142,7 +150,8 @@ export class Vitals {
     const set = (k, v, f) => { if (L[k] !== v) { L[k] = v; f(v); } };
     const hp = Math.ceil(this.hp), hw = (this.hp / HP.max * 100).toFixed(1) + '%';
     set('hpw', hw, (v) => { e.hpI.style.width = v; e.hpS.style.width = v; });
-    set('hpn', hp, (v) => { e.hpN.textContent = v; });
+    set('god', this.god, (v) => e.box.classList.toggle('god', v));
+    set('hpn', this.god ? '∞ Админ' : hp, (v) => { e.hpN.textContent = v; });
     // лечит рыба или травит: цвет полоски, сколько в секунду и сколько осталось
     const F = this.fx, k = F ? (F.rate > 0 ? 'regen' : 'toxic') : '';
     set('fxK', k, (v) => { e.box.classList.toggle('regen', v === 'regen'); e.box.classList.toggle('toxic', v === 'toxic'); });

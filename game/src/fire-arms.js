@@ -38,10 +38,10 @@ export class FireArms {
   }
   get id() { const pl = this.player; return pl.drawn === pl.held && pl.drawK > 0.9 && (pl.held === 'flamer' || pl.held === 'molotov') ? pl.held : ''; }
   get up() { return !!this.id; }
-  get fuel() { return this.inv.count('dust'); }
+  get fuel() { return this.inv.free ? Infinity : this.inv.count('dust'); }
   get ready() { return this.id === 'molotov' || (this.id === 'flamer' && this.fuel > 0); }
   get loaded() { return this.id === 'molotov' ? !this.cast : this.wait <= 0 && this.fuel > 0; }
-  get hint() { return this.id === 'molotov' ? `Бросить молотов · ${this.inv.count('molotov')}` : !this.fuel ? 'Нет топлива: добудь синие кристаллы' : this.wait > 0 ? 'Заправляю…' : `Топливо · ${this.fuel}`; }
+  get hint() { return this.id === 'molotov' ? `Бросить молотов · ${this.inv.count('molotov')}` : !this.fuel ? 'Нет топлива: добудь синие кристаллы' : this.wait > 0 ? 'Заправляю…' : `Топливо · ${this.inv.free ? '∞' : this.fuel}`; }
   get charge() { return this.id !== 'flamer' ? 1 : this.wait > 0 ? 1 - this.wait / TORCH.reload : this.fuel ? this.tank / TORCH.tank : 0; }
 
   // кнопку держат каждый кадр; tap — только что нажали
@@ -89,7 +89,7 @@ export class FireArms {
     if (this.tick > 0) return;
     this.tick = TORCH.tick;
     this.owe += TORCH.use * TORCH.tick; this.tank -= TORCH.use * TORCH.tick;
-    for (; this.owe >= 1; this.owe--) this.inv.remove('dust', 1);
+    for (; this.owe >= 1; this.owe--) if (!this.inv.free) this.inv.remove('dust', 1);
     let hit = false;
     for (const t of scald(o, d, way, this.targets(), blocked)) { t.hit(false, 'flame'); hit = true; }
     if (hit) this.mark(false);

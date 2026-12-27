@@ -292,6 +292,7 @@ async function build() {
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
   inv = new Inventory(store);
   vitals = new Vitals(store, player);
+  if (!guestWelcome && store.get('bezdna.admin', '')) setAdmin(true);
   bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot), drop: tossItem });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
@@ -1299,7 +1300,7 @@ async function openBots() {
   const low = (t) => t.y < -300;
   const eye = new THREE.Vector3();
   bots = new Bots({
-    hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp }, say: toast,
+    hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp, god: () => vitals.god }, say: toast,
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
     world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
@@ -1488,7 +1489,7 @@ $('wipeNo').addEventListener('click', () => $('confirm').classList.remove('show'
 $('wipe').addEventListener('click', () => {
   store.flush();
   if (server) { pending.clear(); wipeServer(localStorage, NS, server.id); bots = null; location.reload(); return; }
-  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map']) store.del(k);
+  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map', 'bezdna.admin']) store.del(k);
   location.reload();
 });
 $('tomenu').addEventListener('click', () => {
@@ -1514,6 +1515,7 @@ function setPanelOpen(open) {
     $('stuck').textContent = STUCK;
     $('heroSettings').hidden = creative.on;
     $('suicide').textContent = SUICIDE;
+    $('admin').hidden = $('adminTip').hidden = !!guestWelcome;   // в гостях правила хозяина
     $('panelCamera').textContent = firstPerson ? 'От первого лица' : 'От третьего лица';
     $('panelClose').focus();
   }
@@ -1558,6 +1560,19 @@ $('toGrove').addEventListener('click', () => {
   expedition.toGrove();
 });
 $('creaBtn').addEventListener('click', () => { if (creative) { setPanelOpen(false); player.ride = player.web = null; creative.toggle(true); } });
+// Режим админа: бессмертие, а крафт, изучение, стройка и подъёмник бесплатны. Помнится отдельно в каждом мире
+function setAdmin(on) {
+  inv.free = on;
+  vitals.setGod(on);
+  store.set('bezdna.admin', on ? '1' : '');
+  $('admin').setAttribute('aria-pressed', String(on));
+}
+$('admin').addEventListener('click', () => {
+  if (!inv || survival.state.death) return;
+  setAdmin(!inv.free);
+  inv.changed();
+  toast(inv.free ? 'Режим админа включён' : 'Режим админа выключен');
+});
 $('showfps').addEventListener('click', () => {
   const hidden = $('fps').classList.toggle('hide');
   $('showfps').setAttribute('aria-pressed', String(!hidden));
