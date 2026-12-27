@@ -101,8 +101,10 @@ export function shadeValley(grove, plan) {
   commitShade();
 }
 
-export function plantValley({ scene, geos, grove, player, wood, mine, busy }) {
+export function plantValley({ scene, geos, grove, player, wood, mine, busy, covered }) {
   const plan = planValley(grove, busy);
+  // Дом стоит на месте дерева или камня: убираем их уже после расстановки, иначе от одного дома сдвинулся бы весь лес
+  for (const kind in plan) plan[kind] = plan[kind].filter((o) => !covered?.(o));
   shadeValley(grove, plan);
   const col = new THREE.Color();
   const meshes = {};

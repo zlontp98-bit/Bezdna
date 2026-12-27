@@ -85,7 +85,7 @@ export class Beasts {
   // Ровное место, где зверю есть куда шагнуть
   roomy(zone, x, z, r) {
     const y = this.floor(zone, x, z);
-    if (y >= FAR || solidObjectAt(x, y + 0.9, z, 0, true)) return null;
+    if (y >= FAR || solidObjectAt(x, y + 0.9, z, 0, true, (s) => !s.base)) return null;   // дома не считаем: иначе от них сдвинулись бы все звери
     for (let a = 0; a < 8; a++) for (const d of [r, r * 2]) { const h = this.floor(zone, x + cos(a * TAU / 8) * d, z + sin(a * TAU / 8) * d); if (h >= FAR || abs(h - y) > 0.4 + d * 0.3) return null; }
     return y;
   }
@@ -110,7 +110,7 @@ export class Beasts {
     };
     // каким зверя видят боты (bots/fight.js, bots/hunter.js)
     s.foe = { name: K.name, id, kind, beast: s, hidden: false, av: { pos: s.p, vel: s.vel }, get hp() { return s.hp; }, get gone() { return s.state === 'gone' || s.state === 'die'; }, get lunging() { return s.state === 'crouch' || s.state === 'leap' || s.state === 'ram'; }, hurt: (dmg, bot) => this.strike(s, dmg, bot), marks: () => this.shape(s) };
-    if (killed[id]) { s.state = 'gone'; s.at = killed[id]; s.hp = 0; }
+    if (killed[id] || this.covered?.(p)) { s.state = 'gone'; s.at = killed[id] || 0; s.hp = 0; }   // на логове стоит дом: зверь ушёл
     this.list.push(s);
     return s;
   }
@@ -334,7 +334,7 @@ export class Beasts {
     for (const s of this.list) {
       if (s.state === 'gone') {
         if (s.puppet) this.hide(s);
-        if (now - s.at > RULES.mob[s.kind].respawnMs(s.id) && (s.zone !== zone || flat(s.home, p) > 45)) this.back(s);
+        if (now - s.at > RULES.mob[s.kind].respawnMs(s.id) && (s.zone !== zone || flat(s.home, p) > 45) && !this.covered?.(s.home)) this.back(s);
         continue;
       }
       if (!this.near.includes(s)) {
