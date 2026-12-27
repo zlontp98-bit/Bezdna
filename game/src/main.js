@@ -48,7 +48,7 @@ import { ruinSites } from './ruins-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
-import { UW, BEAM_R, inBeam, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
+import { UW, BEAM_R, inBeam, uwSpace, lakeLevel, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -230,7 +230,7 @@ async function build() {
   const underFrom = scene.children.length;
   console.log('> пещера', JSON.stringify(buildMines(scene, background)));   // пещера после озера: план сразу, поле и сетка — понемногу каждый кадр (caveTick)
   const underObjs = scene.children.slice(underFrom);
-  setUwSpace(uwSpace);
+  setUwSpace(uwSpace, lakeLevel);
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
   planWater({ waterDebris, clearShaftDebris, clearWallStones });
