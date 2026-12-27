@@ -14,10 +14,12 @@ import { limbPoint } from '../mother-tree.js';
 import { SITES } from '../workshop.js';
 import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
+import { TEMPLE_FLOOR } from '../valley-plan.js';
+import { HALF } from '../temple-plan.js';
 import { Nav } from './nav.js';
 import { Bark, turn } from './bark.js';
 import { ITEMS, HOT, BAG } from '../inventory.js';
-import { Fights } from './fight.js';
+import { Fights, sight } from './fight.js';
 import { Raids } from './raid.js';
 import { Beds, ANEW } from './bed.js';
 import { Archers, ARCHERS } from './archer.js';
@@ -35,8 +37,12 @@ const WALK = 5.4, CLIMB = 2;     // скорость вдали от игрок�
 const SAVE_EVERY = 10;
 const SWING = 0.42;
 const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false };
+const CALM = new Set(['сидит дома', 'прячется']);   // так и задумано, это не ошибка
 const stands = {}, stand = (why) => (stands[why] ||= { ...still, why });   // стоит на месте, и понятно почему
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Заброшенный храм у луча: этажей несколько, долинная сетка его не знает. Вход — по лестнице со стороны +X
+const GATE = [UW.CX + HALF + 12, UW.CZ];
+const inTemple = (p) => Math.max(Math.abs(p.x - UW.CX), Math.abs(p.z - UW.CZ)) < HALF + 1 && p.y > UW.Y0 + TEMPLE_FLOOR - 0.5;
 
 // Характеры. houses — какие дома умеет, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
 // roam — как часто гуляет, trip — как часто уходит на другие уровни (доля дел), stock — запас, после которого отдыхает,
@@ -95,7 +101,7 @@ export class Bots {
     this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
     // мини-данжи (последнее число в записи) боты не обирают: они для игрока
-    this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined && SITES[q.i][4] === undefined);
+    this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined && SITES[q.i][4] === undefined && !(q.y > UW.Y0 + TEMPLE_FLOOR + 12));   // на третий этаж храма боту не подняться
     this.nav = new Nav(player.cells);
     this.diary = new Diary(store, () => world.now());
     this.sore = new Map();        // клетка → надбавка: тут уже застревали, обходим
@@ -300,10 +306,10 @@ export class Bots {
     }
   }
   // Ждёт, пока игрок отвернётся, но не больше s секунд
-  *unseen(b, s) { for (let t = 0; t < s && b.near && this.seen(b.av.pos); t += 1.5) yield* this.fidget(b, 1.5); }
+  *unseen(b, s) { for (let t = 0; t < s && b.near && this.seen(b.av.pos) && sight(this.player.pos, b.av.pos); t += 1.5) yield* this.fidget(b, 1.5); }
   // Дойти до точки. Возвращает true, если дошёл
-  *go(b, x, z, reach = 0.9) {
-    const ok = yield* this.walk(b, x, z, reach);
+  *go(b, x, z, reach = 0.9, y) {
+    const ok = yield* this.walk(b, x, z, reach, y);
     b.lost = ok ? 0 : (b.lost || 0) + 1;
     return ok;
   }
@@ -355,7 +361,7 @@ export class Bots {
   // Пройти по готовой дороге из точек (пещеры, шахта, станция). false — погиб по пути
   *trek(b, line, soft = false) {
     const a = b.av, p = a.pos, bad = new Map();
-    let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0;
+    let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0, shy = 0;
     while (i < r.length) {
       if (b.hp <= 0) return false;
       let q = r[i];
@@ -388,7 +394,8 @@ export class Bots {
       // обхода нет: ждёт, пока игрок отойдёт, и выбирается без него
       if (soft) return false;
       yield* this.unseen(b, 20);
-      ghost = 4; again = 0;
+      again = 0;
+      if (!b.near || !this.seen(p) || !sight(this.player.pos, p) || ++shy > 3) ghost = 4;   // на глазах сквозь стену не идёт: пробует ещё
     }
     return b.hp > 0;
   }
@@ -397,8 +404,46 @@ export class Bots {
     const p = b.av.pos, way = yield* this.think(b, deepPath(b.av.cells, [p.x, p.y, p.z], to, { limit: 4000, reach }));
     return way ? yield* this.trek(b, way) : false;
   }
-  *walk(b, x, z, reach) {
-    const a = b.av, p = a.pos, bad = new Map(), N = this.nav;
+  // Чей дом, в котором бот стоит (или висит на стене внутри): id хозяина или undefined
+  roof(b) {
+    const p = b.av.pos;
+    return this.pieces().find((q) => {
+      if (q.t !== 'fnd' || Math.abs(q.x - p.x) > B.S || Math.abs(q.z - p.z) > B.S || p.y < q.y - 0.4 || p.y > q.y + 2.6) return false;
+      const [x, z] = B.rot(p.x - q.x, p.z - q.z, -q.r);
+      return Math.abs(x) < B.S / 2 && Math.abs(z) < B.S / 2;
+    })?.by;
+  }
+  within(b) { return this.roof(b) === b.home.id; }
+  // Стоит там, где по долинной сетке не пройти: из своего дома выходит через двери, из храма — к его лестнице
+  *exit(b) {
+    if (this.within(b)) {
+      if (b.av.climbing) b.av.letGo();
+      yield* this.leave(b);
+      if (b.hp > 0 && this.within(b)) {   // двери не нашёл: выберется, когда на него не смотрят
+        yield* this.unseen(b, 20);
+        if (b.hp > 0) this.place(b, ...this.porch(b));
+      }
+    } else if (this.bases.some((H) => H.id === this.roof(b))) {   // оказался в чужом доме, а двери чужие
+      const H = this.bases.find((q) => q.id === this.roof(b));
+      yield* this.unseen(b, 20);
+      if (b.hp > 0) this.place(b, ...this.porch(H.mates[0]));
+    } else if (inTemple(b.av.pos)) yield* this.halls(b, [GATE[0], uwGround(...GATE), GATE[1]]);
+  }
+  // По залам и лестницам храма, на стены не лезет
+  *halls(b, to, reach = 1.6) {
+    const p = b.av.pos, way = yield* this.think(b, deepPath(b.av.cells, [p.x, p.y, p.z], to, { up: 2, down: 3, limit: 20000, reach }));
+    return way ? yield* this.trek(b, way) : false;
+  }
+  // y — высота цели: без неё считаем, что она на земле
+  *walk(b, x, z, reach, y) {
+    const a = b.av, p = a.pos;
+    if (y !== undefined && inTemple({ x, y, z })) {
+      if (!inTemple(p) && !(yield* this.walk(b, ...GATE, 2))) return false;
+      return yield* this.halls(b, [x, y, z], Math.max(1.2, reach));
+    }
+    yield* this.exit(b);
+    if (b.hp <= 0) return false;
+    const bad = new Map(), N = this.nav;
     // пока думал, мог пройти вперёд: начинаем с ближайшей точки дороги
     const join = () => { let i = 1, bd = 1e9; for (let k = 1; r && k < Math.min(r.length, 30); k++) { const q = N.point(r[k]), d = Math.hypot(q[0] - p.x, q[2] - p.z) + Math.abs(q[1] - p.y); if (d < bd) { bd = d; i = k; } } return i; };
     let r = yield* this.search(b, x, z, reach, bad), i = join(), idle = 0, best = -1e9, again = 0, ghost = 0;
@@ -461,6 +506,8 @@ export class Bots {
   *door(b, at, open) {
     const q = findPiece(this.near(b), at);
     if (!q?.door || !!q.door.open === open) return;
+    // следом идёт свой: он и закроет, а то получит дверью по лбу
+    if (!open && b.home.mates.some((m) => m !== b && m.near && m.indoor && m.hp > 0 && dist(m.av.pos, q) < 2.2 && Math.abs(m.av.pos.y - q.y) < 1.5)) return;
     this.act(b, { type: 'bDoor', id: q.id });
     yield* this.wait(0.35);
   }
@@ -584,7 +631,11 @@ export class Bots {
     const o = this.pack(b);
     if (!o || !uwInside(o.x, o.z, o.y + 1)) return;
     b.doing = 'бежит за своим рюкзаком';
-    if ((yield* this.go(b, o.x, o.z, 1.6)) && Math.abs(b.av.pos.y - o.y) < 3 && this.pack(b) === o) { yield* this.wait(0.8); this.empty(b); }
+    if (this.roof({ av: { pos: o } }) === b.home.id) {   // упал дома: рюкзак за дверью
+      yield* this.chamber(b, [o.x, o.y, o.z], function* () { yield* this.wait(0.8); if (b.hp > 0 && this.pack(b) === o) this.empty(b); }.bind(this));
+      return;
+    }
+    if ((yield* this.go(b, o.x, o.z, 1.6, o.y)) && Math.abs(b.av.pos.y - o.y) < 3 && this.pack(b) === o) { yield* this.wait(0.8); this.empty(b); }
   }
 
   // ---------- дела ----------
@@ -672,7 +723,7 @@ export class Bots {
     }
     if (!best && kind === 'iron') return false;
     if (!best) { b.doing = 'ждёт, пока вырастет лес'; if (this.giants.length && this.rnd() < 0.5) { yield* this.climbTree(b); return; } yield* this.idle(b); return; }
-    const t = best, r = kind === 'log' ? 1.2 : t.s * 1.05 + 0.9;
+    const t = best, r = kind === 'log' ? 1.15 + 0.42 * t.s : t.s * 1.05 + 0.9;
     this.taken.set(t.id, b.id);
     b.doing = kind === 'log' ? 'идёт за деревом' : kind === 'iron' ? 'идёт за рудой' : 'идёт за камнем';
     const tool = b.av.held = kind === 'log' ? 'axe' : 'pickaxe';
@@ -799,7 +850,7 @@ export class Bots {
     this.taken.set(id, b.id);
     b.doing = 'идёт к бочке';
     try {
-      if (!(yield* this.go(b, best.x, best.z, 1.5)) || Math.abs(p.y - best.y) > 2.5) { if (b.hp > 0) this.blind.set(id, now + 1800000); return; }
+      if (!(yield* this.go(b, best.x, best.z, 1.5, best.y)) || Math.abs(p.y - best.y) > 2.5) { if (b.hp > 0) this.blind.set(id, now + 1800000); return; }
       b.doing = 'ломает бочку';
       if (!this.world.auth.salvage.sites[site]?.left) {
         yield* this.swing(b, 'axe', best, 3, () => this.crack(site));
@@ -1035,7 +1086,7 @@ export class Bots {
   // Прогулка в горы: по одной из дорог до случайной высоты и обратно тем же путём
   *hike(b) {
     const roads = ROADS.filter((r) => r.hill), road = roads[(this.rnd() * roads.length) | 0];
-    const pts = road.line.filter((_, i) => i % 10 === 0), top = Math.ceil(pts.length * (0.3 + this.rnd() * 0.7));
+    const pts = road.line.filter((q, i) => i % 10 === 0 && this.nav.height(this.nav.cell(UW.CX + q[0], UW.CZ + q[2])) < 1e8), top = Math.ceil(pts.length * (0.3 + this.rnd() * 0.7));
     b.doing = 'лезет в горы';
     let i = 0;
     const leg = function* (q) { return yield* this.go(b, UW.CX + q[0], UW.CZ + q[2], 3); }.bind(this);
@@ -1128,9 +1179,10 @@ export class Bots {
   }
   // Рядом с игроком: сколько стоит и почему. Хочет идти, а не сдвинулся — через секунду вырывается рывком в сторону
   watch(b, slow, inp) {
+    if (b.gone) return;   // убитого уже не видно
     const push = !!(inp.mx || inp.my), busy = b.av.swingT > 0;
     this.diary.tick(DT, slow && !busy ? (push ? 'упёрся' : b.why || 'ждёт') : '');
-    b.idle = slow && !busy ? (b.idle || 0) + DT : 0;
+    b.idle = slow && !busy && !CALM.has(b.why) ? (b.idle || 0) + DT : 0;
     if (b.idle > 12 && !b.told && !b.float) { b.told = true; this.diary.note('still', b, b.av.pos, push ? 'упёрся' : b.why); }
     if (!b.idle) b.told = false;
     b.frozen = slow && push && !(b.esc > 0) ? (b.frozen || 0) + DT : 0;

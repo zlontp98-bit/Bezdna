@@ -101,7 +101,8 @@ export const Beds = {
   *pass(b, s, to) {
     const w = this.near(b).find((q) => q.t === 'doorway' && Math.abs(q.y - s.at[1]) < 0.3 && Math.hypot(q.x - s.at[0], q.z - s.at[2]) < 0.3);
     if (w) yield* this.door(b, w, true);
-    const ok = yield* this.trek(b, [s.at, to], true);
+    let ok = yield* this.trek(b, [s.at, to], true);
+    if (!ok && w && b.hp > 0) { yield* this.door(b, w, true); ok = yield* this.trek(b, [s.at, to], true); }   // свой закрыл дверь перед носом
     if (w) yield* this.door(b, w, false);
     return ok;
   },
@@ -126,6 +127,7 @@ export const Beds = {
   *leave(b) {
     const p = b.av.pos, P = this.hall(b, [p.x, p.y, p.z]);
     if (!P) return;
+    const was = b.indoor;
     b.indoor = true;
     try {
       const h = this.near(b).find((q) => q.t === 'heart' && flat(q, p) < 2.1 && Math.abs(q.y - p.y) < 0.8), last = P.steps.at(-1);
@@ -138,7 +140,7 @@ export const Beds = {
         if (k === P.steps.length - 1) yield* this.trek(b, [s.in], true);
         if (!(yield* this.pass(b, s, k ? P.steps[k - 1].to : P.out))) break;
       }
-    } finally { b.indoor = false; }
+    } finally { b.indoor = was; }
   },
   // Возродиться: на своём спальнике, а без него — где придётся
   *rise(b) {

@@ -9,6 +9,10 @@ const FAR = 1e9;           // сюда не попасть: стена, свод
 const UP = 14, DOWN = 5;   // выше не полезем одним махом, глубже не спрыгнем (больно — от 8 м)
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
+// Точка над фундаментом дома или вплотную к нему
+const ofHouse = (s) => !!s.base;
+const indoor = (x, z, y) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([a, b]) => solidObjectAt(x + a, y - 0.3, z + b, 0, true, ofHouse));
+
 export class Nav {
   // cells — сетка стволов и валунов героя (player.cells)
   constructor(cells) {
@@ -29,6 +33,7 @@ export class Nav {
     if (uwGround(x, z) === null || nearLake(x, z)) return FAR;   // озеро обходят
     const y = uwWalk(x, z);
     if (!(y > -1e4) || !uwInside(x, z, y + 1)) return FAR;
+    if (indoor(x, z, y)) return FAR;   // сквозь дома дорог нет, даже если дверь открыта: внутрь ходят отдельно (bed.js)
     const g = groundAt(x, z, y + 0.3);
     if (g > y + 0.6) return FAR;
     for (const [a, b] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]])
