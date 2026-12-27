@@ -8,7 +8,7 @@ import { Inventory } from '../game/src/inventory.js';
 // Детали домов по образцу Rust: куда встают, что держат, можно ли по ним ходить
 globalThis.location ??= { search: '', hash: '' };
 globalThis.Image ??= class {};
-const { pieceSolids } = await import('../game/src/base.js');
+const { Base, pieceSolids } = await import('../game/src/base.js');
 const { Player } = await import('../game/src/player.js');
 const { addBox, removeSolid } = await import('../game/src/solids.js');
 
@@ -132,4 +132,19 @@ test('Арка пропускает, перила и полстены — нет
   const f = { t: 'fnd', x: 0, y: 1, z: 0, r: 0, g: 1 }, f2 = { ...f, z: -3 };
   const go = (t) => walk([f, f2, { t, x: 0, y: 1, z: -1.5, r: 0, g: 1 }], [0.8, 1, -3], [[0.8, 1, 0]]);
   assert.equal(go('arch'), ''); assert.notEqual(go('low'), ''); assert.notEqual(go('half'), '');
+});
+
+test('Герой у двери: кнопка открывает её, куда бы ни падал прицел по высоте; от двери и вдоль стены — нет', () => {
+  const door = { id: 'd', t: 'doorway', x: 0, y: 1, z: -1.5, r: 0, g: 1, door: { open: false } }, base = { pieces: new Map([['d', door]]) };
+  const at = (z, dx, dy, dz, x = 0, r = 0) => {
+    const [px, pz] = B.rot(x, z, r), [vx, vz] = B.rot(dx, dz, r), [qx, qz] = B.rot(0, -1.5, r);
+    Object.assign(door, { x: qx, z: qz, r });
+    // камера в 3 м за спиной
+    return Base.prototype.facedDoor.call(base, { x: px, y: 1, z: pz }, { x: px - vx * 3, y: 3, z: pz - vz * 3 }, { x: vx, y: dy, z: vz })?.id;
+  };
+  for (const r of [0, Math.PI / 2, 2.1]) {
+    assert.equal(at(0, 0, -0.5, -1, 0, r), 'd', 'изнутри'); assert.equal(at(-3, 0, 0.4, 1, 0, r), 'd', 'снаружи');
+    assert.equal(at(0, 0, 0, 1, 0, r), undefined, 'спиной'); assert.equal(at(0, 1, 0, -0.05, 0, r), undefined, 'вдоль стены');
+    assert.equal(at(0, 0, 0, -1, 1.3, r), undefined, 'в стену рядом с дверью');
+  }
 });

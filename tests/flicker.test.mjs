@@ -36,8 +36,8 @@ function house(g, open) {
 // Треугольники деталей и закрытые прямые коробки (за ними ничего не видно)
 function read(pieces) {
   const tris = [], boxes = [];
-  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C } } } of pieceParts(p, null, pieces)) {
-    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join();
+  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C }, aFx: { array: F }, uv } } of pieceParts(p, null, pieces)) {
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join() + (F[2] > 5.5 && F[2] < 8.5 ? ' рисунок ' + F[2] + ' ' + [...uv.array.slice(0, 6)].join() : '');   // с рисунком одного цвета мало: доски разные
     A.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
     if (A.length === 108 && A.every((v, i) => Math.min(v - lo[i % 3], hi[i % 3] - v) < 1e-3)) boxes.push({ lo, hi });
     for (let i = 0; i < A.length; i += 9) {
@@ -76,5 +76,17 @@ test('Доски и камни дома не мигают: видимых гра
   for (const g of [1, 2, 3]) for (const open of [false, true]) {
     const list = fights(house(g, open)), area = list.reduce((n, f) => n + f.area, 0);
     assert.ok(area < 0.05, `уровень ${g}: ${area.toFixed(3)} м² — ${top(list)}`);
+  }
+});
+
+// Стены улучшают по одной, поэтому рядом стоят дерево, камень и железо
+test('На стыках разных материалов дом тоже не мигает', () => {
+  let R = 7;
+  const rnd = () => (R = (R * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 3; k++) {
+    const H = house(1, false);
+    for (const p of H) p.g = 1 + Math.floor(rnd() * 3);
+    const list = fights(H).filter((f) => !/ 0.0,-1.0,0.0 /.test(f.pair)), area = list.reduce((n, f) => n + f.area, 0);   // снизу на стену не посмотреть: там пол
+    assert.ok(area < 0.05, `дом ${k}: ${area.toFixed(3)} м² — ${top(list)}`);
   }
 });

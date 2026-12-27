@@ -148,7 +148,8 @@ function buildProp(defines = {}) {
           vec3 bk = texture2D(uBark, vL.xy).rgb;
           alb = bk * (0.74 + 0.46*smoothstep(0.0, 1.25, vL.z));
         }
-        if (vStone > 5.5) {
+        if (vStone > 8.5) alb *= mix(vL.x, 1.0, 1.0 - smoothstep(12.0, 30.0, cd));   // щели в стене дома: вдали не рябят
+        else if (vStone > 5.5) {
           // Дом (build/look.js): vL.x и vL.y — место на доске или камне, целая часть — его номер
           float near = 1.0 - smoothstep(14.0, 34.0, cd), t = fract(vL.y), id = floor(vL.y);
           if (vStone < 6.5) {
