@@ -7,7 +7,7 @@ import { LITE } from './shaders.js';
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
 
-export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow'];
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass'];
 const { sin, cos, PI, abs, min, max, floor, hypot, atan2 } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
 const rgb = (hex) => new THREE.Color(hex);
@@ -241,6 +241,16 @@ const BUILD = {
     }
     m.add(new THREE.CylinderGeometry(0.019, 0.019, 0.104, 14), M4(0, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x20898b));
     for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.01, 14), M4(s * 0.032, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x934626));
+  },
+  // три колена, большое стекло вверху (+y), глазок внизу
+  spyglass(m) {
+    const gold = rgb(0xd99a3a), hi = rgb(0xf7cf72), hide = [rgb(0x6b3b2a), rgb(0xa8623c)];
+    const tube = (y0, y1, r, c, gloss = 0.9) => m.add(new THREE.CylinderGeometry(r, r, y1 - y0, 20), M4(0, (y0 + y1) / 2, 0), c, { gloss });
+    tube(-0.15, -0.045, 0.0185, gold); tube(-0.055, 0.065, 0.0235, gold);
+    m.tube(0.055, 0.225, 34, 20, (t) => 0.031 + 0.001 * sin(t * TAU * 6), (t) => mix(hide[0], hide[1], 0.5 + 0.5 * sin(t * TAU * 6)), { flat: 1, gloss: 0.2 });
+    for (const [y, r, h] of [[-0.152, 0.024, 0.016], [-0.05, 0.027, 0.013], [0.058, 0.034, 0.015], [0.225, 0.037, 0.022]]) tube(y - h / 2, y + h / 2, r, hi);
+    m.add(new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, PI / 2), M4(0, 0.234, 0, 0.031, 0.008, 0.031), rgb(0x8fdcf2), { gloss: 1, glow: 0.3 });
+    m.add(new THREE.CircleGeometry(0.014, 14), M4(0, -0.1605, 0, 1, 1, 1, PI / 2), rgb(0x2b4858), { gloss: 1 });
   },
   charge(m) {
     m.add(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3), M4(0, 0.045, 0, 0.1, 0.08, 0.08), (y, i) => mix(rgb(0x8a4f2c), rgb(0xbd7a48), hash(i)), { flat: true, chip: 0.1 });
