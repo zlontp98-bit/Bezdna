@@ -2,6 +2,7 @@ import { BARRELS, RUIN_BARRELS } from './valley-plan.js';
 // Правила мастерской. Изучение оплачивается один раз и только Глубом, изготовление — за каждый предмет.
 // Изучают всё сложное (27.12, по просьбе Андрюхи), простое открыто сразу.
 export const STUDIES = {
+  rod: { level: 1, cost: { glub: 10 } },
   spyglass: { level: 1, cost: { glub: 15 } },
   molotov: { level: 1, cost: { glub: 20 } },
   backpack: { level: 1, cost: { glub: 25 } },
@@ -11,27 +12,17 @@ export const STUDIES = {
   flamer: { level: 1, cost: { glub: 50 } },
 };
 // Паутина изучения: в центре верстак, от него ветки. Место в процентах окна, from — от чего тянется нить.
+// Здесь только то, что нужно изучать: простые вещи и так есть в крафте.
 // Изучить можно то, у чего открыт хотя бы один сосед ближе к центру.
 export const WEB = {
-  hammer: { at: [50, 14], from: [] },
-  spear: { at: [36, 30], from: [] },
-  axe: { at: [36, 50], from: [] },
-  campfire: { at: [36, 70], from: [] },
-  bedroll: { at: [50, 86], from: [] },
-  furnace: { at: [64, 70], from: [] },
-  stash: { at: [64, 50], from: [] },
-  door: { at: [64, 14], from: ['hammer'] },
-  bars: { at: [78, 14], from: ['door'] },
-  pickaxe: { at: [23, 50], from: ['axe'] },
-  ration: { at: [36, 90], from: ['campfire'] },
-  gear: { at: [78, 86], from: ['furnace'] },
-  crossbow: { at: [22, 14], from: ['spear'] },
-  firebolt: { at: [8, 14], from: ['crossbow'] },
-  charge: { at: [8, 50], from: ['pickaxe'] },
-  molotov: { at: [22, 86], from: ['campfire'] },
-  flamer: { at: [8, 86], from: ['molotov'] },
-  backpack: { at: [80, 50], from: ['stash'] },
-  spyglass: { at: [92, 69], from: ['gear'] },
+  rod: { at: [50, 14], from: [] },
+  spyglass: { at: [27, 30], from: [] },
+  crossbow: { at: [73, 30], from: [] },
+  firebolt: { at: [91, 14], from: ['crossbow'] },
+  molotov: { at: [73, 70], from: [] },
+  flamer: { at: [91, 86], from: ['molotov'] },
+  charge: { at: [50, 86], from: [] },
+  backpack: { at: [27, 70], from: [] },
 };
 export const opened = (id, known) => !Object.hasOwn(STUDIES, id) || known.includes(id);
 export const reachable = (id, known) => !WEB[id].from.length || WEB[id].from.some((q) => opened(q, known));

@@ -4,7 +4,9 @@
 import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
 import { Hunters } from './hunter.js';
-import { stepFx } from '../fish.js';
+import { boost, stepFx } from '../fish.js';
+import { FINDS, findBow } from '../finds.js';
+import { FOOD } from '../vitals.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import { RULES, rockRule } from '../world.js';
@@ -62,7 +64,7 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep',
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -885,10 +887,24 @@ export class Bots {
     else if (at === 'lake' && b.inv.rod) yield* this.lakeside(b);
     else if (at !== 'top') yield* this.wait(5 + this.rnd() * 8);
     if (b.hp <= 0) return;
+    this.rummage(b);
     b.doing = 'возвращается домой';
     for (let i = way.length - 1; i > 0; i--) if (!(yield* this.leg(b, way[i], way[i - 1]))) return;
     const [x, , z] = this.porch(b);
     yield* this.go(b, x, z, 2);
+  }
+  // Дорога шла мимо останков: в рюкзаке бывает то же, что находит игрок. Его останки при этом не трогает
+  rummage(b) {
+    const got = findBow(FINDS.bones, this.rnd);
+    if (this.rnd() < FINDS.potion && !(b.inv.potion >= 2)) got.potion = 1;
+    for (const id in got) b.inv[id] = (b.inv[id] || 0) + got[id];
+  }
+  // Совсем плох — выпил зелье, хоть посреди драки
+  sip(b) {
+    b.inv.potion--; b.sips = (b.sips || 0) + 1;
+    b.hp = Math.min(100, b.hp + FOOD.potion.hp); b.sipT = 10; b.barT = 6;
+    if (b.fx?.rate < 0) b.fx = null;
+    if (b.near && this.heard(b.av.pos)) sfx('eat', 0.6);
   }
   // Отрезок дороги; по пути добывает пару кристаллов или грибов у самой тропы
   *leg(b, from, to) {
@@ -1176,8 +1192,13 @@ export class Bots {
     // убитый падает на спину, раненый вздрагивает
     b.lie = b.hp > 0 ? 0 : Math.min(1, (b.lie || 0) + DT * 3);
     if (b.lie || b.flinch) { a.m.rig.rotation.x -= b.lie * 1.5 + b.flinch * 1.6; a.m.rig.position.y += b.lie * 0.2; }
-    if (b.hp > 0 && (b.rest += DT) > 10) b.hp = Math.min(100, b.hp + 2 * DT);
-    if (b.fx && b.hp > 0) { b.hp = stepFx(b.fx, b.hp, DT); if (b.fx.t <= 0) b.fx = null; }   // съел жареную рыбу
+    b.sipT = Math.max(0, (b.sipT || 0) - DT);
+    if (b.hp > 0 && b.hp < 35 && b.inv.potion > 0 && !b.sipT) this.sip(b);
+    // раны заживают сами, а после жареного быстрее; пока не начали, сытость ждёт, как у игрока
+    if (b.hp > 0 && (b.rest += DT) > 10) {
+      b.hp = Math.min(100, b.hp + 2 * boost(b.fx) * DT);
+      if (b.fx) { b.hp = stepFx(b.fx, b.hp, DT); if (b.fx.t <= 0) b.fx = null; }
+    }
   }
   // Рядом с игроком: сколько стоит и почему. Хочет идти, а не сдвинулся — через секунду вырывается рывком в сторону
   watch(b, slow, inp) {
