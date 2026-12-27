@@ -4,6 +4,7 @@ import * as T from '../game/vendor/three.min.js';
 
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
+const { clear } = await import('../game/src/bots/archer.js');
 const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { groveLayout, registerGrove } = await import('../game/src/grove.js');
@@ -23,6 +24,7 @@ registerGrove(grove);
 const plan = planValley(grove);
 const trees = [...plan.leaf, ...plan.pine].map((t) => ({ ...t, id: objId('tree', t.x, t.z) }));
 const rocks = plan.rock.map((t) => ({ ...t, id: objId('rock', t.x, t.z) }));
+const iron = plan.iron.map((t) => ({ ...t, ore: 'iron', id: objId('iron', t.x, t.z) }));
 
 function seeded(s) {
   return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -34,7 +36,7 @@ function game(cast, data = new Map()) {
   world.auth.buildEnv = { ground: uwGround, zone: (x, z, y) => (uwCanBuild(x, y, z) ? '' : 'Вне поляны') };
   const player = new Player(new T.Scene(), new T.Vector3(), []);
   player.pos.set(UW.CX + 100, uwGround(UW.CX + 100, UW.CZ), UW.CZ);
-  const start = () => new Bots({ world, store, player, trees, rocks, cast, rnd: seeded(7) });
+  const start = () => new Bots({ world, store, player, trees, rocks, iron, cast, rnd: seeded(7) });
   const live = (bots, sec) => { for (let t = 0; t < sec; t += 1 / 30) { clock.t += 1000 / 30; bots.update(1 / 30); } };
   return { world, player, clock, data, start, live };
 }
@@ -347,6 +349,8 @@ test('Взрывчатка: бот делает заряд из накоплен
   for (const b of bots.list) { b.truce = b.raidAt = 1e15; }
   bots.quit(a, bots.brew(a)); live(0.2); assert.ok(!a.inv.charge, 'не из чего');
   Object.assign(a.inv, { pdust: 20, glub: 20, stone: 10 });
+  bots.quit(a, bots.brew(a)); live(5); assert.ok(!a.inv.charge, 'ещё не изучил');
+  a.inv.glub += 40; bots.quit(a, bots.brew(a)); live(5); assert.equal(a.home.study, 1); assert.equal(a.inv.glub, 20);
   for (let k = 0; k < 2; k++) { bots.quit(a, bots.brew(a)); live(5); }
   assert.equal(a.inv.charge, 2); assert.ok(!a.inv.pdust);
   // три заряда на двоих: дорога короче, чем одним топором
@@ -420,4 +424,45 @@ test('Бот стелет спальник дома и возрождается 
   b.gone = b.hidden = false; die();
   assert.equal(b.woke, 'у луча');
   assert.ok(uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1));
+});
+
+test('Арбалет: самый смелый сам добывает руду, плавит в печи дома и делает его с болтами', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), b = bots.list.find((c) => c.name === 'Рысь');
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  assert.deepEqual(bots.list.filter((c) => c.archer).map((c) => c.T.brave), [1, 0.7], 'только двое смелых');
+  bots.grow(b.home, 50);
+  assert.ok(!b.inv.crossbow, 'сразу его нет');
+  for (const c of bots.list) { c.truce = c.raidAt = 1e15; if (c !== b) bots.quit(c, bots.wait(1e9)); }
+  Object.assign(b.inv, { cotton: 20, log: 60, stone: 40 });
+  const seen = new Set(), mind = function* () { while (!(b.inv.bolt > 0)) { b.hp = 100; yield* bots.arm(b); yield* bots.wait(0.1); seen.add(b.doing); } yield* bots.wait(1e9); };
+  bots.quit(b, mind());
+  for (let t = 0; t < 40 && !b.inv.bolt; t++) g.live(bots, 60);
+  assert.equal(b.inv.crossbow, 1); assert.equal(b.inv.bolt, 12);
+  assert.ok(seen.has('добывает руду'), [...seen].join()); assert.ok(bots.oven(b), 'печь дома');
+  for (const id in b.inv) assert.ok(b.inv[id] >= 0, id);
+});
+
+test('Бот с арбалетом стреляет издалека, сквозь стену не бьёт, с убитого арбалет выпадает', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), b = bots.list.find((c) => c.name === 'Уголёк'), H = bots.hero, me = g.player.pos;
+  bots.pace = 50;
+  for (const c of bots.list) { c.truce = c.raidAt = c.pickAt = 1e15; if (c !== b) bots.quit(c, bots.wait(1e9)); }
+  const out = bots.wild(b);
+  let hurt = 0; H.hurt = (n) => { hurt += n; };
+  Object.assign(b.inv, { crossbow: 1, bolt: 30 });
+  // стоит в 25 м на виду
+  let at = null;
+  for (let a = 0; a < 6.28 && !at; a += 0.1) { const x = out[0] + 25 * Math.cos(a), z = out[2] + 25 * Math.sin(a), y = uwGround(x, z); if (y !== null && Math.abs(y - out[1]) < 4 && clear({ x: out[0], y: out[1], z: out[2] }, { x, y, z })) at = [x, y, z]; }
+  assert.ok(at); me.set(...at); bots.place(b, ...out);
+  bots.quit(b, bots.fight(b, H), { foe: H, run: false }); g.live(bots, 45);
+  assert.ok(b.shots >= 6, 'выстрелов ' + b.shots); assert.ok(b.hits > 1 && b.hits <= b.shots, `попал ${b.hits} из ${b.shots}`);
+  assert.ok(hurt >= b.hits * 30); assert.equal(b.inv.bolt, 30 - b.shots);
+  // крадущегося за 25 м не замечает, идущего видит
+  b.av.facing = Math.atan2(me.x - b.av.pos.x, me.z - b.av.pos.z);
+  assert.ok(bots.spots(b) < 30 || Math.hypot(me.x - b.av.pos.x, me.z - b.av.pos.z) >= 29);
+  Object.assign(g.player, { crouch: true, grounded: true }); assert.equal(bots.spots(b), 1e9); g.player.crouch = false;
+  // игрок глубоко под полом: не видно — не стреляет
+  bots.place(b, ...out); const n = b.shots; me.y -= 12;
+  const s = bots.snipe(b, H); assert.equal(s.next().value, false); assert.equal(b.shots, n);
+  b.hp = 1; bots.wound(b, 50, H); g.live(bots, 1.5);
+  assert.ok(bots.pack(b).slots.some((q) => q?.id === 'crossbow') && bots.pack(b).slots.some((q) => q?.id === 'bolt')); assert.ok(!b.inv.crossbow);
 });

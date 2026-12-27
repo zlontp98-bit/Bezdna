@@ -5,6 +5,7 @@ import { uwGround, uwInside } from '../underworld.js';
 import { ITEMS } from '../inventory.js';
 import { sight } from './fight.js';
 import { RULES } from '../world.js';
+import { STUDIES } from '../workshop.js';
 
 const MIN = 60000, TOOL = 'axe';
 const HERO_FIRST = 10 * MIN, HERO_NEXT = 40 * MIN;   // дом игрока: не раньше чем через столько после входа и не чаще
@@ -228,7 +229,21 @@ export const Raids = {
   // Сделать заряд: пыль и Глубы копят в сундуке. false — пока не из чего
   *brew(b) {
     const cost = RULES.recipes.charge.cost, short = () => Object.keys(cost).some((id) => (b.inv[id] || 0) < cost[id]);
-    if ((b.inv.charge || 0) >= 2 || Object.keys(cost).some((id) => this.total(b, id) < cost[id])) return false;
+    if ((b.inv.charge || 0) >= 2 || (b.home.study && Object.keys(cost).some((id) => this.total(b, id) < cost[id]))) return false;
+    // сначала один раз изучает её всем домом, за те же Глуб, что и игрок
+    const H = b.home, study = RULES.recipes.charge.study && !H.study ? STUDIES.charge.cost : null;
+    if (study) {
+      const poor = () => Object.keys(study).some((id) => (b.inv[id] || 0) < study[id]);
+      if (Object.keys(study).some((id) => this.total(b, id) < study[id])) return false;
+      if (poor() && (b.away > this.world.now() || !(yield* this.fetch(b, study)))) return false;
+      if (poor() || b.hp <= 0) return true;
+      b.busy = true; b.doing = 'изучает взрывчатку';
+      yield* this.wait(4, 'изучает взрывчатку');
+      if (poor() || b.hp <= 0 || H.study) return true;
+      for (const id in study) b.inv[id] -= study[id];
+      H.study = 1;
+      return true;
+    }
     if (short() && (b.away > this.world.now() || !(yield* this.fetch(b, cost)))) return false;
     if (short() || b.hp <= 0) return true;
     b.busy = true; b.doing = 'делает взрывчатку'; b.av.held = 'hammer';
