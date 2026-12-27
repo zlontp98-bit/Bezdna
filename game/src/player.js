@@ -1,9 +1,11 @@
 import { RIDE_LIFT, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt, inValley } from './terrain.js';
-import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0, boxNormal, stackTop } from './solids.js';
+import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0, boxNormal, stackTop, wallBetween, solidObjectAt } from './solids.js';
 // лазание: и по глыбам, и по стенам шахт
 const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockAt, fieldTop);
+// над головой мешает и то, по чему не лазают: люк, лестница
+const bodyAt = (x, z, y) => rockAt(x, z, y) || !!solidObjectAt(x, y, z)?.base;
 const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, rockAt);
 import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
@@ -565,6 +567,8 @@ export class Player {
         if (up < MANTLE_MIN || up > MANTLE_MAX) return false;
         // над уступом камень (следующий ряд стены, балка) или потолок ниже уступа — туда не пролезть:
         // раньше герой перелезал внутрь камня, и его отбрасывало на несколько метров вниз
+        // смотрим весь путь, а не только его конец: стена дома тонкая и умещалась между героем и площадкой
+        for (let q = 0; q <= d + far; q += 0.05) if (groundAt(p.x + ux * q, p.z + uz * q, ty) >= ty + 0.6) return false;
         if (groundAt(tx, tz, ty) >= ty + 0.6) return false;
         this.G(p.x, p.z);
         if (ceiling < ty + 0.1) return false;
@@ -800,6 +804,8 @@ export class Player {
       if (stay) return rockAt(hx, hz, y + 0.8) || terrainAt(hx, hz, y + 0.8) > y + 0.8 ? null : [bx, bz, r];   // но не грудью в камне
       if (terrainAt(hx, hz, y + 0.35) > y + 0.35) return null;                              // там порода стены шахты
       if (rockAt(hx, hz, y + 0.3) || rockAt(hx, hz, y + 1.25)) return null;        // там чужая скала (голова или ноги)
+      // перекрытие тонкое (0.15 м): на слабом телефоне голова перескакивала его за один шаг
+      for (let h = p.y + 1.25; h < y + 1.25; h += 0.1) if (bodyAt(hx, hz, h)) return null;
       return [bx, bz, r];
     };
     let b = null, ny = p.y;
@@ -904,14 +910,14 @@ export class Player {
   // Свободно ли над героем до высоты top: сквозь потолок или навес наверх не вылезаем
   headFree(top) {
     const p = this.pos;
-    for (let y = p.y + 1.3; y < top + 1.3; y += 0.1) if (rockAt(p.x, p.z, y)) return false;
+    for (let y = p.y + 1.3; y < top + 1.3; y += 0.1) if (bodyAt(p.x, p.z, y)) return false;
     return true;
   }
   // Вылезти на верх стены: на крышу или пол за ней, а если там пусто — на саму стену. Сквозь перекрытие
   // и в окно, куда герой не помещается, не пролезаем
   ontoWall(b, top) {
     const p = this.pos, f = this.face;
-    const free = (x, z, from) => { for (let y = from; y < top + 1.3; y += 0.1) if (rockAt(x, z, y)) return false; return true; };
+    const free = (x, z, from) => { for (let y = from; y < top + 1.3; y += 0.1) if (bodyAt(x, z, y)) return false; return true; };
     if (!free(p.x, p.z, p.y + 0.3)) return false;
     for (const d of [0.75, 0.17]) {
       const tx = b[0] - f.nx * d, tz = b[1] - f.nz * d, ty = groundAt(tx, tz, top + 0.1);
@@ -1128,7 +1134,7 @@ export class Player {
         // кругом камень — ищем ближайшее свободное место до 3 м и переносим туда (картинка догонит плавно)
         if (inside) for (let d = 0.4; d <= 3; d += 0.2) for (let k = 0; k < 16; k++) {
           const a = (k / 16) * Math.PI * 2, qx = p.x + Math.cos(a) * d, qz = p.z + Math.sin(a) * d, h = this.G(qx, qz);
-          if (h - p.y <= 0.36 && h > p.y - 3) { this.vOff.x += p.x - qx; this.vOff.z += p.z - qz; p.x = qx; p.z = qz;
+          if (h - p.y <= 0.36 && h > p.y - 3 && !wallBetween(p.x, p.y, p.z, qx, p.y, qz)) { this.vOff.x += p.x - qx; this.vOff.z += p.z - qz; p.x = qx; p.z = qz;
             if (this.grounded || h > p.y) { this.vOff.y += p.y - h; p.y = h; } // в воздухе не ставим сразу на пол внизу — долетим сами
             return; }
         }
@@ -1149,7 +1155,7 @@ export class Player {
     const p = this.pos;
     for (let d = 0.15; d <= 0.75; d += 0.15) for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2, qx = p.x + Math.cos(a) * d, qz = p.z + Math.sin(a) * d;
-      if (this.G(qx, qz) < p.y - 0.05) {
+      if (this.G(qx, qz) < p.y - 0.05 && !wallBetween(p.x, p.y, p.z, qx, p.y, qz)) {
         this.vOff.x += p.x - qx; this.vOff.z += p.z - qz;
         p.x = qx; p.z = qz;
         this.vel.x = Math.cos(a) * 1.0; this.vel.z = Math.sin(a) * 1.0;
@@ -1252,7 +1258,10 @@ export class Player {
         // у части препятствий есть высота (гриб, рудный камень в глубине) и они могут исчезать (добыты)
         if (c.off || (c.y0 !== undefined && (p.y > c.y1 || p.y + 1.6 < c.y0))) continue;
         const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), R = c.r + 0.3;
-        if (d < R && d > 1e-4) { p.x += (dx / d) * (R - d); p.z += (dz / d) * (R - d); }
+        if (d < R && d > 1e-4) {
+          const x = p.x + (dx / d) * (R - d), z = p.z + (dz / d) * (R - d);
+          if (!wallBetween(p.x, p.y, p.z, x, p.y, z)) { p.x = x; p.z = z; }   // сундук у стены не выталкивает сквозь неё
+        }
       }
     }
   }
@@ -1279,7 +1288,7 @@ export class Player {
   update(dt, inp, camYaw) {
     this._clk = (this._clk || 0) + dt;
     const p = this.pos, v = this.vel;
-    const wasGr = this.grounded, wasMantle = !!this.mantle, wasClimb0 = this.climbing;
+    const wasGr = this.grounded, mantle0 = this.mantle, wasMantle = !!mantle0, wasClimb0 = this.climbing;
     // без сил хвататься нельзя, пока шкала не наберётся до ST.grip
     if (this.tired && this.st >= ST.grip) this.tired = false;
     // оказались за стеной у подножия (например, долетели туда в раскладке и вышли из неё) — домой, на последнее
@@ -1449,7 +1458,7 @@ export class Player {
       if (wallHit) {
         // мы в следе скалы ниже её верха (упёрлись головой или боком): назад, на место до шага; не вышло — выталкиваемся
         if (this.G(px0, pz0) <= p.y) { p.x = px0; p.z = pz0; v.x = 0; v.z = 0; if (v.y > 0) v.y = 0; }
-        else this.pushOutOfSolid();
+        else if (!this.pushOutOfSolid() && v.y > 0) v.y = 0;
       }
       else if (p.y <= h && !this.slipOffWall()) {
         // если ноги уже были ниже края (зацепились за уступ) — поднимаемся плавно
@@ -1478,6 +1487,21 @@ export class Player {
     }
     }
 
+    // Последняя проверка для любого движения: за один шаг тело не могло пройти сквозь стену. Прошло — шага не было.
+    // Лиана, паутина и возврат на безопасное место (дальше 4 м) переносят героя сами.
+    // Перелезаем уступ: ноги ещё ниже его края, поэтому мерим от площадки, куда лезем.
+    const lift = mantle0 ? mantle0.ty : -1e9;
+    if (!this.ride && !this.web && Math.hypot(p.x - px0, p.z - pz0) < 4 && wallBetween(px0, Math.max(py0, lift), pz0, p.x, Math.max(p.y, lift), p.z)) {
+      p.set(px0, py0, pz0); this.vOff.set(0, 0, 0);
+      v.x = v.z = 0; if (v.y > 0) v.y = 0;
+      if (this.mantle || this.climbing) { this.mantle = this.face = null; this.climbing = false; this.climbCd = 0.3; this.grounded = false; this.airT = 1; }
+      else if (!this.swimming) this.grounded = wasGr;
+      // в воздухе не висим у стены: падаем дальше на том же месте, но не сквозь пол
+      if (!this.grounded && !this.swimming) {
+        const fl = groundAt(px0, pz0, py0 - 0.9), y = Math.max(py0 + v.y * dt, fl);
+        if (y < py0) p.y = y;
+      }
+    }
     if (p.y < -300 && terrainAt(p.x, p.z, p.y) - p.y < 0.6) this.free.copy(p);
     this.stamina(dt, inp, wasClimb0, wasMantle);
     this.bellGrip = Math.max(0, this.bellGrip - dt);
