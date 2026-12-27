@@ -145,7 +145,7 @@ export class Bots {
     const [c] = group, T = TRAITS[c.trait] || TRAITS.gatherer, list = TEAM_HOUSES[Math.min(3, group.length)] || T.houses;
     const H = {
       id: c.id, name: c.team || c.name, T, spot, mates: [], house: PLANS[s.house] ? s.house : list[(this.rnd() * list.length) | 0], mirror: s.mirror ?? this.rnd() < 0.5,
-      flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), open: s.open || 0, study: s.study || 0, denials: 0, pause: 0, full: false, builder: null, guest: null,
+      flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), open: s.open || 0, known: s.known || (s.study ? ['charge'] : []), denials: 0, pause: 0, full: false, builder: null, guest: null,
     };
     this.plan(H);
     this.bases.push(H);
@@ -607,9 +607,11 @@ export class Bots {
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
+      // на изучение нужны Глуб — чаще ходит к бочкам
+      const want = (b.archer && !this.knows(b, 'crossbow')) || (b.T.raid && this.raids && !this.knows(b, 'charge')) ? 0.24 : 0.12;
       // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало
       const free = build ? 0.35 : 1;
-      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next?.stage === 0 ? 0 : next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + 0.12) * free ? 'scavenge' : '';
+      const k = this.rnd(), roam = b.T.roam, trip = b.T.trip * (next?.stage === 0 ? 0 : next && !build ? 0.35 : 1), what = k < trip * free ? 'journey' : k < (trip + roam) * free ? 'roam' : k < (trip + roam + want) * free ? 'scavenge' : '';
       b.busy = !!what;
       if (!build && this.rnd() < 0.05 && !H.guest) { yield* this.homey(b); continue; }
       if (what) { yield* this[what](b); continue; }
@@ -622,6 +624,7 @@ export class Bots {
       }
       b.aim = lack ? 'копит ресурсы' : build ? STAGES[next.stage] : next ? 'помогает своим' : 'копит запас';
       if (build) { yield* this.work(b, next); continue; }
+      if (lack === 'metal') { if (!(yield* this.ore(b, this.total(b, 'metal') + 20))) yield* this.gather(b, this.total(b, 'stone') < this.total(b, 'log') ? 'stone' : 'log'); continue; }
       const kind = lack || (this.total(b, 'log') <= this.total(b, 'stone') ? 'log' : 'stone');
       if (lack || (this.total(b, kind) < b.T.stock * H.mates.length && this.rnd() < 0.8)) yield* this.gather(b, kind);
       else yield* this[this.rnd() < 0.5 ? 'homey' : 'idle'](b);
@@ -630,11 +633,11 @@ export class Bots {
   // Дом подождёт: чего не хватает, чтобы строить дальше и не остаться без запаса ('' — можно строить).
   // Этап начинают, когда отложено и на него, и на чёрный день; дошли до запаса — снова копят
   saving(b, next) {
-    const H = b.home, st = next.stage, keep = RESERVE[st] * H.mates.length, need = { log: 0, stone: 0 };
+    const H = b.home, st = next.stage, keep = RESERVE[st] * H.mates.length, need = { log: 0, stone: 0 }, floor = (id) => (id === 'metal' ? 0 : keep);
     if (!st) return '';
     if (H.open === st) Object.assign(need, stepCost(next));
-    else for (const s of H.steps) if (s.stage === st && !stepDone(this.near(b), s)) { const c = stepCost(s); for (const id in c) need[id] = Math.min(PORTION, need[id] + c[id]); }
-    const lack = Object.keys(need).filter((id) => (H.open !== st || need[id]) && this.total(b, id) < keep + need[id]).sort((p, q) => this.total(b, p) - this.total(b, q))[0];
+    else for (const s of H.steps) if (s.stage === st && !stepDone(this.near(b), s)) { const c = stepCost(s); for (const id in c) need[id] = Math.min(PORTION, (need[id] || 0) + c[id]); }
+    const lack = Object.keys(need).filter((id) => (H.open !== st || need[id]) && this.total(b, id) < floor(id) + need[id]).sort((p, q) => this.total(b, p) - this.total(b, q))[0];
     H.open = lack ? 0 : st;
     return lack || '';
   }
@@ -706,9 +709,10 @@ export class Bots {
     for (const kind in cost) if ((b.inv[kind] || 0) < cost[kind]) {
       // копит сразу на несколько деталей, чтобы не бегать за каждым бревном
       const want = Math.max(cost[kind], kind === 'log' ? b.T.carry : 12);
+      if (kind === 'metal' && this.total(b, kind) < cost[kind]) { if (!(yield* this.ore(b, this.total(b, 'metal') + 20))) yield* this.gather(b, this.total(b, 'stone') < this.total(b, 'log') ? 'stone' : 'log'); return; }
       // сперва — со склада
       if (this.total(b, kind) >= cost[kind] && !(b.away > this.world.now())) { yield* this.fetch(b, { [kind]: Math.max(want, 24) }); if (b.hp <= 0) return; }
-      for (let n = 0; n < 12 && (b.inv[kind] || 0) < want && b.hp > 0; n++) yield* this.gather(b, kind);
+      for (let n = 0; n < 12 && (b.inv[kind] || 0) < want && kind !== 'metal' && b.hp > 0; n++) yield* this.gather(b, kind);
       if ((b.inv[kind] || 0) < cost[kind]) return;
     }
     // пока собирал, свои могли опередить
@@ -1069,7 +1073,7 @@ export class Bots {
       const lack = next && (this.saving(b, next) || Object.keys(cost).find((id) => (b.inv[id] || 0) < cost[id]));
       if (next && !lack) { if (!this.apply(b, next)) break; k -= 0.7; continue; }
       const kind = lack || (b.inv.log <= b.inv.stone ? 'log' : 'stone');
-      if (next || b.inv[kind] < b.T.stock * H.mates.length) b.inv[kind] += 4;
+      if (next || b.inv[kind] < b.T.stock * H.mates.length) b.inv[kind] = (b.inv[kind] || 0) + (kind === 'metal' ? 1 : 4);
     }
     if (!this.indoors(b).ok) return;
     this.putBox(b); if (b.inv.log > 60) this.putBox(b);
@@ -1203,7 +1207,7 @@ export class Bots {
       list[b.id] = { inv: b.inv, hp: Math.round(Math.max(1, b.hp)), deaths: b.deaths, pos: b.hp > 0 ? [p.x, p.y, p.z].map((v) => +v.toFixed(2)) : undefined };
     }
     const bases = {};
-    for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, study: H.study };
+    for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, known: H.known };
     this.store.set('bezdna.bots', JSON.stringify({ v: 2, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
     this.world.saveNow();
   }

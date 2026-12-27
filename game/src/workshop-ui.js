@@ -9,7 +9,7 @@ const costLine = (cost, inv) => Object.entries(cost).map(([id,n]) =>
 const nodeName = (id) => ITEMS[id].name;
 const HUB = [50, 50];
 // кольца паутины — только рисунок, порядок изучения задают ветки
-const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['pickaxe', 'spear', 'door', 'bars', 'backpack', 'gear', 'bedroll', 'ration', 'charge']];
+const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['crossbow', 'hammer', 'bars', 'backpack', 'gear', 'bedroll', 'molotov', 'pickaxe']];
 const thread = (a, b, cls) => {
   // нить чуть провисает к центру
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, k = cls === 'ring' ? 0.14 : 0;
@@ -90,7 +90,7 @@ export class Workshop {
       const plan = inv.planExchange({[id]:1},reward);
       row(id, iconHtml(id), ITEMS[id].name + ' · ' + inv.count(id), {
         coil: 'Старая деталь, больше ни на что не нужна.',
-        gear: 'Одна нужна для строительства зала гильдии.'
+        gear: 'Нужна для зала гильдии, подъёмника и огнемёта.'
       }[id], costLine(reward), plan.full ? 'Нет места' : 'Разобрать 1', !plan.slots);
     }
     message ||= level === 1 ? 'Ищи бочки с ромбом в храме и горах долины луча.' : 'Бонус зала · +1 Глуб за металлическую деталь';
@@ -119,6 +119,6 @@ export class Workshop {
       <article><div class="seal">${iconHtml(id)}</div><div><b>${nodeName(id)}</b><p>${ITEMS[id].tip}</p>
       <div class="price">${s && !done ? costLine(s.cost, inv) : ''}</div></div>
       <button data-id="${id}" ${s && !done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
-    dialog.querySelector('footer').textContent = message || 'Изучать нужно взрывчатку и рюкзак, остальное уже есть в крафте. Платишь один раз, Глубом.';
+    dialog.querySelector('footer').textContent = message || 'Сложные вещи сперва изучи, простые уже есть в крафте. Платишь один раз, Глубом.';
   }
 }

@@ -5,7 +5,7 @@ export const SKILLS = {
   bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm', firebolt: 'arm', molotov: 'cook',
   door: 'work', bars: 'work',
   rod: 'fish',
-  bench: null,     // взрывчатку изучают дома без верстака (brew)
+  bench: null,     // сложные вещи изучают дома без верстака (learn)
   campfire: null,  // уголь ботам не нужен, рыбу жарят дома (fry)
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда
   gear: null, ration: null,                 // лифт ботам открыт, раны заживают сами

@@ -45,8 +45,8 @@ export const PIECES = {
 // не детали, а то, что ставится на деталь
 export const ADDONS = {
   door: { name: 'Дверь', icon: '🚪', on: 'doorway', cost: { log: 4 } },
-  bars: { name: 'Решётка', icon: '▦', on: 'window', cost: { log: 2 } },
-  lock: { name: 'Замок', icon: '🔒', on: 'door', cost: { stone: 3 } },
+  bars: { name: 'Решётка', icon: '▦', on: 'window', cost: { metal: 4 } },
+  lock: { name: 'Замок', icon: '🔒', on: 'door', cost: { metal: 2 } },
 };
 export const WALLS = new Set(['wall', 'doorway', 'window']);
 export const isWall = (t) => WALLS.has(t);
