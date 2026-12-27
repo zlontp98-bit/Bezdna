@@ -79,7 +79,7 @@ export class GameMap {
   }
 
   save() {
-    const fog = {}; for (const k in this.fog) fog[k] = rle(this.fog[k]);
+    const fog = {}; for (const k in this.fog) if (k !== 'vall') fog[k] = rle(this.fog[k]); // долина открыта сразу — её не храним
     this.store.set(KEY, JSON.stringify({ v: 1, next: this.next, marks: this.marks, fog }));
     this.dirty = false;
   }
@@ -209,7 +209,7 @@ export class GameMap {
         ${S?.full ? `<p class="bad">Уже ${MAX_MARKS} меток. Нажми на старую метку и убери её.</p>` : ''}
         <p>Нажми на карту — поставить метку. Нажми на свою метку — переименовать или убрать.</p>
         <p class="dim">${count} Метки видны в игре на полоске сверху: куда идти и сколько метров.</p>
-        ${this.tab === 'surf' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
+        ${this.tab !== 'cave' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
         <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${ICONS[m.ic]}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
       for (const b of side.querySelectorAll('.mapList button')) b.addEventListener('click', () => {
         const m = this.marks.find((q) => q.id === +b.dataset.id); if (!m) return;
@@ -268,7 +268,18 @@ export class GameMap {
     g.putImageData(im, 0, 0);
     return (this.imgs.surf = c);
   }
+  // Долина луча видна вся сразу: заполняем сетку по настоящей высоте пола, как только долина построена
+  fillValley() {
+    if (this.vallFull || !UW.ready) return;
+    const L = LEVELS.vall, F = this.fog.vall, n = L.n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const f = uwGround(L.x0 + (i + 0.5) * L.cell, L.z0 + (j + 0.5) * L.cell);
+      F[j * n + i] = f == null ? 1 : 3 + Math.round(clamp01((f - L.y0) / (L.y1 - L.y0)) * 252);
+    }
+    this.vallFull = true; this.imgDirty.vall = true;
+  }
   fogImage(k) {
+    if (k === 'vall') this.fillValley();
     const L = LEVELS[k], N = L.n;
     let c = this.imgs[k];
     if (c && !this.imgDirty[k]) return c;
@@ -310,7 +321,9 @@ export class GameMap {
     add(CAMP.x, 1, CAMP.z, '🏕️', 'Лагерь');
     add(LIFT.X, LIFT.TOP, LIFT.Z, '⚙️', 'Подъёмник');
     if (this.expedition?.state.visited) add(LIFT.X, LIFT.BOT, LIFT.Z, '⚙️', 'Подъёмник');
-    for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
+    // только своё Сердце лагеря (поставил сам или вписан в него); чужие, в том числе ботов, на карте не видны
+    const me = this.base?.world?.me;
+    for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart' && me && (p.by === me || (p.auth || []).includes(me))) add(p.x, p.y, p.z, '❤️', 'Моё Сердце');
     const objs = this.survival?.mine || [];
     for (const o of objs) if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
     // рюкзаки после смерти: на карте только три последних; подобранный рюкзак пропадает сам
@@ -386,7 +399,7 @@ export class GameMap {
     const p = this.player.pos, lvl = levelOf(p.x, p.y, p.z);
     // туман: открываем клетки вокруг героя
     this.revT -= dt;
-    if (this.revT <= 0 && !this.expedition?.inside && LEVELS[lvl].cell) { this.revT = 0.35; this.reveal(lvl, p); }
+    if (this.revT <= 0 && !this.expedition?.inside && lvl === 'cave') { this.revT = 0.35; this.reveal(lvl, p); }
     this.saveT -= dt;
     if (this.dirty && this.saveT <= 0) { this.saveT = 10; this.save(); }
     if (this.open) { this.drawT = (this.drawT || 0) - dt; if (this.drawT <= 0) { this.drawT = 0.2; this.draw(); } }
@@ -435,6 +448,8 @@ export class GameMap {
       items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
     };
     for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
+    // шаги противников рядом (footsteps.js): значок с той стороны, где идут; ярче — ближе
+    for (const h of this.heard || []) items.push({ a: h.a, html: STEP, key: 's' + h.id, mark: true, step: true, k: h.k, col: '#0000', icon: STEP_ICON });
     const html = [], pos = [];
     for (const it of items) {
       let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
@@ -442,7 +457,7 @@ export class GameMap {
       if (off && !it.mark) continue;
       // метка за краем — маленький значок у края полоски
       html.push(it.key + (off ? (x < 0 ? '<' : '>') : ''));
-      pos.push([off ? { html: `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%']);
+      pos.push([off ? { html: it.step ? STEP : `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%', it.step ? it.k : 1]);
     }
     const sig = html.join('|');
     if (sig !== this.cSig) { this.cSig = sig; this.cIn.innerHTML = pos.map(([it]) => it.html).join(''); }
@@ -450,8 +465,13 @@ export class GameMap {
     for (let i = 0; i < pos.length; i++) {
       const el = kids[i]; if (!el) break;
       el.style.transform = `translateX(${pos[i][1].toFixed(1)}px) translateX(${pos[i][2]})`;
+      if (pos[i][3] !== 1) el.style.opacity = pos[i][3].toFixed(2);
     }
   }
 }
+
+// значок шагов: два следа босых ног
+const STEP_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="#fff"><ellipse cx="8" cy="9" rx="3" ry="4.6" transform="rotate(-12 8 9)"/><circle cx="6.2" cy="3.1" r="1"/><circle cx="8.6" cy="2.6" r="1"/><circle cx="10.6" cy="3.6" r=".9"/><ellipse cx="16" cy="16" rx="3" ry="4.6" transform="rotate(12 16 16)"/><circle cx="13.6" cy="10.4" r=".9"/><circle cx="15.6" cy="9.6" r="1"/><circle cx="18" cy="10.2" r="1"/></g></svg>';
+const STEP = `<span class="cStep">${STEP_ICON}</span>`;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
