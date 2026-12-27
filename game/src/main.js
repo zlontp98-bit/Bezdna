@@ -1,3 +1,4 @@
+import { SWING } from './swing.js';
 import { createTitleStage } from './title-stage.js';
 import * as THREE from '../vendor/three.min.js';
 import { U, setStyle, loadTerrainTextures, LITE, GLOW_N } from './shaders.js';
@@ -602,6 +603,12 @@ function firstPersonMotion(dt, lookX) {
     nod = -.0085 * gait * Math.cos(a * 2 - .7) - .035 * player.landT;
   } else if (!player.grounded && !player.swimming && !player.mantle && !player.down) {
     nod = .022 * Math.max(-1, Math.min(1, player.vel.y / 9));
+  }
+  // Удар: в миг попадания голову дёргает вперёд-вниз и тут же отпускает.
+  if (player.swingT > 0) {
+    const f = 1 - player.swingT / SWING;
+    const kick = f < .42 ? -.25 * Math.sin(Math.PI * f / .42) : Math.exp(-(f - .42) * 9) * Math.cos((f - .42) * 16);
+    nod -= .02 * kick; roll += .008 * kick; lift -= .012 * Math.max(0, kick);
   }
   // В повороте голова чуть заваливается внутрь.
   const turn = Math.max(-1, Math.min(1, dt > 0 ? lookX / dt / 3 : 0));

@@ -8,7 +8,9 @@ const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, 
 import { part, merge, T, propMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
-import { toolMesh, TOOL_IDS } from './toolvox.js';
+import { heldMesh, TOOL_IDS } from './held-items.js';
+import { SWING } from './swing.js';
+export { SWING };
 const _lp = new THREE.Vector3();
 
 // ---------- герой: «глубинник» ----------
@@ -149,23 +151,30 @@ export function buildModel(look) {
     return p;
   };
   const armL = limb(-0.29, 0.82, arm(-1)), armR = limb(0.29, 0.82, arm(1));
-  // инструменты в правой руке — те же рисунки, что в инвентаре, сложенные из кубиков (toolvox.js).
+  // инструменты в правой руке — гранёные модели из held-items.js.
   // Рукоять смотрит вперёд (+z руки), лезвие (+x рисунка) довёрнуто вниз по руке: при взмахе рукой
   // сверху вниз топор бьёт остриём, а не плашмя (сбоку рисунок виден целиком, сзади — ребром)
-  const tools = {};
+  const tools = {}, back = {};
   const grip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
     .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2));
   for (const id of TOOL_IDS) {
-    const t = toolMesh(id, M);
+    const t = heldMesh(id, M);
     t.position.set(0, -0.41, 0.02);
     t.quaternion.copy(grip);
     t.visible = false;
     armR.add(t);
     tools[id] = t;
+    // тот же инструмент за спиной, пока руки заняты
+    const b = heldMesh(id, M);
+    b.position.set(-0.02, id === 'spear' ? 0.5 : 0.52, -0.36);
+    b.rotation.set(0.08, 0, id === 'spear' ? -0.5 : -0.62);
+    b.visible = false;
+    rig.add(b);
+    back[id] = b;
   }
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools };
+  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back };
 }
 
 // мягкое свечение: точка, всегда повёрнутая к камере, складывается со сценой
@@ -198,7 +207,7 @@ function blobShadow() {
 // на скале: центр тела в стольких метрах от камня (тело ~0.36 в глубину) — герой прижат к камню, а не висит в воздухе
 const HUG = 0.36;
 const HOLDS = [0.35, 0.8, 1.2], HOLDS_HOUSE = [0.35, 0.8, 1.2, 0.1, 1.5]; // на какой высоте ищем опору на стене; у дома, если рядом пусто, ещё у ступней и над головой — достать от подоконника до верха окна
-export const SWING = 0.42; // длительность взмаха топором
+const STOW = 0.36, DRAW = 0.4; // убрать вещь за спину и достать обратно, с
 const WALK = 5.2, RUN = 8.6, GRAV = 27, JUMP = 9.4;
 // Пешком — до ~42°. Съезжать начинаем только круче ~46°, а останавливаемся положе ~40°:
 // так герой не попадает в петлю «зашёл — съехал — зашёл», от которой его дёргало
@@ -354,7 +363,7 @@ export class Player {
     this.face = null; this.fallTop = this.pos.y; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
     this.ride = null; this.bellGrip = 0;
     this.sail = 0; this.spring = 0; this.jumpBuffer = 0;
-    this.swingT = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
+    this.swingT = 0; this.drawn = null; this.drawK = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
     this.blinkT = 2; this.gazeT = 0; this.gaze = 0; this.px = 0; this.py = 0; this.waddle = 0;
     this.shadow = blobShadow();
@@ -1659,13 +1668,19 @@ export class Player {
     { let i = 0; for (const q of parts) { PV.cur[i++] = q.x; PV.cur[i++] = q.y; PV.cur[i++] = q.z; } PV.has = true; }
 
     // взмах топором: замах назад-вверх и удар вперёд
-    for (const k in m.tools) m.tools[k].visible = !this.ride && !this.climbing && !this.mantle && this.held === k;
+    this.stowStep(dt);
+    for (const k in m.tools) m.tools[k].visible = this.drawn === k && this.drawK > 0.35;
+    for (const k in m.back) m.back[k].visible = this.held === k && !m.tools[k].visible;
     if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
       const k = 1 - this.swingT / SWING;
       m.armR.rotation.x = k < 0.35 ? -0.4 - 2.4 * (k / 0.35) : -2.8 + 2.6 * Math.min(1, (k - 0.35) / 0.3);
       m.armR.rotation.z = 0.15;
       rig.rotation.x += 0.12 * Math.sin(k * Math.PI);
+    } else if (this.drawn && this.drawK < 1) {
+      // рука уходит за плечо и возвращается
+      const k = Math.sin(Math.PI * Math.min(1, this.drawK));
+      m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
     } else if (this.held in m.tools && this.grounded && !this.swimming) m.armR.rotation.x -= this.held === 'spear' ? 0.6 : 0.35;
 
     // фонарик: пружина, которую дёргают разгон, торможение и прыжки
@@ -1749,6 +1764,15 @@ export class Player {
     this.ride = null; // не висим на лиане рощи после полёта
   }
 
+  // Что в руке на самом деле. Руки заняты или вещь сменили: сначала убираем старую, потом достаём новую.
+  stowStep(dt) {
+    const busy = this.ride || this.climbing || this.mantle || this.swimming || this.down;
+    const want = busy ? null : this.held;
+    if (this.drawn !== want) {
+      this.drawK -= dt / STOW;
+      if (!this.drawn || this.drawK <= 0) { this.drawn = want; this.drawK = 0; }
+    } else if (want) this.drawK = this.swingT > 0 ? 1 : Math.min(1, this.drawK + dt / DRAW);
+  }
   respawn() {
     this.ride = null; this.bellGrip = this.launchT = 0;
     this.pos.copy(this.safe);

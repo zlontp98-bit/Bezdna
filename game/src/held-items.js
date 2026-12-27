@@ -1,0 +1,377 @@
+import * as THREE from '../vendor/three.min.js';
+import { LITE } from './shaders.js';
+
+// Вещи в руках: объёмные модели по значкам инвентаря. Каменные головки топора, кирки и копья
+// вылеплены прямо из рисунка значка (stoneHead), поэтому в руке та же вещь, что на панели. Одна геометрия на вид первого и третьего лица.
+// Инструмент: рукоять вдоль +y (головка вверху), хват в начале координат, лезвие в сторону +x.
+// Остальные вещи: стоят на ладони, низ в начале координат.
+// color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
+
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear'];
+const { sin, cos, PI, abs, min, max, floor, hypot } = Math, TAU = 2 * PI;
+const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
+const rgb = (hex) => new THREE.Color(hex);
+const mix = (a, b, t) => a.clone().lerp(b, max(0, min(1, t)));
+const STONE = [rgb(0x5f5a6c), rgb(0x918c9e), rgb(0xcfcad8)], WOOD = [rgb(0x6b3216), rgb(0xb8632c), rgb(0xe39a58)];
+const STEEL = [rgb(0x6d7787), rgb(0xa7b1c0), rgb(0xe6edf5)];
+
+class Model {
+  pos = []; nor = []; col = []; fx = []; gloss = [];
+  vert(p, n, c, gloss = 0, glow = 0) {
+    this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(c.r, c.g, c.b);
+    this.fx.push(glow, 0, 0); this.gloss.push(gloss);
+  }
+  // плоская грань со своим оттенком: так камень читается гранёным
+  face(a, b, c, col, gloss = 0, glow = 0) {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = hypot(...n);
+    if (l < 1e-9) return;
+    n[0] /= l; n[1] /= l; n[2] /= l;
+    const cs = Array.isArray(col) ? col : [col, col, col];
+    this.vert(a, n, cs[0], gloss, glow); this.vert(b, n, cs[1], gloss, glow); this.vert(c, n, cs[2], gloss, glow);
+  }
+  // гладкая труба вдоль y: r(t), цвет paint(t, угол)
+  tube(y0, y1, rings, sides, r, paint, { x = () => 0, flat = 0.86, gloss = 0.1 } = {}) {
+    const at = (i, j) => {
+      const t = i / rings, a = (TAU * j) / sides, q = r(t);
+      return { p: [x(t) + q * cos(a), y0 + (y1 - y0) * t, q * flat * sin(a)], n: [cos(a), (r(max(0, t - 0.02)) - r(min(1, t + 0.02))) / (0.04 * (y1 - y0) || 1), sin(a)], c: paint(t, a) };
+    };
+    const put = (v) => { const l = hypot(...v.n); this.vert(v.p, v.n.map((k) => k / l), v.c, gloss); };
+    for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+      for (const v of [a, b, c, a, c, d]) put(v);
+    }
+    for (const [i, s] of [[0, -1], [rings, 1]]) for (let j = 0; j < sides; j++) {
+      const a = at(i, j), b = at(i, j + 1), m = [x(i / rings), y0 + (y1 - y0) * (i / rings) + s * 0.004, 0], cc = mix(a.c, WOOD[2], 0.45);
+      if (s > 0) this.face(m, b.p, a.p, cc, gloss); else this.face(m, a.p, b.p, cc, gloss);
+    }
+  }
+  // готовая фигура three.js: paint(нормаль, номер грани) или цвет
+  add(geo, m, paint, { gloss = 0, glow = 0, flat = false, chip = 0, seed = 1 } = {}) {
+    if (chip) {
+      const Q = geo.attributes.position;
+      for (let i = 0; i < Q.count; i++) {
+        const k = 1 + (hash(seed + Math.round(Q.getX(i) * 900) * 1.3 + Math.round(Q.getY(i) * 900) * 2.7 + Math.round(Q.getZ(i) * 900) * 4.1) - 0.5) * chip;
+        Q.setXYZ(i, Q.getX(i) * k, Q.getY(i) * k, Q.getZ(i) * k);
+      }
+      geo.computeVertexNormals();
+    }
+    if (m) geo.applyMatrix4(m);
+    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal;
+    const v = (i) => [P.getX(i), P.getY(i), P.getZ(i)];
+    for (let i = 0; i < P.count; i += 3) {
+      const c = typeof paint === 'function' ? paint((v(i)[1] + v(i + 1)[1] + v(i + 2)[1]) / 3, i / 3) : paint;
+      if (flat) this.face(v(i), v(i + 1), v(i + 2), c, gloss, glow);
+      else for (let k = i; k < i + 3; k++) this.vert(v(k), [N.getX(k), N.getY(k), N.getZ(k)], c, gloss, glow);
+    }
+  }
+  done() {
+    const g = new THREE.BufferGeometry();
+    for (const [name, a, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['aFx', this.fx, 3], ['aGloss', this.gloss, 1]])
+      g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(a), k));
+    return g;
+  }
+}
+const M4 = (x, y, z, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+
+// Дерево как на значках: крупные вытянутые волокна и тёмные трещины
+const grain = (t, a) => {
+  const w = a + 0.35 * sin(t * 9 + 1.3) + 0.2 * sin(t * 21);
+  const f = 0.5 + 0.3 * sin(w * 4) + 0.2 * sin(w * 9 + 4 * sin(t * 6));
+  const c = f < 0.5 ? mix(WOOD[0], WOOD[1], 0.45 + f * 1.1) : mix(WOOD[1], WOOD[2], (f - 0.5) * 1.5);
+  const crack = sin(w * 5 + 0.9) > 0.9 && sin(t * 17 + Math.round(w) * 2) > -0.3;
+  return mix(crack ? mix(c, WOOD[0], 0.85) : c, WOOD[2], t < 0.03 || t > 0.97 ? 0.4 : 0);
+};
+const rock = (u, v, h) => (h < 0.5 ? mix(STONE[0], STONE[1], 0.35 + h * 1.3) : mix(STONE[1], STONE[2], (h - 0.5) * 1.1));
+const HR = 0.0215; // радиус рукояти: пальцы смыкаются вокруг неё (hand-mesh.js)
+function handle(m, y0, y1, r = HR, knob = 1) {
+  // к торцу рукоять расширяется, как на значке, чтобы не выскальзывала
+  m.tube(y0, y1, 26, 20, (t) => r * (1 + 0.42 * Math.exp(-t * 8) + 0.16 * knob * Math.exp(-(1 - t) * 14)) * (t < 0.012 || t > 0.988 ? 0.86 : 1), grain, { flat: 1 });
+}
+const ring = (m, y, r, h = 0.03) => m.tube(y - h / 2, y + h / 2, 6, 20, (t) => r * (0.88 + 0.14 * sin(PI * t) ** 0.4), (t, a) => mix(WOOD[1], WOOD[2], 0.25 + 0.3 * sin(a * 3) - (t < 0.1 || t > 0.9 ? 0.6 : 0)), { flat: 1 });
+
+// Головка из рисунка значка. Берём серый камень (без рукояти), сглаживаем край и надуваем в объём:
+// у края тонко, к рукояти толсто, грани чуть выступают там, где на рисунке светлее. Цвет — сам рисунок.
+// theta — поворот, чтобы рукоять встала вертикально; ax, ay — точка значка на оси рукояти; y — где она на рукояти;
+// px — размер точки значка, м; T — полутолщина у рукояти, м; thin — какой доли толщины остаётся к краю.
+const N = LITE ? 96 : 128;
+const HEADS = {
+  axe: { theta: 0.3912, ax: 0.452, ay: 0.262, y: 0.285, px: 0.36, T: 0.034, thin: 0.2, reach: 0.17 },
+  pickaxe: { theta: -0.0278, ax: 0.497, ay: 0.27, y: 0.345, px: 0.47, T: 0.036, thin: 0.35, reach: 0.21 },
+  spear: { theta: 0.707, ax: 0.71, ay: 0.235, y: 0.63, px: 0.6, T: 0.04, thin: 1, reach: 1 },
+};
+function stoneHead(data, o) {
+  const at = (i, j) => (i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i);
+  // серое и непрозрачное — камень
+  let mask = new Float32Array(N * N);
+  for (let k = 0; k < N * N; k++) {
+    const r = data[k * 4], g = data[k * 4 + 1], b = data[k * 4 + 2];
+    mask[k] = data[k * 4 + 3] > 120 && r - b < 26 + 0.12 * r ? 1 : 0;
+  }
+  // самый большой кусок; всё, что внутри него (заклёпка), тоже камень
+  const fill = (test) => {
+    const id = new Int32Array(N * N).fill(-1), size = [];
+    for (let k = 0; k < N * N; k++) {
+      if (id[k] >= 0 || !test(k)) continue;
+      const q = [k], n = size.length; id[k] = n;
+      for (let h = 0; h < q.length; h++) {
+        const x = q[h] % N, y = (q[h] / N) | 0;
+        for (const e of [at(x + 1, y), at(x - 1, y), at(x, y + 1), at(x, y - 1)]) if (e >= 0 && id[e] < 0 && test(e)) { id[e] = n; q.push(e); }
+      }
+      size.push(q.length);
+    }
+    return { id, size };
+  };
+  const st = fill((k) => mask[k] > 0), big = st.size.indexOf(max(...st.size));
+  const out = fill((k) => st.id[k] !== big), sea = out.id[0];
+  mask = mask.map((v, k) => (out.id[k] === sea ? 0 : 1));
+  const blur = (F, n) => { for (let q = 0; q < n; q++) { const G = F.slice(); for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const k = y * N + x; F[k] = (4 * G[k] + 2 * (G[k - 1] + G[k + 1] + G[k - N] + G[k + N]) + G[k - N - 1] + G[k - N + 1] + G[k + N - 1] + G[k + N + 1]) / 16; } } return F; };
+  const F = blur(mask.slice(), 2), W = Math.ceil(N * 0.075), D = new Float32Array(N * N), C = new Float32Array(N * N * 3), L = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = y * N + x;
+    if (F[k] < 0.02) continue;
+    let d = W, best = 1e9, from = k;
+    for (let v = -W; v <= W; v++) for (let u = -W; u <= W; u++) {
+      const e = at(x + u, y + v), l = hypot(u, v);
+      if (l < d && (e < 0 || F[e] < 0.5)) d = l;
+    }
+    D[k] = F[k] < 0.5 ? 0 : d;
+    // чёрный контур рисунка в объёме не нужен: у края берём цвет чуть изнутри
+    if (d < 3) { for (let v = -5; v <= 5; v++) for (let u = -5; u <= 5; u++) { const e = at(x + u, y + v), l = hypot(u, v); if (e >= 0 && l < best && F[e] > 0.97 && data[e * 4] + data[e * 4 + 1] + data[e * 4 + 2] > 200) { best = l; from = e; } } }
+    for (let q = 0; q < 3; q++) C[k * 3 + q] = min(1, (data[from * 4 + q] / 255) * 1.12 + 0.05);
+    L[k] = (C[k * 3] + C[k * 3 + 1] + C[k * 3 + 2]) / 3;
+  }
+  const soft = blur(L.slice(), 1), wide = blur(L.slice(), 8);
+  const co = cos(o.theta), si = sin(o.theta), px = o.px / N;
+  const place = (x, y) => { const u = (x + 0.5 - o.ax * N) * px, v = (o.ay * N - y - 0.5) * px; return [u * co - v * si, o.y + u * si + v * co]; };
+  const height = (k, X) => {
+    if (D[k] <= 0) return 0;
+    const e = 1 - D[k] / W, body = o.T * (1 - (1 - o.thin) * min(1, abs(X) / o.reach));
+    return body * Math.sqrt(1 - e * e) + max(-0.004, min(0.004, (soft[k] - wide[k]) * 0.022)) * min(1, D[k] / 4);
+  };
+  const pos = [], col = [], index = [], seen = new Map();
+  const vert = (key, side, make) => {
+    const k = key + (side < 0 ? 'b' : 'f');
+    if (!seen.has(k)) { const v = make(); seen.set(k, pos.length / 3); pos.push(v[0], v[1], v[2] * side); col.push(v[3], v[4], v[5]); }
+    return seen.get(k);
+  };
+  const corner = (x, y, side) => vert('c' + x + ',' + y, side, () => { const k = y * N + x, [X, Y] = place(x, y); return [X, Y, max(0.0008, height(k, X)), C[k * 3], C[k * 3 + 1], C[k * 3 + 2]]; });
+  // край общий у лица и изнанки, поэтому ребро гладкое
+  const cross = (x0, y0, x1, y1) => vert(x0 < x1 || y0 < y1 ? `e${x0},${y0},${x1},${y1}` : `e${x1},${y1},${x0},${y0}`, 1, () => {
+    const a = y0 * N + x0, b = y1 * N + x1, t = (0.5 - F[a]) / (F[b] - F[a]), [X, Y] = place(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), k = F[a] > F[b] ? a : b;
+    return [X, Y, 0, C[k * 3] * 0.95, C[k * 3 + 1] * 0.95, C[k * 3 + 2] * 0.95];
+  });
+  for (let y = 1; y < N - 2; y++) for (let x = 1; x < N - 2; x++) {
+    const Q = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]], on = Q.map(([a, b]) => F[b * N + a] >= 0.5);
+    if (!on.some(Boolean)) continue;
+    for (const side of [1, -1]) {
+      const P = [];
+      for (let q = 0; q < 4; q++) {
+        const a = Q[q], b = Q[(q + 1) % 4];
+        if (on[q]) P.push(corner(a[0], a[1], side));
+        if (on[q] !== on[(q + 1) % 4]) P.push(cross(a[0], a[1], b[0], b[1]));
+      }
+      for (let q = 1; q < P.length - 1; q++) index.push(P[0], side > 0 ? P[q] : P[q + 1], side > 0 ? P[q + 1] : P[q]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+  g.setIndex(index); g.computeVertexNormals();
+  const flat = g.toNonIndexed(), n = flat.attributes.position.count;
+  flat.setAttribute('aFx', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  flat.setAttribute('aGloss', new THREE.BufferAttribute(new Float32Array(n).fill(0.12), 1));
+  return flat;
+}
+// Значок грузится не сразу: до тех пор видна одна рукоять, потом головка добавляется в ту же геометрию.
+function loadHead(id, model, geometry) {
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, N, N);
+    model.merge(stoneHead(g.getImageData(0, 0, N, N).data, HEADS[id]));
+    const full = model.done();
+    for (const k in full.attributes) geometry.setAttribute(k, full.attributes[k]);
+  };
+  im.src = `./assets/items/${id}.png`;
+}
+
+const BUILD = {
+  axe(m) {
+    handle(m, -0.15, 0.375);
+    for (const s of [-1, 1]) m.add(new THREE.SphereGeometry(1, 14, 9), M4(-0.002, 0.285, s * 0.036, 0.0145, 0.0145, 0.009), rgb(0xe8963a), { gloss: 0.9 });
+  },
+  pickaxe(m) { handle(m, -0.17, 0.415); ring(m, 0.292, 0.037, 0.034); },
+  hammer(m) {
+    handle(m, -0.14, 0.3, HR, 0);
+    const oct = (h, c) => [[h, h - c], [h - c, h], [c - h, h], [-h, h - c], [-h, c - h], [c - h, -h], [h - c, -h], [h, c - h]];
+    const cuts = [[-0.088, 0.029], [-0.08, 0.037], [-0.045, 0.037], [-0.04, 0.032], [0.04, 0.032], [0.045, 0.037], [0.08, 0.037], [0.088, 0.029]];
+    const R = cuts.map(([x, h]) => oct(h, 0.011).map(([y, z]) => [x, 0.275 + y, z]));
+    for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < 8; j++) {
+      const k = (j + 1) % 8, bevel = j % 2 === 0 || i === 0 || i === R.length - 2;
+      const c = bevel ? STEEL[2] : i === 3 ? STEEL[0] : STEEL[1];
+      m.face(R[i][j], R[i][k], R[i + 1][k], c, 0.8); m.face(R[i][j], R[i + 1][k], R[i + 1][j], c, 0.8);
+    }
+    for (const [i, s] of [[0, 1], [R.length - 1, -1]]) for (let j = 1; j < 7; j++) {
+      const t = [R[i][0], R[i][s > 0 ? j + 1 : j], R[i][s > 0 ? j : j + 1]];
+      m.face(...t, mix(STEEL[1], STEEL[2], 0.5), 0.8);
+    }
+    ring(m, 0.232, 0.026, 0.022);
+  },
+  spear(m) {
+    handle(m, -0.42, 0.53, 0.0195, 0); ring(m, 0.515, 0.032, 0.036);
+    // обмотка под ладонью
+    m.tube(-0.075, 0.075, 40, 18, (t) => 0.0205 + 0.0014 * sin(t * TAU * 7), (t) => mix(rgb(0x6b3b2a), rgb(0xa8623c), 0.5 + 0.5 * sin(t * TAU * 7)), { flat: 1 });
+  },
+  charge(m) {
+    m.add(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3), M4(0, 0.045, 0, 0.1, 0.08, 0.08), (y, i) => mix(rgb(0x8a4f2c), rgb(0xbd7a48), hash(i)), { flat: true, chip: 0.1 });
+    m.add(new THREE.BoxGeometry(0.106, 0.02, 0.086), M4(0, 0.045, 0), rgb(0x493037));
+    m.add(new THREE.OctahedronGeometry(1), M4(0, 0.05, 0.05, 0.02, 0.028, 0.02), rgb(0xb46bff), { flat: true, gloss: 0.9, glow: 0.8 });
+    m.add(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 6), M4(0.02, 0.11, 0, 1, 1, 1, 0, 0, -0.4), rgb(0xe8dcc0));
+    m.add(new THREE.SphereGeometry(0.009, 8, 6), M4(0.03, 0.135, 0), rgb(0xff8a3a), { glow: 1 });
+  },
+  log(m) {
+    const put = (x, y, z) => {
+      const k = new Model();
+      k.tube(-0.1, 0.1, 6, 11, () => 0.036, (t, a) => mix(rgb(0x5e3419), rgb(0x9a5b2c), 0.5 + 0.5 * sin(a * 5 + 2 * sin(t * 6))), { flat: 1 });
+      const g = k.done(); g.applyMatrix4(M4(x, y, z, 1, 1, 1, 0, 0, PI / 2));
+      m.merge(g);
+    };
+    put(0, 0.036, 0);
+  },
+  twig(m) {
+    for (const [x, r] of [[-0.012, 0.25], [0.006, -0.12], [0.018, -0.4]]) {
+      m.add(new THREE.CylinderGeometry(0.004, 0.0065, 0.17, 6), M4(x, 0.05, 0, 1, 1, 1, 0.15, 0, r), rgb(0x9a5b2c));
+      m.add(new THREE.SphereGeometry(1, 8, 5), M4(x - sin(r) * 0.09, 0.135, 0.01, 0.017, 0.026, 0.006, 0, 0, r), rgb(0x6fc24a));
+    }
+  },
+  stone: (m) => m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.042, 0, 0.058, 0.046, 0.05), (y, i) => rock(0, 0, hash(i + 4)), { flat: true, chip: 0.28, gloss: 0.15 }),
+  iron_ore(m) {
+    m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.044, 0, 0.06, 0.048, 0.052), (y, i) => mix(rgb(0x5b5652), rgb(0x9a938c), hash(i + 4)), { flat: true, chip: 0.25, gloss: 0.1 });
+    for (const [x, y, z] of [[-0.03, 0.07, 0.024], [0.018, 0.058, 0.044], [-0.018, 0.034, 0.046], [0.044, 0.04, 0.026], [0.02, 0.086, 0.004], [-0.052, 0.046, 0.004], [0.004, 0.06, -0.044]])
+      m.add(new THREE.DodecahedronGeometry(1, 0), M4(x, y, z, 0.0145, 0.0145, 0.0145, x * 30, y * 40), (h, i) => mix(rgb(0xa8431c), rgb(0xf08a3c), hash(i + x * 99)), { flat: true, gloss: 0.6 });
+  },
+  metal(m) {
+    for (const [x, y, z, r] of [[-0.032, 0.018, 0.008, 0.3], [0.034, 0.018, 0, -0.25], [0.002, 0.053, 0.002, 0.7]])
+      m.add(new THREE.BoxGeometry(0.058, 0.036, 0.046), M4(x, y, z, 1, 1, 1, 0, r), (h, i) => mix(rgb(0x71859a), rgb(0xc3d2e0), hash((i >> 1) + x * 77)), { flat: true, gloss: 0.8 });
+  },
+  cotton(m) {
+    m.add(new THREE.CylinderGeometry(0.006, 0.007, 0.035, 8), M4(0, 0.014, 0), rgb(0x6b4325));
+    m.add(new THREE.ConeGeometry(0.04, 0.036, 7).rotateX(PI), M4(0, 0.04, 0), rgb(0x8a5a30), { flat: true });
+    for (const [x, y, z] of [[-0.027, 0.066, 0], [0.027, 0.066, 0], [0, 0.066, 0.027], [0, 0.066, -0.027], [0, 0.09, 0]]) m.add(new THREE.SphereGeometry(0.0275, 14, 10), M4(x, y, z), (h) => mix(rgb(0xd9d2c6), rgb(0xffffff), (h - 0.045) * 22));
+    m.add(new THREE.SphereGeometry(1, 10, 6), M4(0.038, 0.022, 0.006, 0.03, 0.004, 0.015, 0, 0, 0.3), rgb(0x5fa548));
+  },
+  temple_key(m) {
+    const g = rgb(0xe6a63a), hi = rgb(0xf7cf72);
+    m.add(new THREE.CylinderGeometry(0.0075, 0.0075, 0.085, 12), M4(0, 0.045, 0), g, { gloss: 0.9 });
+    m.add(new THREE.CylinderGeometry(0.012, 0.012, 0.01, 12), M4(0, 0.083, 0), hi, { gloss: 0.9 });
+    for (const y of [0.009, 0.027]) box(m, 0.014, y, 0, 0.022, 0.009, 0.009, g, 0.9);
+    m.add(new THREE.CylinderGeometry(0.028, 0.028, 0.013, 20), M4(0, 0.114, 0, 1, 1, 1, PI / 2), hi, { gloss: 0.9 });
+    for (let i = 0; i < 10; i++) { const a = i * TAU / 10; m.add(new THREE.ConeGeometry(0.0085, 0.013, 4), M4(0.032 * cos(a), 0.114 + 0.032 * sin(a), 0, 1, 1, 1, 0, 0, a - PI / 2), g, { gloss: 0.9 }); }
+    m.add(new THREE.SphereGeometry(1, 14, 10), M4(0, 0.114, 0, 0.0155, 0.0155, 0.012), rgb(0x35cdb6), { gloss: 1, glow: 0.35 });
+  },
+  coal: (m) => m.add(new THREE.IcosahedronGeometry(1, 1), M4(0, 0.04, 0, 0.05, 0.042, 0.046), (y, i) => mix(rgb(0x23222c), rgb(0x4c4a5c), hash(i)), { flat: true, chip: 0.32, gloss: 0.7 }),
+  shroom(m) {
+    m.add(new THREE.CylinderGeometry(0.013, 0.02, 0.085, 10), M4(0, 0.042, 0), rgb(0xf2e6d0));
+    m.add(new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, PI / 2), M4(0, 0.075, 0, 0.06, 0.048, 0.06), rgb(0x35c9d8), { glow: 0.45, gloss: 0.3 });
+    m.add(new THREE.CircleGeometry(0.0595, 16), M4(0, 0.076, 0, 1, 1, 1, PI / 2), rgb(0xbdf3ee), { glow: 0.6 });
+    for (let i = 0; i < 5; i++) m.add(new THREE.SphereGeometry(1, 8, 5), M4(0.042 * cos(i * 1.26), 0.1, 0.042 * sin(i * 1.26), 0.0085), rgb(0xe9fffb), { glow: 0.8 });
+  },
+  berry(m) {
+    for (const [x, y, z] of [[-0.024, 0.026, 0], [0.022, 0.026, 0.008], [0, 0.028, -0.024], [0.002, 0.056, 0]]) m.add(new THREE.SphereGeometry(0.026, 12, 9), M4(x, y, z), rgb(0x4d5fe0), { gloss: 0.7 });
+    for (const a of [0, 2.1, 4.2]) m.add(new THREE.SphereGeometry(1, 8, 5), M4(0.02 * cos(a), 0.083, 0.02 * sin(a), 0.024, 0.005, 0.011, 0, -a, 0.3), rgb(0x5fb648));
+  },
+  crystal: (m) => gem(m, [0x2c7fe8, 0x66c4ff, 0xc8f1ff]),
+  gold: (m) => gem(m, [0xd98a1c, 0xffc83d, 0xfff0a8]),
+  dust: (m) => pouch(m, 0x4fb7e8), pdust: (m) => pouch(m, 0xb46bff),
+  jelly: (m) => { m.add(new THREE.SphereGeometry(1, 16, 10), M4(0, 0.036, 0, 0.056, 0.04, 0.05), rgb(0xc77dff), { gloss: 1, glow: 0.35 }); },
+  blue_egg(m) {
+    m.add(new THREE.SphereGeometry(1, 18, 14), M4(0, 0.066, 0, 0.05, 0.066, 0.05), rgb(0x57b9ea), { gloss: 0.6 });
+    for (let i = 0; i < 16; i++) {
+      const y = 1 - (2 * i + 1) / 16, r = Math.sqrt(1 - y * y), a = i * 2.4;
+      m.add(new THREE.SphereGeometry(1, 6, 4), M4(0.05 * r * cos(a), 0.066 + 0.066 * y, 0.05 * r * sin(a), 0.004 + 0.004 * hash(i)), rgb(0x2b6f9f));
+    }
+  },
+  // то, что ставят в доме и на поляне, несём маленьким: на ладони видно, что именно
+  bars(m) {
+    for (const x of [-0.045, -0.015, 0.015, 0.045]) m.add(new THREE.CylinderGeometry(0.005, 0.005, 0.13, 8), M4(x, 0.07, 0), STEEL[1], { gloss: 0.8 });
+    for (const y of [0.012, 0.07, 0.128]) box(m, 0, y, 0, 0.115, 0.012, 0.014, STEEL[0], 0.6);
+  },
+  door(m) {
+    for (let i = 0; i < 4; i++) box(m, -0.036 + i * 0.024, 0.075, 0, 0.0225, 0.145, 0.014, mix(WOOD[0], WOOD[1], 0.35 + 0.5 * hash(i + 2)));
+    for (const y of [0.03, 0.12]) box(m, 0, y, 0, 0.098, 0.014, 0.022, WOOD[0]);
+    m.add(new THREE.SphereGeometry(0.0065, 8, 6), M4(0.032, 0.075, 0.013), rgb(0xf0a63c), { gloss: 0.9 });
+  },
+  stash(m) {
+    box(m, 0, 0.033, 0, 0.13, 0.064, 0.085, WOOD[1]); box(m, 0, 0.081, 0, 0.136, 0.03, 0.091, mix(WOOD[1], WOOD[2], 0.4));
+    for (const x of [-0.045, 0.045]) box(m, x, 0.05, 0, 0.012, 0.1, 0.096, STEEL[0], 0.6);
+    box(m, 0, 0.066, 0.046, 0.02, 0.024, 0.008, rgb(0xf0a63c), 0.8);
+  },
+  bench(m) {
+    box(m, 0, 0.078, 0, 0.15, 0.016, 0.085, WOOD[2]); box(m, 0, 0.026, 0, 0.125, 0.008, 0.066, WOOD[1]);
+    for (const x of [-0.06, 0.06]) for (const z of [-0.03, 0.03]) box(m, x, 0.036, z, 0.014, 0.072, 0.014, WOOD[0]);
+    box(m, 0.045, 0.096, 0.01, 0.03, 0.02, 0.022, STEEL[1], 0.7);
+  },
+  furnace(m) {
+    m.add(new THREE.CylinderGeometry(0.036, 0.056, 0.105, 9, 3), M4(0, 0.053, 0), (y, i) => rock(0, 0, hash(i + 8)), { flat: true, chip: 0.08 });
+    m.add(new THREE.CylinderGeometry(0.02, 0.024, 0.03, 8), M4(0, 0.117, 0), STONE[0], { flat: true });
+    m.add(new THREE.SphereGeometry(1, 10, 8), M4(0, 0.035, 0.043, 0.02, 0.021, 0.011), rgb(0xff8a3a), { glow: 1 });
+  },
+  campfire(m) {
+    for (let i = 0; i < 7; i++) { const a = i * TAU / 7; m.add(new THREE.IcosahedronGeometry(1, 0), M4(0.05 * cos(a), 0.012, 0.05 * sin(a), 0.017, 0.013, 0.017, 0, a), (y, k) => rock(0, 0, hash(i * 9 + k)), { flat: true }); }
+    for (let i = 0; i < 4; i++) m.add(new THREE.CylinderGeometry(0.007, 0.008, 0.085, 7), M4(0, 0.035, 0, 1, 1, 1, 0.75, i * PI / 2 + 0.3), WOOD[i % 2]);
+    m.add(new THREE.ConeGeometry(0.02, 0.07, 7), M4(0, 0.075, 0), rgb(0xff8a3a), { glow: 1, flat: true });
+    m.add(new THREE.ConeGeometry(0.011, 0.045, 7), M4(0.004, 0.07, 0.014), rgb(0xffe07a), { glow: 1, flat: true });
+  },
+  bedroll(m) {
+    const k = new Model();
+    k.tube(-0.075, 0.075, 8, 16, () => 0.04, (t, a) => (abs(abs(t - 0.5) - 0.28) < 0.05 ? rgb(0x6b3b2a) : mix(rgb(0x3f7f86), rgb(0x63b0b0), 0.5 + 0.5 * sin(a * 2))), { flat: 1 });
+    const g = k.done(); g.applyMatrix4(M4(0, 0.04, 0, 1, 1, 1, 0, 0, PI / 2)); m.merge(g);
+  },
+  gear(m) {
+    const T = M4(0, 0.055, 0), c = rgb(0xd9a441);
+    m.add(new THREE.TorusGeometry(0.033, 0.0115, 8, 20), T.clone(), c, { gloss: 0.8 });
+    for (let i = 0; i < 8; i++) { const a = i * PI / 4; m.add(new THREE.BoxGeometry(0.018, 0.016, 0.018), M4(0.049 * cos(a), 0.055 + 0.049 * sin(a), 0, 1, 1, 1, 0, 0, a), c, { gloss: 0.8 }); }
+    for (const a of [0, PI / 2]) m.add(new THREE.BoxGeometry(0.062, 0.009, 0.009), M4(0, 0.055, 0, 1, 1, 1, 0, 0, a), c, { gloss: 0.8 });
+  },
+  glub(m) {
+    for (let i = 0; i < 4; i++) m.add(new THREE.CylinderGeometry(0.032, 0.032, 0.011, 18), M4(0.006 * sin(i * 2), 0.007 + i * 0.012, 0.005 * cos(i * 3)), i % 2 ? rgb(0x3fa7a0) : rgb(0x6fd8c8), { gloss: 0.9 });
+  },
+  cuff: (m) => m.tube(-0.17, -0.045, 8, 18, (t) => 0.046 - 0.006 * t + (t < 0.12 || t > 0.88 ? 0.004 : 0), (t) => (t < 0.12 || t > 0.88 ? STEEL[2] : STEEL[1]), { flat: 1, gloss: 0.9 }),
+  ration(m) {
+    box(m, 0, 0.032, 0, 0.105, 0.062, 0.075, rgb(0xd9b98a)); box(m, 0, 0.033, 0, 0.018, 0.068, 0.081, rgb(0xb5483a)); box(m, 0, 0.033, 0, 0.111, 0.068, 0.016, rgb(0xb5483a));
+  },
+};
+const box = (m, x, y, z, w, h, d, c, gloss = 0) => m.add(new THREE.BoxGeometry(w, h, d), M4(x, y, z), c, { gloss });
+function gem(m, [a, b, c]) {
+  const C = [rgb(a), rgb(b), rgb(c)];
+  for (const [x, z, h, r, tilt] of [[0, 0, 0.13, 0.024, 0], [-0.028, 0.008, 0.085, 0.017, 0.35], [0.027, -0.004, 0.075, 0.016, -0.38]]) {
+    m.add(new THREE.CylinderGeometry(r, r * 0.75, h * 0.68, 6, 1), M4(x, h * 0.34, z, 1, 1, 1, 0, 0, tilt), (y, i) => mix(C[0], C[1], hash(i + h * 99)), { flat: true, gloss: 1, glow: 0.35 });
+    m.add(new THREE.ConeGeometry(r, h * 0.32, 6, 1), M4(x - sin(tilt) * h * 0.5, h * 0.34 + cos(tilt) * h * 0.5, z, 1, 1, 1, 0, 0, tilt), (y, i) => mix(C[1], C[2], hash(i + h * 55)), { flat: true, gloss: 1, glow: 0.5 });
+  }
+}
+// мешочек: для пыли и для любой вещи без своей модели
+function pouch(m, color = 0xd9b45a) {
+  const cloth = [rgb(0x9a6a3c), rgb(0xc99a5e)];
+  m.add(new THREE.SphereGeometry(1, 14, 10), M4(0, 0.044, 0, 0.052, 0.046, 0.05), (y, i) => mix(cloth[0], cloth[1], 0.3 + y * 7));
+  m.add(new THREE.CylinderGeometry(0.034, 0.018, 0.028, 12, 1, true), M4(0, 0.1, 0), cloth[1]);
+  m.add(new THREE.TorusGeometry(0.02, 0.005, 6, 14), M4(0, 0.088, 0, 1, 1, 1, PI / 2), rgb(0x6b3b2a));
+  m.add(new THREE.SphereGeometry(1, 12, 6), M4(0, 0.107, 0, 0.03, 0.013, 0.03), rgb(color), { glow: 0.4 });
+}
+Model.prototype.merge = function (g) {
+  const A = g.attributes;
+  for (const [to, from] of [[this.pos, A.position], [this.nor, A.normal], [this.col, A.color], [this.fx, A.aFx], [this.gloss, A.aGloss]]) for (const v of from.array) to.push(v);
+};
+
+const cache = {};
+export function heldGeometry(id) {
+  if (!cache[id]) { const m = new Model(); (BUILD[id] || pouch)(m); cache[id] = m.done(); if (HEADS[id]) loadHead(id, m, cache[id]); }
+  return cache[id];
+}
+export function heldMesh(id, material) {
+  const m = new THREE.Mesh(heldGeometry(id), material);
+  m.frustumCulled = false;
+  return m;
+}
