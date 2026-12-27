@@ -10,6 +10,8 @@ export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench',
 // Где горит дерево: сколько ячеек и за сколько мс сгорает одно бревно
 export const FIRE = { furnace: { cells: 6, ms: 2000 }, campfire: { cells: 6, ms: 6000 } };
 export const MAX_OWN = 60; // вещей лагеря на игрока
+// Чужой спальник ломают любым инструментом: сколько прочности снимает удар (рука — 8)
+export const BED_HP = 100, BED_HIT = { axe: 25, pickaxe: 25, spear: 20, hammer: 15 };
 const KINDS = [BOX, BED, PACK, BENCH, ...Object.keys(FIRE)];
 // куда можно класть вещи и что именно: в огонь — только дерево и уголь
 export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL));
@@ -57,13 +59,13 @@ export function stow(slots, item, to = -1) {
 // Убрать предмет обратно в рюкзак: спальник — только хозяин,
 // пустой сундук, печь, костёр и верстак — хозяин или тот, кто записан в Сердце, которое его накрывает
 export function canFold(obj, me, pieces, now) {
-  if (obj.kind === BED) return obj.by === me && !((obj.until || 0) > now);
+  if (obj.kind === BED) return obj.by === me && !(obj.hp < BED_HP) && !((obj.until || 0) > now);
   if (obj.kind === PACK || !KINDS.includes(obj.kind) || obj.slots?.some(Boolean)) return false;
   return obj.by === me || !!heartAt(obj.x, obj.z, pieces)?.auth?.includes(me);
 }
 
-// Решение мира. camp — { next, objects }, ctx — { me, now, pieces }. Возвращает ответ или null
-export function campRule(camp, ev, { me, now, pieces }) {
+// Решение мира. camp — { next, objects }, ctx — { me, now, pieces, online: в игре ли хозяин }. Возвращает ответ или null
+export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
   const all = camp.objects, base = { type: 'camp', op: ev.op, by: me, ref: ev.ref };
   if (ev.op === 'place') {
     const q = ev.obj;
@@ -137,6 +139,14 @@ export function campRule(camp, ev, { me, now, pieces }) {
     if (name) obj.name = name;
     if (Number.isFinite(ev.until)) obj.until = ev.until;
     return { ...base, obj };
+  }
+  if (ev.op === 'hit') {
+    if (obj.kind !== BED || obj.by === me) return null;
+    if (!online(obj.by)) return { ...base, obj, why: 'Хозяина нет в игре, его вещи не тронуть' };
+    obj.hp = (obj.hp ?? BED_HP) - (Object.hasOwn(BED_HIT, ev.tool || '') ? BED_HIT[ev.tool] : 8);
+    if (obj.hp > 0) return { ...base, obj };
+    all.splice(all.indexOf(obj), 1);
+    return { ...base, obj, gone: true };
   }
   if (ev.op === 'fold') {
     if (!canFold(obj, me, pieces, now)) return { ...base, obj, why: 'Сейчас это не убрать' };
