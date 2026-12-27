@@ -115,7 +115,7 @@ export const Archers = {
       this.face(b, q);
       const d = flat(p, q);
       if (!b.near) { yield { ...REST }; return true; }
-      if (this.rnd() < 0.02) b.side = -(b.side || 1);
+      if (b.frozen > 0.3 || this.rnd() < 0.02) { b.side = -(b.side || 1); b.frozen = 0; }   // упёрся — в другую сторону
       const a = Math.atan2(-(q.x - p.x), -(q.z - p.z)) + (b.side || 1) * (d < BACK ? 2.5 : 1.57);
       const safe = groundAt(p.x - Math.sin(a) * 1.4, p.z - Math.cos(a) * 1.4, p.y + 1) > p.y - 3;
       yield safe ? { mx: 0, my: 0.7, jump: false, grab: false, sprint: false, yaw: a } : { ...REST };

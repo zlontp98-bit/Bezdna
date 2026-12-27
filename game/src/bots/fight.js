@@ -157,7 +157,12 @@ export const Fights = {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
       const hot = this.blaze(p, 0.3);
       if (hot && (yield* this.dodge(b, { x: hot.x, y: p.y, z: hot.z }, 'огня', 0.1))) b.doing = 'дерётся: ' + foe.name;
-      const q = foe.av.pos, d = flat(p, q), dy = Math.abs(p.y - q.y);
+      const q = foe.av.pos;
+      if ((b.roomAt || 0) < this.world.now()) {   // враг за стеной своего дома: выходит к нему через дверь
+        b.roomAt = this.world.now() + 700;
+        if (this.within(b) && !sight(p, q)) { yield* this.exit(b); if (b.hp <= 0) return; }
+      }
+      const d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
       const bow = this.ranged(b);
       if (d > (bow ? SHOT.far : 34) || bored > 20 || dy > (bow ? SHOT.high : 9)) break;   // убежал или не достать
@@ -171,20 +176,17 @@ export const Fights = {
         stuck = 0;
         if (cd <= 0) { cd = 0.6 + this.rnd() * (0.4 + b.T.clumsy * 0.5); if (yield* this.lunge(b, foe, W)) bored = 0; continue; }
         // между ударами ходит боком и чуть отступает
-        if (this.rnd() < 0.02) side = -side;
-        if (!b.near) { this.face(b, q); yield { ...REST }; continue; }
-        const yaw = Math.atan2(-(q.x - p.x), -(q.z - p.z)), a = yaw + side * 1.57;
-        const safe = groundAt(p.x - Math.sin(a) * 1.4, p.z - Math.cos(a) * 1.4, p.y + 1) > p.y - 3;
-        yield safe ? { mx: 0, my: 0.7, jump: false, grab: false, sprint: false, yaw: a + (d < 1.3 ? side * 0.7 : 0) } : { ...REST };
+        if (b.frozen > 0.3 || this.rnd() < 0.02) { side = -side; b.frozen = 0; }
+        yield* this.circle(b, q, d, side);
         continue;
       }
-      if (queue && d < 5) { this.face(b, q); yield { ...REST }; continue; }
+      if (queue && d < 5) { yield* this.circle(b, q, d, b.side || 1); continue; }
       const was = d;
       const ok = yield* this.toward(b, q, d > 3);
       stuck = !ok || flat(p, q) > was - 0.01 ? stuck + DT : Math.max(0, stuck - DT);
-      if (stuck > 2) {   // напрямик не выходит — ищет дорогу
+      if (stuck > 0.8) {   // напрямик не выходит — ищет дорогу
         stuck = 0;
-        if (!uwInside(p.x, p.z, p.y + 1) || !(yield* this.walk(b, q.x, q.z, 2))) break;
+        if (!uwInside(p.x, p.z, p.y + 1) || !(yield* this.walk(b, q.x, q.z, 2.5, q.y))) break;
       }
     }
     if (b.hp <= 0) return;
@@ -193,6 +195,14 @@ export const Fights = {
     // чужой рюкзак победитель забирает; рюкзак игрока не трогает
     if (!hero && this.over(foe)) yield* this.spoils(b, foe);
     yield* this.after(b);
+  },
+  // Ходит боком вокруг врага
+  *circle(b, q, d, side) {
+    const p = b.av.pos;
+    if (!b.near) { this.face(b, q); yield { ...REST }; return; }
+    if (b.frozen > 0.3) { b.side = -(b.side || 1); b.frozen = 0; }
+    const a = Math.atan2(-(q.x - p.x), -(q.z - p.z)) + side * 1.57, safe = groundAt(p.x - Math.sin(a) * 1.4, p.z - Math.cos(a) * 1.4, p.y + 1) > p.y - 3;
+    yield safe ? { mx: 0, my: 0.7, jump: false, grab: false, sprint: false, yaw: a + (d < 1.3 ? side * 0.7 : 0) } : { ...REST };
   },
   // Замах и удар. true — попал
   *lunge(b, foe, W) {
@@ -213,10 +223,11 @@ export const Fights = {
     b.war = { foe, run: true }; b.busy = true;
     b.doing = 'убегает: ' + foe.name;
     if (foe.spider && (yield* this.homeward(b, 'убегает: ' + foe.name))) { b.war = null; return; }
+    if (this.within(b) && !sight(p, q)) { b.doing = 'прячется дома'; yield* this.cower(b); return; }
     const [hx, , hz] = this.porch(b), home = Math.hypot(hx - p.x, hz - p.z), ahead = ((hx - p.x) * (q.x - p.x) + (hz - p.z) * (q.z - p.z)) / ((home || 1) * (flat(p, q) || 1));
     if (uwInside(p.x, p.z, p.y + 1) && home < 90 && (!b.home.guest || b.home.guest === b) && (ahead < 0.5 || home < flat(p, q))) {
       b.goal = 'убегает домой';
-      const hid = yield* this.inside(b, function* () { b.doing = 'прячется дома'; for (let t = 0; t < 25 && (t < 8 || b.hp < 60); t++) yield* this.wait(1, 'прячется'); }.bind(this));
+      const hid = yield* this.inside(b, function* () { b.doing = 'прячется дома'; yield* this.cower(b); }.bind(this));
       if (hid || b.hp <= 0) { b.doing = 'отдыхает у дома'; return; }
     }
     b.doing = 'убегает: ' + foe.name;
@@ -225,12 +236,13 @@ export const Fights = {
     }
     yield* this.after(b);
   },
+  *cower(b) { for (let t = 0; t < 25 && b.hp > 0 && (t < 8 || b.hp < 60); t++) yield* this.wait(1, 'прячется'); },
   // Забрать рюкзак побеждённого бота
   *spoils(b, foe) {
     const o = this.pack(foe);
     if (!o || flat(o, b.av.pos) > 12 || !uwInside(o.x, o.z, o.y + 1)) return;
     b.doing = 'забирает рюкзак: ' + foe.name;
-    if (!(yield* this.walk(b, o.x, o.z, 1.5)) || this.pack(foe) !== o) return;
+    if (!(yield* this.walk(b, o.x, o.z, 1.5, o.y)) || this.pack(foe) !== o) return;
     yield* this.wait(0.8);
     this.camp(b, { op: 'take', id: o.id, list: o.slots.map((s, i) => s && { i, item: s.id, n: s.n, to: -1 }).filter(Boolean), all: true });
   },
@@ -267,10 +279,16 @@ export const Fights = {
       H.sit = nth + 1; H.guest = null;   // дверь свободна для своих
       try {
         yield* this.trek(b, [spot], true);
-        for (let t = 0, end = 25 + this.rnd() * 20; t < end && b.hp > 0; t++) {
+        for (let t = 0, end = 18 + this.rnd() * 14, busy = 2; t < end && b.hp > 0; t++) {
           const m = H.mates.find((c) => c !== b && c.indoor && flat(c.av.pos, b.av.pos) < 2.6);
           b.doing = m ? 'сидит дома вместе с ботом ' + m.name : 'сидит дома';
           if (m) this.face(b, m.av.pos);
+          if (t >= busy) {   // не сидит столбом: что-нибудь подправит молотком
+            busy = t + 4 + this.rnd() * 4;
+            b.doing = 'мастерит дома';
+            yield* this.swing(b, 'hammer', heart, 2 + (this.rnd() * 3 | 0));
+            b.av.held = null;
+          }
           yield* this.wait(1, 'сидит дома');
         }
       } finally { H.sit--; }
