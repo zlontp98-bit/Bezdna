@@ -265,7 +265,7 @@ export function rockFace(x, z, y, dx, dz, out, at = rockAt, top = fieldTop) {
     if (!(s.box ? boxNormal(s, bx, bz, _rn) : rockNormal(bx, bz, y, _rn, 0.55, at))) { _rn.x = -dx; _rn.z = -dz; }
     out.s = s; out.bx = bx; out.bz = bz; out.nx = _rn.x; out.nz = _rn.z;
     out.top = Math.max(top(s, bx - _rn.x * 0.4, bz - _rn.z * 0.4, y), top(s, bx + dx * 0.4, bz + dz * 0.4, y));
-    if (s.base || s.box) out.top = stackTop(s, bx - _rn.x * 0.09, bz - _rn.z * 0.09);   // стена дома тонкая: 0.4 м внутрь — уже комната
+    if (s.base || s.box) out.top = stackTop(s, bx - _rn.x * 0.04, bz - _rn.z * 0.04);   // стена дома тонкая: 0.4 м внутрь — уже комната
     if (s.col) out.top = Math.max(out.top, s.top);   // в складке коры обе точки могут выйти наружу, а ствол здесь есть
     return true;
   }
