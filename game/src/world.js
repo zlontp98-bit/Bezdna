@@ -70,6 +70,7 @@ export const RULES = {
     // арбалет: дерево, металл и хлопок на тетиву; n — сколько штук выходит за раз
     crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 } },
     bolt:    { name: 'Болты', cat: 'weapon', cost: { log: 1, stone: 1 }, n: 3 },
+    spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },

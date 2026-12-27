@@ -65,7 +65,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
   #edCross.hit { color: var(--accent, #ffc247); }
   #edCross:before, #edCross:after { content: ''; position: absolute; background: currentColor; box-shadow: 0 0 3px #000; }
   #edCross:before { left: 10px; top: 0; width: 2px; height: 22px; } #edCross:after { top: 10px; left: 0; height: 2px; width: 22px; }
-  body.crea #jump, body.crea #grab, body.crea #chop, body.crea #hotbar, body.crea #lift, body.crea #craftBtn { display: none !important; }
+  body.crea #jump, body.crea #crouch, body.crea #grab, body.crea #chop, body.crea #hotbar, body.crea #lift, body.crea #craftBtn { display: none !important; }
   body.crea #edBar { display: flex; } body.crea .edUD { display: flex; } body.crea #edCross { display: block; }`;
   document.head.appendChild(css);
   const el = (tag, props = {}, parent) => { const e = Object.assign(document.createElement(tag), props); if (parent) parent.appendChild(e); return e; };
