@@ -15,38 +15,44 @@ function house(g, open) {
     a('fnd', 0, 1, 0), a('fnd', 3, 1, 0), a('fnd', 0, 1, 3), a('fnd', 3, 1, 3),
     a('wall', 0, 1, -1.5), a('window', 3, 1, -1.5, 0, { bars: 1 }), a('wall', -1.5, 1, 0, Q), a('doorway', -1.5, 1, 3, Q, { door: { open, lock: { auth: [] } } }),
     a('wall', 4.5, 1, 0, Q), a('window', 4.5, 1, 3, Q), a('wall', 0, 1, 4.5), a('wall', 3, 1, 4.5), a('doorway', 1.5, 1, 0, Q),
-    a('floor', 0, 4, 0), a('floor', 3, 4, 0), a('floor', 0, 4, 3), a('stairs', 3, 1, 3),
+    a('floor', 0, 4, 0), a('floor', 3, 4, 0), a('floor', 0, 4, 3), a('roof', 0, 7, 0), a('roof', 3, 7, 0), a('roof', 3, 7, 3, 2 * Q), a('stairs', 3, 1, 3),
     a('wall', 0, 4, -1.5), a('wall', -1.5, 4, 0, Q), a('doorway', 1.5, 4, 0, Q), a('window', 0, 4, 1.5),
   ];
 }
-// прямые коробки детали: габариты и цвет
-function boxes(pieces) {
-  const out = [];
+// Треугольники деталей и закрытые прямые коробки (за ними ничего не видно)
+function read(pieces) {
+  const tris = [], boxes = [];
   for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C } } } of pieceParts(p, null)) {
-    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join();
     A.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
-    if (A.length === 108 && A.every((v, i) => Math.min(v - lo[i % 3], hi[i % 3] - v) < 1e-3)) out.push({ t: p.t, lo, hi, color: C.slice(0, 3).join() });
-  }
-  return out;
-}
-function fights(pieces) {
-  const B = boxes(pieces), found = [];
-  const hidden = (x) => B.some((b) => AX.every((k) => x[k] > b.lo[k] + 1e-4 && x[k] < b.hi[k] - 1e-4));
-  for (const ax of AX) for (const side of ['lo', 'hi']) {
-    const F = [...B].sort((a, b) => a[side][ax] - b[side][ax]), [u, w] = AX.filter((k) => k !== ax), sg = side === 'hi' ? 1 : -1;
-    for (let i = 0; i < F.length; i++) for (let j = i + 1; j < F.length && F[j][side][ax] - F[i][side][ax] < 0.004; j++) {
-      const a = F[i], b = F[j], at = (k) => [Math.max(a.lo[k], b.lo[k]), Math.min(a.hi[k], b.hi[k])], U = at(u), W = at(w);
-      if (a.color === b.color || U[1] - U[0] < 0.004 || W[1] - W[0] < 0.004) continue;
-      let seen = 0;
-      for (let m = 0; m < 25; m++) {
-        const x = [];
-        x[ax] = (sg > 0 ? Math.max(a.hi[ax], b.hi[ax]) : Math.min(a.lo[ax], b.lo[ax])) + sg * 0.006;
-        x[u] = U[0] + (U[1] - U[0]) * ((m % 5) + 0.5) / 5; x[w] = W[0] + (W[1] - W[0]) * (Math.floor(m / 5) + 0.5) / 5;
-        if (!hidden(x)) seen++;
-      }
-      const area = (U[1] - U[0]) * (W[1] - W[0]) * seen / 25;
-      if (area > 0.002) found.push({ pair: `${a.t}+${b.t} ${'xyz'[ax]}${sg}`, area });
+    if (A.length === 108 && A.every((v, i) => Math.min(v - lo[i % 3], hi[i % 3] - v) < 1e-3)) boxes.push({ lo, hi });
+    for (let i = 0; i < A.length; i += 9) {
+      const P = [0, 3, 6].map((k) => [A[i + k], A[i + k + 1], A[i + k + 2]]), [u, w] = [1, 2].map((k) => AX.map((m) => P[k][m] - P[0][m]));
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
+      if (l > 1e-6) tris.push({ t: p.t, P, color, area: l / 2, n: n.map((v) => v / l), d: AX.reduce((q, m) => q + n[m] / l * P[0][m], 0) });
     }
+  }
+  return { tris, boxes };
+}
+const inside = (T, x) => [0, 1, 2].every((k) => {
+  const a = T.P[k], b = T.P[(k + 1) % 3], e = AX.map((m) => b[m] - a[m]), v = AX.map((m) => x[m] - a[m]);
+  return T.n[0] * (e[1] * v[2] - e[2] * v[1]) + T.n[1] * (e[2] * v[0] - e[0] * v[2]) + T.n[2] * (e[0] * v[1] - e[1] * v[0]) > 1e-4;
+});
+function fights(pieces) {
+  const { tris, boxes } = read(pieces), found = [], N = 12;
+  const hidden = (x) => boxes.some((b) => AX.every((k) => x[k] > b.lo[k] + 1e-4 && x[k] < b.hi[k] - 1e-4));
+  tris.sort((a, b) => a.d - b.d);
+  for (let i = 0; i < tris.length; i++) for (let j = i + 1; j < tris.length && tris[j].d - tris[i].d < 0.004; j++) {
+    let a = tris[i], b = tris[j];
+    if (a.color === b.color || a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < 0.9999) continue;
+    if (a.area > b.area) [a, b] = [b, a];
+    let seen = 0, all = 0;
+    for (let u = 0.5; u < N; u++) for (let v = 0.5; u + v < N; v++) {
+      all++;
+      const x = AX.map((m) => a.P[0][m] + (a.P[1][m] - a.P[0][m]) * u / N + (a.P[2][m] - a.P[0][m]) * v / N);
+      if (inside(b, x) && !hidden(AX.map((m) => x[m] + a.n[m] * 0.006))) seen++;
+    }
+    if (seen) found.push({ pair: `${a.t}+${b.t} ${a.n.map((v) => v.toFixed(1))}`, area: a.area * seen / all });
   }
   return found;
 }
