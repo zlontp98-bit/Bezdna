@@ -8,6 +8,7 @@ export const SKILLS = {
   campfire: null,  // уголь ботам не нужен
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда
   gear: null, ration: null,                 // лифт ботам открыт, раны заживают сами
+  backpack: null,  // у ботов нет ячеек: несут домой, как только набралось (loaded)
   spyglass: null,  // видят на своё расстояние
   log: null,       // рубят деревья, ветки не собирают
 };
