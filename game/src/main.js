@@ -1191,7 +1191,8 @@ async function openBots() {
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
     world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
-    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), crack: (i) => salvage.shake(i),
+    giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), iron: mine.list.filter((t) => t.ore && uwInside(t.x, t.z, t.y + 1)),
+    arrow: (o, v) => Object.assign(bow.launch(o, v, false), { keep: true }), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20 && !t.ore) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
