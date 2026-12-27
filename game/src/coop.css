@@ -47,8 +47,8 @@
   will-change:transform; }
 .peerName.hurt::after { content:''; position:absolute; left:4px; right:4px; bottom:-7px; height:5px; border-radius:3px; border:1px solid #0b1a24; background:linear-gradient(90deg,#ff5a4f var(--hp,100%),#3a1c22 0); }
 .peerName i { width:8px; height:8px; border-radius:50%; flex:none; }
-/* сколько нас: слева от кнопки настроек */
-#coopPill { position:absolute; top:max(25px,calc(env(safe-area-inset-top) + 11px)); right:max(70px,calc(env(safe-area-inset-right) + 56px));
+/* сколько нас: слева от кнопок, под полоской выносливости */
+#coopPill { position:absolute; top:max(48px,calc(env(safe-area-inset-top) + 34px)); right:max(70px,calc(env(safe-area-inset-right) + 56px));
   padding:4px 9px; border-radius:9px; font:600 13px system-ui,sans-serif; color:#eef6f6;
   background:linear-gradient(145deg,#334653ee,#162b38ee); pointer-events:none; }
 #coopPill[hidden] { display:none; }

@@ -60,8 +60,10 @@
   #zone { font-size: 12px; opacity: .85; }
   #gear { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right));
     width: 44px; height: 44px; border-radius: 50%; font-size: 20px; }
-  #fps { position: absolute; top: max(66px, calc(env(safe-area-inset-top) + 52px)); right: max(14px, env(safe-area-inset-right));
-    font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; pointer-events: none; text-align: right; white-space: pre; line-height: 1.25; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  /* слева от столбика ☰ / карта / журнал, под полоской выносливости; плашка «сколько нас» сдвигает его ниже */
+  #fps { position: absolute; top: max(48px, calc(env(safe-area-inset-top) + 34px)); right: max(66px, calc(env(safe-area-inset-right) + 52px));
+    padding: 3px 7px; border-radius: 8px; background: rgba(16,26,38,.55); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; text-align: right; white-space: pre; line-height: 1.25; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  #coopPill:not([hidden]) ~ #fps { top: max(80px, calc(env(safe-area-inset-top) + 66px)); }
   #fps.hide { display: none; }
   #panel {
     position:absolute; z-index:12; box-sizing:border-box;
@@ -127,7 +129,8 @@
   #stamFill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffd24a, #b6e84a); border-radius: 6px; }
   #stamFill.low { background: #ff6a4a; }
   /* инвентарь */
-  #hotbar { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  /* на узком экране полоса отходит влево, чтобы не лезть под «красться» */
+  #hotbar { position: absolute; left: min(50%, calc(100% - max(386px, calc(env(safe-area-inset-right) + 364px)))); bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
     display: flex; flex-direction: column; align-items: center; gap: 4px; }
   #held { font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6); min-height: 16px; }
   #hot { display: flex; gap: 6px; padding: 6px; border-radius: 16px; }
@@ -313,9 +316,9 @@
     <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="16" cy="16" r="13"/><path d="M22 6L20 18L10 26L12 14Z" fill="#ffcf79"/><path d="M12 14L20 18L10 26Z" fill="#22464a"/></svg>
     <span><b></b><small></small></span>
   </button>
-  <div id="fps" class="hide"></div>
   <div id="peerNames" aria-hidden="true"></div>
   <div id="coopPill" class="glass" hidden></div>
+  <div id="fps" class="hide"></div>
   <button id="panelShade" aria-label="Закрыть настройки" hidden></button>
   <section hidden id="panel" aria-labelledby="panelTitle">
     <header class="panelHead"><h2 id="panelTitle">Настройки</h2><button id="panelClose" aria-label="Закрыть настройки">×</button></header>

@@ -302,6 +302,20 @@ export class Inventory {
 // для первого пальца на экране: пока один палец держит джойстик (бег), касание ячейки
 // вторым пальцем терялось и предмет не переключался. Ловим само касание: палец поднят
 // над той же кнопкой — значит нажата. «click» оставляем для клавиатуры и мыши.
+// После касания первым пальцем браузер шлёт ещё и «click» в ту же точку. Если кнопка от касания
+// исчезла (крестик карты), он попадал в то, что под ней (☰), и открывались настройки. Такой click гасим.
+const CAP = { capture: true };
+function eatClick(el, x, y) {
+  const off = () => { clearTimeout(timer); document.removeEventListener('click', eat, CAP); document.removeEventListener('pointerdown', off, CAP); };
+  const eat = (e) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) > 30) return;
+    off();
+    if (!el.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const timer = setTimeout(off, 1000);
+  document.addEventListener('click', eat, CAP);
+  document.addEventListener('pointerdown', off, CAP); // новое касание: старого click уже не будет
+}
 export function onTap(el, fn) {
   let id = null, done = 0;
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; });
@@ -311,6 +325,7 @@ export function onTap(el, fn) {
     const r = el.getBoundingClientRect(), pad = 12;
     if (e.clientX < r.left - pad || e.clientX > r.right + pad || e.clientY < r.top - pad || e.clientY > r.bottom + pad) return;
     done = performance.now();
+    eatClick(el, e.clientX, e.clientY);
     fn();
   });
   el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) id = null; });
