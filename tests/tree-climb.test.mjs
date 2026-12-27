@@ -49,7 +49,7 @@ test('В прыжке герой хватается за ствол в любо�
 });
 test('Стоя на ветке у ствола герой хватается за кору на 29 и 56 м', () => {
   for (const [h, k] of [[29, 10], [29, 12], [29, 14], [56, 38], [56, 40]]) {
-    const a = (k / 72) * Math.PI * 2, r = radiusAt(section(tree, h), a) + 0.8, c = section(tree, h);
+    const a = (k / 72) * Math.PI * 2 + tree.face - (3 * Math.PI) / 16, r = radiusAt(section(tree, h), a) + 0.8, c = section(tree, h);
     player.safe.set(c.x + Math.cos(a) * r, tree.y + h + 0.1, c.z + Math.sin(a) * r);
     player.respawn();
     let ok = false;

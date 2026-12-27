@@ -1,27 +1,11 @@
 import { BARRELS as SITES } from './valley-plan.js';
 // Правила мастерской. Изучение оплачивается один раз и только Глубом, изготовление — за каждый предмет.
+// Изучать нужно только взрывчатку (27.12, по просьбе Андрюхи), остальные рецепты открыты сразу.
 export const STUDIES = {
-  ration: {
-    level: 1, cost: { glub: 4 },
-    name: 'Походный паёк', tip: 'Рецепт из ягод и грибов. Восстанавливает 35 здоровья и 60 сил.',
-    cat: 'food', recipe: { berry: 2, shroom: 1 },
-  },
-  gear: {
-    level: 1, cost: { glub: 9 },
-    name: 'Шестерёнка', tip: 'Рецепт из Глуба и камня. Пригодится для постройки зала гильдии.',
-    cat: 'parts', recipe: { glub: 6, stone: 3 },
-  },
-  grip: {
-    level: 1, cost: { glub: 16 },
-    name: 'Усиленный хват', tip: 'Лазание всегда отнимает на 15% меньше сил.',
-  },
-  landing: {
-    level: 2, cost: { glub: 20 },
-    name: 'Мягкая посадка', tip: 'При падении на скалы теряешь на 30% меньше здоровья.',
-  },
+  charge: { level: 1, cost: { glub: 40 } },
 };
 // Паутина изучения: в центре верстак, от него ветки. Место в процентах окна, from — от чего тянется нить.
-// Обычные рецепты открыты сразу; изучить можно то, у чего открыт хотя бы один сосед ближе к центру.
+// Изучить можно то, у чего открыт хотя бы один сосед ближе к центру.
 export const WEB = {
   spear: { at: [50, 13], from: [] },
   axe: { at: [35, 33], from: [] },
@@ -35,8 +19,7 @@ export const WEB = {
   bars: { at: [91, 33], from: ['door'] },
   gear: { at: [78, 85], from: ['furnace'] },
   ration: { at: [22, 85], from: ['campfire'] },
-  grip: { at: [9, 34], from: ['pickaxe'] },
-  landing: { at: [9, 66], from: ['ration', 'grip'] },
+  charge: { at: [9, 50], from: ['pickaxe', 'ration'] },
 };
 export const opened = (id, known) => !Object.hasOwn(STUDIES, id) || known.includes(id);
 export const reachable = (id, known) => !WEB[id].from.length || WEB[id].from.some((q) => opened(q, known));
@@ -61,11 +44,13 @@ export const CONTRACT = { log: 12, stone: 8 };
 export const RESPAWN_MS = 240000;
 // сколько разных бочек открыли сами игроки, без ботов
 export const openedSites = (salvage) => Object.values(salvage.sites).filter((s) => !s.bot).length;
-export function salvageLoot(index, roll) {
+export const KEY_CHANCE = 0.12;   // ключ храма (temple.js)
+export function salvageLoot(index, roll, luck = 1) {
   const kind = SITES[index][2];
-  const loot = { glub: 5 + kind * 2 };
+  const loot = { glub: 5 + kind * 2, metal: 2 + kind };
   if (kind === 2) loot[roll < 0.5 ? 'gear' : 'ration'] = 1;
   else if (roll < 0.35) loot.berry = 3;
   else if (roll < 0.75) loot[kind ? 'shroom' : 'log'] = 2;
+  if (luck < KEY_CHANCE) loot.temple_key = 1;
   return loot;
 }

@@ -231,7 +231,7 @@ export class Settlement {
     } else if (this.state === 'building') text = `Строю, не отвлекай! Осталось ${this.left()} с.`;
     else if (this.hall === 'building') text = `Зал гильдии строим! Осталось ${this.hallLeft()} с. Леса не трогай.`;
     else if (this.hall === 'built') text = 'В зале слева от входа переработчик, справа стол исследований. Теперь за разбор деталей получишь больше Глуба.';
-    else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучать рецепты. На дальней стене задание на постройку зала гильдии.';
+    else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучить взрывчатку. На дальней стене задание на постройку зала гильдии.';
     if (!this.salvage.paid) {
       const n = Math.min(3, openedSites(this.salvage));
       const full = n === 3 && !this.inv.planExchange({}, CONTRACT).slots;
@@ -258,7 +258,7 @@ export class Settlement {
     const total = Object.keys(H).reduce((a, id) => a + Math.min(1, (P[id] || 0) / H[id]), 0) / Object.keys(H).length;
     return {
       name,
-      text: `Задание: перестроить дом в зал гильдии. Принести: ${lines}. Шестерёнку можно найти на островах или изучить её рецепт за столом справа от входа.`,
+      text: `Задание: перестроить дом в зал гильдии. Принести: ${lines}. Шестерёнку можно найти на островах или сделать в крафте из Глуба и камня.`,
       prog: total,
       acts: [{ label: give.length ? 'Внести: ' + give.map(([id, n]) => `${n} ${icon[id]}`).join(' · ') : 'Внести — у тебя нет нужного', can: give.length > 0,
         run: () => { for (const [id, n] of give) this.world.send({ type: 'contribute', item: id, n }); } }],

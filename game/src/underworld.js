@@ -37,7 +37,10 @@ const MTN = [
   { th: 2.05, w: 0.55, peaks: [[0.08, 395, 160, 76], [-0.25, 340, 90, 50], [0.28, 320, 72, 45]] },
   { th: -1.8, w: 0.55, peaks: [[0, 392, 150, 70], [0.25, 330, 80, 46], [-0.22, 320, 64, 42]] },
 ];
-const BEAM = { x: 0, z: 0, r: 15 };
+// Луч: r — ослепительный столб, в нём погибают.
+export const BEAM_R = 5.2;
+const BEAM = { x: 0, z: 0, r: BEAM_R };
+export const inBeam = (p, pad = 0) => Math.hypot(p.x - UW.CX, p.z - UW.CZ) < BEAM_R + pad && uwInside(p.x, p.z, p.y);
 
 // ---- форма (локальные координаты: центр (0,0), y = 0 — уровень луга у луча) ----
 const wallR = (th) => R - 40 * f2(Math.cos(th) * 3 + 5, Math.sin(th) * 3) - 10 * f2(Math.cos(th) * 14, Math.sin(th) * 14 + 3)
@@ -97,7 +100,7 @@ function floorL(x, z, raw = false) {
   h += (CEIL - 10 - h) * sm(rw - 30, rw + 6, r);
   // карниз: полоса у стены на своей высоте
   if (!raw && cy !== null) { const rc = cornR(th, cy); if (r > rc - CORN.w && r < rc + 2) h = Math.max(h, cy); }
-  return 12 + (h-12)*sm(27,39,r);
+  return 12 + (h-12)*sm(46,60,r);   // ровная вершина холма под храм
 }
 // где стена поднимается до высоты y (для карниза) — по таблице углов
 const CR = new Map();
@@ -493,7 +496,7 @@ export function generateUnderworld() {
   }
   for (let k = 0; k < (LITE ? 700 : 1500); k++) {
     const x = (Rn() * 2 - 1) * R, z = (Rn() * 2 - 1) * R, y = gridH(FL, x, z);
-    if (Math.hypot(x,z)<29 || y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
+    if (Math.hypot(x,z)<47 || y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
     fern(Rn, x, y - 0.1, z, 1 + Rn() * 1.6, lv);
   }
   { const g = new THREE.BufferGeometry(), lp = new Float32Array(lv), nn = new Float32Array(lv.length), lc = new Float32Array(lv.length);
@@ -547,19 +550,26 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
 
 function buildBeam() {
   const g0 = new THREE.Group(), bot = gridH(FL, 0, 0) - 2, top = ceilL(0, 0) + 5, h = top - bot;
-  const mk = (r0, r1, op, col) => {
-    const g = new THREE.CylinderGeometry(r0, r1, h, 40, 1, true);
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uC: { value: new THREE.Color(col) }, uO: { value: op } },
+  // core — непрозрачный бело-золотой столб с бегущими вверх струями, остальное — сияние вокруг него.
+  const mk = (r, op, col, core) => {
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: core ? THREE.FrontSide : THREE.DoubleSide,
+      blending: core ? THREE.NormalBlending : THREE.AdditiveBlending,
+      uniforms: { uC: { value: new THREE.Color(col) }, uO: { value: op }, uTime: U.uTime },
       vertexShader: 'varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ vU = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform vec3 uC; uniform float uO; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(uC * f * uO * (0.55 + 0.45 * vU.y), 1.0); }' });
-    const me = new THREE.Mesh(g, m); me.position.set(UW.CX + BEAM.x, UW.Y0 + bot + h / 2, UW.CZ + BEAM.z); me.renderOrder = 5; g0.add(me);
+      fragmentShader: `uniform vec3 uC; uniform float uO, uTime; varying vec2 vU; varying vec3 vN; varying vec3 vV;
+        void main(){
+          float f = abs(dot(normalize(vN), normalize(vV)));
+          ${core ? `
+          float a = vU.x * 6.2832, y = vU.y * 60.0;
+          float flow = sin(a * 5.0 + y * 0.6 - uTime * 2.6) * sin(a * 3.0 - y * 0.35 - uTime * 1.7) + 0.5 * sin(a * 11.0 + y * 0.2 - uTime * 4.0);
+          vec3 c = mix(uC, vec3(1.0, 0.985, 0.9), smoothstep(0.12, 0.6, f + flow * 0.05));
+          gl_FragColor = vec4(c, uO * smoothstep(0.0, 0.3, f));` : `
+          gl_FragColor = vec4(uC * f * f * uO * (0.75 + 0.25 * vU.y), 1.0);`}
+        }` });
+    const me = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48, 1, true), m);
+    me.position.set(UW.CX + BEAM.x, UW.Y0 + bot + h / 2, UW.CZ + BEAM.z); me.renderOrder = core ? 6 : 5; g0.add(me);
   };
-  mk(1.8, 2.8, .27, 0xfff8d1); mk(4, 8, .115, 0xffdf8f); mk(10, 16, .052, 0xffce88);
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(16, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'varying vec2 vU; void main(){ float d = length(vU - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * pow(max(0.0, 1.0 - d), 3.0) * 0.45, 1.0); }' }));
-  pool.rotation.x = -Math.PI / 2; pool.position.set(UW.CX + BEAM.x, UW.Y0 + bot + 3.88, UW.CZ + BEAM.z); g0.add(pool);
+  mk(BEAM.r, 0.97, 0xffc65c, true); mk(6.6, 0.3, 0xffdf8f); mk(9.5, 0.15, 0xffce78); mk(14.5, 0.075, 0xffc070);
   return g0;
 }
 
@@ -624,7 +634,7 @@ export function valleyGrassMap() {
       d = sm(0.62, 0.8, ny) * (1 - sm(100, 140, g));      // как трава на текстуре пола (uwMaterial: up)
       // на камнях гор и у их подножия — нет (камень выше пола хотя бы в одной точке рядом)
       for (const [dx, dz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (rockTop(x + dx, z + dz) > g + 0.1) { d = 0; break; }
-      d *= sm(BEAM.r + 2, BEAM.r + 8, Math.hypot(x - BEAM.x, z - BEAM.z));   // у подножия луча — светлая площадка
+      if (Math.max(Math.abs(x), Math.abs(z)) < 34) d = 0;   // под храмом травы нет
       if (d > 0 && slotAt(x, z)) d = 0;
     }
     data[o] = half(g ?? 0); data[o + 1] = half(d); data[o + 2] = 0; data[o + 3] = 0;

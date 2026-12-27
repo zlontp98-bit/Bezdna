@@ -3,7 +3,7 @@ import { propMaterial } from './flora.js';
 import { objId, RULES } from './world.js';
 import { sfx } from './sound.js';
 
-// То, что можно подобрать: камушки на земле и ягоды на кустах.
+// То, что можно подобрать: камушки на земле, ягоды и хлопок на кустах.
 // Подошёл — кнопка «подобрать», добыча летит в инвентарь. Собранное пропадает у всех
 // и через пару минут появляется снова (событие мира, общие часы).
 // Все предметы одного вида — одна сетка-экземпляр; собранный просто сжат в точку.
@@ -11,6 +11,7 @@ const CELL = 8;
 const KINDS = {
   pebble: { rule: () => RULES.pebble, reach: () => 1.6, toast: (n) => `+${n} 🪨 Камень`, item: 'stone' },
   bush: { rule: () => RULES.bush, reach: (p) => p.s * 0.95 + 1.0, toast: (n) => `+${n} 🫐 Ягоды`, item: 'berry' },
+  cotton: { rule: () => RULES.cotton, reach: () => 1.7, toast: (n) => `+${n} ☁️ Хлопок`, item: 'cotton', tall: true },
 };
 
 export class Pickups {
@@ -21,7 +22,7 @@ export class Pickups {
     this.mesh = new THREE.InstancedMesh(geo, propMaterial(), items.length);
     items.forEach((p, i) => {
       p.i = i; p.id = objId(kind, p.x, p.z); p.gone = undefined;
-      if (!p.m) p.m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y - 0.03, p.z), new THREE.Quaternion().setFromAxisAngle(UP, p.rot), new THREE.Vector3(p.s, p.s * 0.7, p.s * 1.15));
+      if (!p.m) p.m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y - 0.03, p.z), new THREE.Quaternion().setFromAxisAngle(UP, p.rot), this.K.tall ? new THREE.Vector3(p.s, p.s, p.s) : new THREE.Vector3(p.s, p.s * 0.7, p.s * 1.15));
       this.byId.set(p.id, p);
       const k = Math.floor(p.x / CELL) + ',' + Math.floor(p.z / CELL);
       (this.cells.get(k) || this.cells.set(k, []).get(k)).push(p);

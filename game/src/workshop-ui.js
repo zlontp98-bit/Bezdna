@@ -6,12 +6,10 @@ import { sfx } from './sound.js';
 const costLine = (cost, inv) => Object.entries(cost).map(([id,n]) =>
   `<span title="${ITEMS[id].name}" class="${inv && inv.count(id)<n ? 'short' : ''}">${iconInline(id)} ${inv ? inv.count(id)+'/' : '+'}${n}</span>`).join('');
 
-// значок узла: у двух умений своего предмета нет
-const nodeIcon = (id) => iconHtml(id === 'grip' ? 'pickaxe' : id === 'landing' ? 'bedroll' : id);
-const nodeName = (id) => STUDIES[id]?.name || ITEMS[id].name;
+const nodeName = (id) => ITEMS[id].name;
 const HUB = [50, 50];
 // кольца паутины — только рисунок, порядок изучения задают ветки
-const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['pickaxe', 'spear', 'door', 'bars', 'stash', 'gear', 'bedroll', 'ration', 'landing', 'grip']];
+const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['pickaxe', 'spear', 'door', 'bars', 'stash', 'gear', 'bedroll', 'ration', 'charge']];
 const thread = (a, b, cls) => {
   // нить чуть провисает к центру
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, k = cls === 'ring' ? 0.14 : 0;
@@ -23,18 +21,17 @@ export class Workshop {
     this.dialog = dialog;
     this.inv = inv;
     this.world = world;
+    // усиленный хват и мягкая посадка раньше изучались, теперь они есть у всех
+    player.strongGrip = player.softLanding = true;
     const apply = known => {
       this.known = known;
-      player.strongGrip = known.includes('grip');
-      player.softLanding = known.includes('landing');
     };
     apply(world.snapshot().known);
     world.on(ev => {
       if (ev.by !== world.me) return;
       if (ev.type === 'researched') {
         apply(ev.known);
-        const study = STUDIES[ev.what];
-        this.render(study.recipe ? 'Рецепт добавлен в крафт · ' + study.name : 'Улучшение действует · ' + study.name);
+        this.render('Рецепт добавлен в крафт · ' + nodeName(ev.what));
         sfx('study');
       }
       if (ev.type === 'recycled') {
@@ -114,14 +111,14 @@ export class Workshop {
       if (!WEB[q].from.length) lines.push(thread(HUB, at(q), 'open'));
       for (const p of WEB[q].from) lines.push(thread(at(p), at(q), opened(p, known) ? state(q) : 'shut'));
     }
-    const node = (q) => `<button data-node="${q}" class="node ${state(q)}" aria-pressed="${q === id}" style="left:${at(q)[0]}%;top:${at(q)[1]}%"><i>${nodeIcon(q)}</i><span>${nodeName(q)}</span></button>`;
+    const node = (q) => `<button data-node="${q}" class="node ${state(q)}" aria-pressed="${q === id}" style="left:${at(q)[0]}%;top:${at(q)[1]}%"><i>${iconHtml(q)}</i><span>${nodeName(q)}</span></button>`;
     const done = opened(id, known), near = reachable(id, known), poor = s && !inv.planExchange(s.cost, {}).slots;
     const label = !s ? 'Открыто сразу' : done ? '✓ Изучено' : !near ? 'Сначала: ' + nodeName(WEB[id].from[0]).toLowerCase() : s.level > level ? 'Нужен зал гильдии' : poor ? 'Не хватает Глуба' : 'Изучить';
     this.list.innerHTML = `<div class="threads"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.join('')}</svg>
       <div class="hub">${iconHtml('bench')}</div>${ids.map(node).join('')}</div>
-      <article><div class="seal">${nodeIcon(id)}</div><div><b>${nodeName(id)}</b><p>${s ? s.tip : ITEMS[id].tip}</p>
+      <article><div class="seal">${iconHtml(id)}</div><div><b>${nodeName(id)}</b><p>${ITEMS[id].tip}</p>
       <div class="price">${s && !done ? costLine(s.cost, inv) : ''}</div></div>
       <button data-id="${id}" ${s && !done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
-    dialog.querySelector('footer').textContent = message || 'Изучай по нитям от верстака. Платишь один раз, только Глубом.';
+    dialog.querySelector('footer').textContent = message || 'Изучать нужно только взрывчатку, остальное уже есть в крафте. Платишь один раз, Глубом.';
   }
 }

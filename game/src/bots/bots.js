@@ -761,7 +761,7 @@ export class Bots {
       if (yield* this.go(b, H.spot.x + Math.cos(a) * 16, H.spot.z + Math.sin(a) * 16, 4)) { this.face(b, H.spot); yield* this.wait(4 + this.rnd() * 6); }
     } else {
       b.doing = 'гуляет у храма';
-      const a = this.rnd() * Math.PI * 2, r = 44 + this.rnd() * 16;
+      const a = this.rnd() * Math.PI * 2, r = 62 + this.rnd() * 14;
       if (yield* this.go(b, UW.CX + r * Math.cos(a), UW.CZ + r * Math.sin(a), 3)) { this.face(b, { x: UW.CX, z: UW.CZ }); yield* this.wait(4 + this.rnd() * 6); }
     }
   }

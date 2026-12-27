@@ -71,7 +71,7 @@ test('После перезапуска в ящике остаётся толь�
   const open = {type:'openChest', id};
   world.send(open);
   assert.equal(inv.count('gear'), 2);
-  assert.deepEqual(world.snapshot().chest.left, {pickaxe:1});
+  assert.deepEqual(world.snapshot().chest.left, {pickaxe:1,metal:6});
   const resumed = game(store);
   resumed.world.send(open);
   assert.equal(resumed.inv.count('gear'), 2);
@@ -79,6 +79,10 @@ test('После перезапуска в ящике остаётся толь�
   resumed.inv.discard(HOT);
   resumed.world.send(open);
   assert.equal(resumed.inv.count('pickaxe'), 1);
+  assert.ok(!resumed.world.snapshot().chest.opened); // металлу ещё нет места
+  resumed.inv.discard(HOT + 1);
+  resumed.world.send(open);
+  assert.equal(resumed.inv.count('metal'), 6);
   assert.ok(resumed.world.snapshot().chest.opened);
   assert.deepEqual(resumed.world.snapshot().chest.left, {});
 });

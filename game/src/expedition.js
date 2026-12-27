@@ -2,6 +2,7 @@ import { BARRELS, CAMPS } from './valley-plan.js';
 import { valleyFlora } from './valley-flora.js';
 import { valleyNests } from './nests.js';
 import { Temple } from './temple.js';
+import { HALF } from './temple-plan.js';
 import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, RESINS } from './grove.js';
 import { thornLayout, registerThorns } from './thorn-vines.js';
 import { BLOOMS } from './mother-tree.js';
@@ -18,6 +19,11 @@ import { groundAt } from './solids.js';
 import * as LIFT from './lift-plan.js';
 
 const key = 'bezdna.expedition';
+// храм и дорожка к его лестнице
+const atTemple = (x, z) => {
+  const u = x - UW.CX, v = z - UW.CZ;
+  return Math.max(Math.abs(u), Math.abs(v)) < HALF + 5 || (u > 0 && u < 80 && Math.abs(v) < 10);
+};
 const tools = ['sail', 'spring', 'echo', 'bellfruit'];
 const hues = {
   twig: 0xb5ed66,
@@ -127,7 +133,7 @@ export class Expedition {
       return [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t];
     }));
     const list = thornLayout(UW.CX, UW.CZ, uwGround,
-      (x, z) => meadow(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
+      (x, z) => meadow(x, z) || atTemple(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
     registerThorns(list);
     return list;
   }
@@ -548,10 +554,10 @@ export class Expedition {
     const byMother =
       this.valley && mother && Math.hypot(p.x - mother.x, p.z - mother.z) < (p.y > mother.y + 85 ? 60 : 44);
     const rise = byMother ? Math.max(0, Math.round(p.y - mother.y)) : 0;
-    const title = this.temple?.near ? 'Храм двух печатей' : byMother
+    const title = this.temple?.near ? 'Заброшенный храм' : byMother
       ? 'Материнское дерево · ' + rise + ' м'
       : inGrove
-        ? 'Роща у луча'
+        ? 'Роща великанов'
         : this.inside
           ? -p.z > 197
             ? 'Затопленные руины'
@@ -649,9 +655,9 @@ export class Expedition {
         'Для подъёма направь стик в стену и нажми ладонь. Для спуска остановись у края и нажми ладонь. На клавиатуре хват — E, действие — F.'
       );
     } else if (this.valley) {
-      line('p', 'Зажги печати во дворе и на галерее. За воротами ждёт сундук. Бочки ищи в храме и на трёх горных гребнях. Пустые рюкзаки у скелетов пополняются за 5 минут.');
+      line('p', 'В заброшенном храме три этажа. Зажги печати на втором и третьем, и на первом откроется сокровищница. В бочках иногда попадается ключ храма: он открывает одну из тайных комнат. В луч не входи, он сжигает насмерть. Бочки ищи в храме и на трёх горных гребнях. Пустые рюкзаки у скелетов пополняются за 5 минут.');
       action('К воротам храма', () => {
-        const x = UW.CX + 31;
+        const x = UW.CX + 45;
         this.travel([x, uwGround(x, UW.CZ), UW.CZ], Math.PI / 2, -0.07);
       });
       line(
@@ -670,11 +676,11 @@ export class Expedition {
         'p',
         'На крутой ветви нажми ладонь и веди стик вверх до пологого участка. Без хвата соскользнёшь. У парных ветвей прыгай с края на соседнюю ближе к концу.'
       );
-      action('К роще у луча', () => this.toGrove());
+      action('К Материнскому дереву', () => this.toGrove());
       line('small', 'МАТЕРИНСКОЕ ДЕРЕВО · ' + this.flowerCount() + '/3');
       line(
         'p',
-        'На стороне луча ищи золотые ростки на коре. На концах трёх ветвей коснись цветов памяти. Награда — 12 Глубов и шестерёнка.'
+        'Ищи золотые ростки на коре. На концах трёх ветвей коснись цветов памяти. Награда — 12 Глубов и шестерёнка.'
       );
       line('em', BLOOMS.map((h, i) => (s.flowers & (1 << i) ? '✓ ' : '○ ') + h + ' м').join('   ·   '));
       action('Войти в разлом', () => this.enter());

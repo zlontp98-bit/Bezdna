@@ -42,7 +42,7 @@ test('Взятая часть добычи не дублируется, оста
   assert.equal(h.world.snapshot().salvage.sites[0].cycle,2);
 });
 
-test('Борода платит за три разных места один раз. После задания можно исследовать и собрать деталь', () => {
+test('Борода платит за три разных места один раз. После задания можно сразу собрать деталь', () => {
   const g = game();
   for (const i of [0,1,1]) {
     g.salvage(i);
@@ -58,22 +58,13 @@ test('Борода платит за три разных места один р�
   assert.equal(g.inv.count('stone'),8);
   assert.equal(g.inv.count('glub'),15);
   assert.equal(g.inv.count('coil'),0);
-  assert(!g.craft.canMake('gear'));
-  g.world.send({type:'craft',what:'gear'});
-  g.world.send({type:'learn',what:'gear'});
-  g.station('gear');
-  assert.equal(g.inv.count('gear'),0);
-  assert.equal(g.inv.count('glub'),15);
-  g.build('house');
-  g.station('gear');
-  assert.equal(g.inv.count('glub'),6);
   const h = game(g.data);
   h.world.send({type:'contract'});
   assert.equal(h.inv.count('stone'),8);
   assert(h.craft.canMake('gear'));
   h.craft.make('gear');
   assert.equal(h.inv.count('gear'),1);
-  assert.equal(h.inv.count('glub'),0);
+  assert.equal(h.inv.count('glub'),9);
   assert(h.craft.known.includes('hammer'));
   assert(!h.craft.known.includes('sail'));
 });
@@ -99,52 +90,45 @@ test('Вклад нельзя потерять при полном рюкзак�
   assert.equal(g.inv.count('coil'),0);
 });
 
-test('Плата за исследования списывается однократно, эффект и рецепт остаются, зал нужен только для посадки', () => {
-  const g = game();
-  g.inv.add('glub',80);
-  g.inv.add('berry',5);
-  g.inv.add('shroom',1);
+test('Взрывчатка: до изучения не сделать, платишь один раз, остаётся после перезапуска', () => {
+  const g = game(), price = STUDIES.charge.cost.glub, cost = RULES.recipes.charge.cost;
+  for (const id in cost) g.inv.add(id, cost[id]);
+  g.inv.add('glub', price * 2);
+  const had = g.inv.count('glub');
+  g.station('charge');                       // дома ещё нет
+  g.world.send({ type: 'craft', what: 'charge' });
+  g.world.send({ type: 'learn', what: 'charge' });
+  assert.deepEqual([g.inv.count('glub'), g.inv.count('charge'), g.craft.known.includes('charge')], [had, 0, false]);
   g.build('house');
-  g.station('landing');
-  assert.equal(g.inv.count('glub'),80);
-  for (const id of ['grip','ration']) { g.station(id); g.station(id); }
-  assert.equal(g.inv.count('glub'),60);
-  g.craft.make('ration');
-  assert.equal(g.inv.count('ration'),1);
-  g.world.send({type:'build',what:'hall'});
-  g.station('landing');
-  assert.equal(g.inv.count('glub'),60);
-  g.world.offset += RULES.build.hall.ms;
-  g.station('landing');
+  g.station('charge'); g.station('charge');
+  assert.equal(g.inv.count('glub'), had - price);
   const h = game(g.data);
-  assert.deepEqual(h.world.snapshot().known,['grip','ration','landing']);
-  assert.equal(h.inv.count('glub'),60-STUDIES.landing.cost.glub);
+  h.craft.make('charge');
+  assert.equal(h.inv.count('charge'), 1);
+});
+
+test('Всё, кроме взрывчатки, можно сделать без изучения', () => {
+  const g = game();
+  assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)), ['charge']);
+  assert.deepEqual(Object.keys(STUDIES), ['charge']);
+  g.inv.add('berry', 2); g.inv.add('shroom', 1);
+  g.craft.make('ration');
+  assert.equal(g.inv.count('ration'), 1);
 });
 
 test('Верстак: изучение дома только за Глуб, без верстака нельзя', () => {
-  for (const s of Object.values(STUDIES)) for (const id of Object.keys(s.cost)) assert.equal(id, 'glub');
-  const g = game();
-  g.inv.add('glub', 100); g.inv.add('log', 100);
-  const study = (what) => g.world.send({ type: 'workshop', action: 'research', what, bench: true });
-  study('gear');
-  assert.deepEqual(g.world.snapshot().known, []);
-  g.world.send({ type: 'camp', op: 'place', obj: { kind: 'bench', x: 543, y: -522, z: -205, yaw: 0 } });
-  study('gear'); study('landing');
-  assert.deepEqual(g.world.snapshot().known, ['gear']); // мягкая посадка ждёт зала гильдии
-  assert.equal(g.inv.count('glub'), 100 - STUDIES.gear.cost.glub);
-});
-
-test('Паутина изучения: у каждого рецепта своё место, до всех можно дойти, перепрыгнуть нить нельзя', () => {
-  for (const id of Object.keys(STUDIES)) assert.ok(WEB[id], id);
-  for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id] || STUDIES[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
-  const known = [];
-  for (let i = 0; i < 9; i++) for (const id of Object.keys(STUDIES)) if (!opened(id, known) && reachable(id, known)) known.push(id);
-  assert.equal(known.length, Object.keys(STUDIES).length);
+  for (const s of Object.values(STUDIES)) assert.deepEqual(Object.keys(s.cost), ['glub']);
   const g = game();
   g.inv.add('glub', 100);
-  g.build('house'); g.build('hall');
-  g.station('landing');
-  assert.deepEqual(g.world.snapshot().known, []); // сначала паёк или хват
-  g.station('ration'); g.station('landing');
-  assert.deepEqual(g.world.snapshot().known, ['ration', 'landing']);
+  const study = () => g.world.send({ type: 'workshop', action: 'research', what: 'charge', bench: true });
+  study();
+  assert.deepEqual(g.world.snapshot().known, []);
+  g.world.send({ type: 'camp', op: 'place', obj: { kind: 'bench', x: 543, y: -522, z: -205, yaw: 0 } });
+  study();
+  assert.deepEqual(g.world.snapshot().known, ['charge']);
+});
+
+test('Паутина изучения: у каждого рецепта своё место, до взрывчатки можно дойти', () => {
+  for (const id of Object.keys(STUDIES)) assert.ok(WEB[id] && !opened(id, []) && reachable(id, []), id);
+  for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
 });

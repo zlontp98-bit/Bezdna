@@ -5,7 +5,7 @@ import { RULES } from './world.js';
 // Разделы окна крафта. Раздел без рецептов не показываем.
 export const CATS = { weapon: 'Оружие', tool: 'Инструменты', camp: 'Лагерь', build: 'Дом', food: 'Еда', parts: 'Материалы' };
 
-// Базовые рецепты остаются у всех игроков, исследования дополняют их.
+// Рецепты открыты всем, изучать нужно только взрывчатку.
 export class Crafting {
   constructor(inv, world, toast) {
     this.inv = inv; this.world = world; this.toast = toast;
