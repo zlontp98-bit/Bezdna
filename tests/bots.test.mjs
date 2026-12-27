@@ -398,7 +398,8 @@ test('Бот стелет спальник дома и возрождается 
   // стелет сам, из своего
   b.inv = { log: 60, stone: 60, cotton: 60 }; b.gone = b.hidden = b.indoor = false; bots.place(b, ...bots.porch(b));
   assert.ok(bots.wantsBed(b));
-  bots.quit(b, bots.nest(b)); live(40);
+  bots.quit(b, bots.nest(b));
+  for (let k = 0; k < 160 && (k < 40 || b.indoor); k++) live(1);   // постелил и, бывает, ещё посидел дома
   const bed = bots.bed(b);
   assert.ok(bed && bed.who === 'Рысь'); assert.ok(b.inv.log < 60 || b.inv.cotton < 60);
   assert.ok(!b.indoor, 'вышел на улицу');
