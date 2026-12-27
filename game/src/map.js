@@ -6,6 +6,7 @@ import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
 import { UW, JX, uwGround, uwInside } from './underworld.js';
 import { onTap } from './inventory.js';
+import { fbm } from './noise.js';
 
 const KEY = 'bezdna.map';
 export const MAX_MARKS = 5;
@@ -13,6 +14,7 @@ export const COLORS = ['#e5483a', '#3a8be5', '#ffc247', '#5fd67a', '#b07cff'];
 export const ICONS = ['🏠', '⛏️', '⭐', '❗', '💀', '🎒'];
 const CAMP = { x: W.R + 15.5, z: 3 };                    // палатки лагеря у края провала (как в terrain.js)
 const LETTERS = 'ABCDEFGHIJKL';
+const PAD = 18;                                          // поля карты: буквы сверху, цифры слева
 
 // Границы уровней. Карты квадратные: так клетки сетки тоже квадратные.
 const CB = { x: [-262, 150], z: [-332, 40] };            // пещеры (на случай, если они ещё не достроились)
@@ -131,7 +133,7 @@ export class GameMap {
       }
       const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
       moved += Math.abs(dx) + Math.abs(dy);
-      if (this.zoom > 1 && moved > 6) { const s = this.size * this.zoom; this.cx -= dx / s; this.cy -= dy / s; this.clampView(); this.draw(); }
+      if (this.zoom > 1 && moved > 6) { const s = this.inner() * this.zoom; this.cx -= dx / s; this.cy -= dy / s; this.clampView(); this.draw(); }
     });
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
@@ -163,7 +165,8 @@ export class GameMap {
   // мир → доля карты 0..1
   toU(x, z, L = this.L()) { return [(x - L.x0) / L.span, (z - L.z0) / L.span]; }
   // доля карты → пиксели холста
-  toPx(u, v) { const s = this.size * this.zoom; return [this.size / 2 + (u - this.cx) * s, this.size / 2 + (v - this.cy) * s]; }
+  inner() { return this.size - 2 * PAD; }
+  toPx(u, v) { const n = this.inner(), s = n * this.zoom; return [PAD + n / 2 + (u - this.cx) * s, PAD + n / 2 + (v - this.cy) * s]; }
   cellName(x, z, L = this.L()) {
     const [u, v] = this.toU(x, z, L), n = L.grid;
     return LETTERS[Math.max(0, Math.min(n - 1, Math.floor(u * n)))] + (Math.max(0, Math.min(n - 1, Math.floor(v * n))) + 1);
@@ -178,7 +181,7 @@ export class GameMap {
 
   tapAt(cx, cy) {
     const r = this.cv.getBoundingClientRect(), px = cx - r.left, py = cy - r.top;
-    const L = this.L(), s = this.size * this.zoom;
+    const L = this.L(), s = this.inner() * this.zoom;
     // своя метка рядом — выбрать её
     let best = null, bd = 26;
     for (const m of this.marks) {
@@ -187,7 +190,7 @@ export class GameMap {
       const d = Math.hypot(mx - px, my - py + 14); if (d < bd) { bd = d; best = m; }
     }
     if (best) { this.sel = { mark: best, ...best }; this.refresh(); return; }
-    const u = this.cx + (px - this.size / 2) / s, v = this.cy + (py - this.size / 2) / s;
+    const u = this.cx + (px - PAD - this.inner() / 2) / s, v = this.cy + (py - PAD - this.inner() / 2) / s;
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     const x = L.x0 + u * L.span, z = L.z0 + v * L.span;
     if (this.marks.length >= MAX_MARKS) { this.sel = { full: true }; this.refresh(); return; }
@@ -247,27 +250,35 @@ export class GameMap {
   }
 
   // ---- картинки уровней ----
+  // Рельеф с тенью от склонов (свет слева сверху) — как нарисованная карта
   surfImage() {
     if (this.imgs.surf) return this.imgs.surf;
-    const L = LEVELS.surf, N = 320, c = document.createElement('canvas'); c.width = c.height = N;
-    const g = c.getContext('2d'), im = g.createImageData(N, N), H = new Float32Array(N * N), st = L.span / N;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = heightAt(L.x0 + (i + 0.5) * st, L.z0 + (j + 0.5) * st);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const k = j * N + i, x = L.x0 + (i + 0.5) * st, z = L.z0 + (j + 0.5) * st, rr = Math.hypot(x, z), h = H[k];
-      const h1 = H[j * N + Math.min(N - 1, i + 1)], h2 = H[Math.min(N - 1, j + 1) * N + i];
-      let sh = Math.max(0.72, Math.min(1.2, 1 - (h1 - h - (h2 - h)) * 0.18)), col;
-      if (rr > 206) col = [158, 148, 120], sh = 0.93 + 0.07 * Math.sin(x * 0.21 + Math.sin(z * 0.13) * 3) * Math.sin(z * 0.17 + Math.sin(x * 0.11) * 3);
-      else if (h < -45) { const t = clamp01((-h - 45) / 130); col = [mix(66, 28, t), mix(78, 36, t), mix(84, 52, t)]; }
-      else if (h < -3) col = [128, 126, 104];
-      else if (h < 14) col = [132, 160, 92];
-      else col = [150, 148, 110];
-      if (rr < 206 && streamAt(x, z) > 0.5) { col = [78, 140, 180]; sh = 1; }
-      if (rr < 33 && h < -170) { col = [64, 118, 158]; sh = 1; }
-      if (rr < 206 && h > -45 && (Math.floor(h / 6) !== Math.floor(h1 / 6) || Math.floor(h / 6) !== Math.floor(h2 / 6))) sh *= 0.84;
-      im.data[k * 4] = col[0] * sh; im.data[k * 4 + 1] = col[1] * sh; im.data[k * 4 + 2] = col[2] * sh; im.data[k * 4 + 3] = 255;
-    }
-    g.putImageData(im, 0, 0);
-    return (this.imgs.surf = c);
+    const L = LEVELS.surf;
+    const hAt = (x, z) => { const r = Math.hypot(x, z); return r > 206 ? 22 + (r - 206) * 0.7 + fbm(x * 0.018, z * 0.018, 4) * 16 : heightAt(x, z); };
+    return (this.imgs.surf = relief(L, 400, hAt, (x, z, h, t) => {
+      const r = Math.hypot(x, z);
+      if (r > 206) { const k = clamp01((h - 30) / 60); return [mix(150, 200, k), mix(140, 190, k), mix(118, 168, k)]; }
+      if (r < 33 && h < -170) return [72, 132, 172, 1];
+      if (streamAt(x, z) > 0.5) return [92, 156, 196, 1];
+      if (h < -45) { const k = clamp01((-h - 45) / 130); return [mix(84, 34, k), mix(92, 42, k), mix(96, 54, k)]; }
+      if (h < -3) return [156, 146, 118];
+      const n = fbm(x * 0.02 + 7, z * 0.02 - 3, 3);
+      if (h < 14) return [mix(110, 134, t) + n * 14, mix(156, 172, t) + n * 10, mix(82, 92, t)];
+      return [164, 158, 122];
+    }, 10));
+  }
+  valleyImage() {
+    if (this.imgs.vall || !UW.ready) return this.imgs.vall || this.fogImage('vall');
+    const L = LEVELS.vall;
+    const hAt = (x, z) => uwGround(x, z) ?? UW.Y0 + 230 + fbm(x * 0.02, z * 0.02, 4) * 40;
+    return (this.imgs.vall = relief(L, 400, hAt, (x, z, h) => {
+      const ly = h - UW.Y0, d = Math.hypot(x - UW.CX, z - UW.CZ);
+      if (d < 16) return [236, 226, 176, 1];
+      if (uwGround(x, z) == null) { const k = clamp01((ly - 200) / 90); return [mix(108, 150, k), mix(100, 142, k), mix(92, 128, k)]; }
+      if (ly < 10) { const n = fbm(x * 0.02, z * 0.02 + 5, 3); return [104 + n * 14, 156 + n * 12, 92]; }
+      if (ly < 45) { const k = (ly - 10) / 35; return [mix(126, 168, k), mix(156, 160, k), mix(100, 128, k)]; }
+      const k = clamp01((ly - 45) / 150); return [mix(172, 214, k), mix(166, 208, k), mix(146, 192, k)];
+    }, 0));
   }
   // Долина луча видна вся сразу: заполняем сетку по настоящей высоте пола, как только долина построена
   fillValley() {
@@ -288,15 +299,15 @@ export class GameMap {
     const g = c.getContext('2d'), im = g.createImageData(N, N), F = this.fog[k];
     for (let i = 0; i < N * N; i++) {
       const f = F[i]; let col;
-      if (f === 0) col = [38, 33, 30];
-      else if (f === 1) col = [84, 70, 58];
-      else if (f === 2) col = [16, 12, 14];
+      if (f === 0) col = [26, 34, 42];
+      else if (f === 1) col = [74, 66, 60];
+      else if (f === 2) col = [12, 13, 18];
       else {
         const t = (f - 3) / 252;
-        col = k === 'vall' ? [mix(96, 196, t), mix(140, 196, t), mix(104, 150, t)] : [mix(70, 182, t), mix(66, 160, t), mix(70, 128, t)];
+        col = k === 'vall' ? [mix(96, 196, t), mix(140, 196, t), mix(104, 150, t)] : [mix(104, 196, t), mix(96, 180, t), mix(88, 152, t)];
         // перепад к соседу — тёмная черта, как горизонталь
         const r = F[i + 1], d = F[i + N];
-        if ((r >= 3 && Math.abs(r - f) > 6) || (d >= 3 && Math.abs(d - f) > 6)) col = col.map((v) => v * 0.8);
+        if ((r >= 3 && Math.abs(r - f) > 6) || (d >= 3 && Math.abs(d - f) > 6)) col = col.map((v) => v * 0.88);
       }
       im.data[i * 4] = col[0]; im.data[i * 4 + 1] = col[1]; im.data[i * 4 + 2] = col[2]; im.data[i * 4 + 3] = 255;
     }
@@ -339,59 +350,81 @@ export class GameMap {
 
   draw() {
     if (!this.open || !this.size) return;
-    const g = this.cv.getContext('2d'), s = this.size, L = this.L(), Z = this.zoom;
+    const g = this.cv.getContext('2d'), s = this.size, L = this.L(), Z = this.zoom, n0 = this.inner();
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.fillStyle = '#d8c79a'; g.fillRect(0, 0, s, s);
-    const img = this.tab === 'surf' ? this.surfImage() : this.fogImage(this.tab);
-    const [ox, oy] = this.toPx(0, 0);
-    g.imageSmoothingEnabled = true;
-    g.save(); if (this.tab === 'surf') g.filter = 'sepia(.25) saturate(.9)';
-    g.drawImage(img, ox, oy, s * Z, s * Z); g.restore();
-    // сетка и подписи клеток
-    const n = L.grid, cs = s * Z / n;
-    g.strokeStyle = 'rgba(20,20,10,.3)'; g.lineWidth = 1;
+    g.clearRect(0, 0, s, s);
+    const img = this.tab === 'surf' ? this.surfImage() : this.tab === 'vall' ? this.valleyImage() : this.fogImage(this.tab);
+    const [ox, oy] = this.toPx(0, 0), full = n0 * Z;
+    // сама карта — в скруглённой рамке
+    g.save();
+    g.beginPath(); g.roundRect(PAD, PAD, n0, n0, 10); g.clip();
+    g.fillStyle = '#1a2630'; g.fillRect(PAD, PAD, n0, n0);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(img, ox, oy, full, full);
+    // сетка: тонкие светлые линии
+    const n = L.grid, cs = full / n;
+    g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 1;
     g.beginPath();
-    for (let i = 1; i < n; i++) { g.moveTo(ox + i * cs, oy); g.lineTo(ox + i * cs, oy + s * Z); g.moveTo(ox, oy + i * cs); g.lineTo(ox + s * Z, oy + i * cs); }
+    for (let i = 1; i < n; i++) { const x = Math.round(ox + i * cs) + 0.5, y = Math.round(oy + i * cs) + 0.5; g.moveTo(x, oy); g.lineTo(x, oy + full); g.moveTo(ox, y); g.lineTo(ox + full, y); }
     g.stroke();
-    g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
-    g.fillStyle = this.tab === 'surf' ? 'rgba(60,46,20,.85)' : 'rgba(230,214,170,.6)';
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const x = ox + i * cs + 3, y = oy + j * cs + 2;
-      if (x > -cs && x < s && y > -cs && y < s && (Z > 1.5 || (i === 0 || j === 0))) g.fillText(LETTERS[i] + (j + 1), x, y);
+    // мягкое затемнение к краям
+    const vg = g.createRadialGradient(s / 2, s / 2, n0 * 0.35, s / 2, s / 2, n0 * 0.75);
+    vg.addColorStop(0, 'rgba(10,16,24,0)'); vg.addColorStop(1, 'rgba(10,16,24,.38)');
+    g.fillStyle = vg; g.fillRect(PAD, PAD, n0, n0);
+    g.restore();
+    g.strokeStyle = 'rgba(232,214,166,.55)'; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(PAD - 0.75, PAD - 0.75, n0 + 1.5, n0 + 1.5, 10.5); g.stroke();
+    // буквы сверху и цифры слева — на полях, по середине клеток
+    g.font = '700 10px system-ui, sans-serif'; g.fillStyle = 'rgba(232,214,166,.85)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const c = ox + (i + 0.5) * cs; if (c > PAD - 2 && c < s - PAD + 2) g.fillText(LETTERS[i], c, PAD / 2 + 1);
+      const r = oy + (i + 0.5) * cs; if (r > PAD - 2 && r < s - PAD + 2) g.fillText(String(i + 1), PAD / 2, r);
     }
-    const text = (t, x, y, col = '#fff') => { g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); };
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 11px system-ui, sans-serif';
-    for (const [x, z, t] of this.places(this.tab)) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py); }
-    // сами поставленные значки
-    g.font = '15px system-ui, sans-serif';
+    g.save();
+    g.beginPath(); g.rect(PAD, PAD, n0, n0); g.clip();
+    const text = (t, x, y, col = '#fff') => {
+      g.save(); g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 3; g.shadowOffsetY = 1; g.fillStyle = col; g.fillText(t, x, y); g.restore();
+    };
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'italic 600 11px Georgia, serif';
+    for (const [x, z, t] of this.places(this.tab)) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py, '#fff6dc'); }
+    // сами поставленные значки: маленькие круглые фишки
     for (const m of this.autoMarks(this.tab)) {
       const [px, py] = this.toPx(...this.toU(m.x, m.z));
-      g.fillStyle = 'rgba(16,26,38,.75)'; g.beginPath(); g.arc(px, py, 11, 0, Math.PI * 2); g.fill();
-      g.fillText(m.ic, px, py + 1);
-      g.font = '800 10px system-ui, sans-serif'; text(m.name, px, py + 19); g.font = '15px system-ui, sans-serif';
+      g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 4;
+      g.fillStyle = 'rgba(20,34,46,.9)'; g.beginPath(); g.arc(px, py, 10, 0, Math.PI * 2); g.fill(); g.restore();
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.2; g.beginPath(); g.arc(px, py, 10, 0, Math.PI * 2); g.stroke();
+      g.font = '11px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(m.ic, px, py + 1);
+      g.font = '600 10px system-ui, sans-serif'; text(m.name, px, py + 18);
     }
     // метки игрока (булавки) и выбранная/новая
     const pin = (m, ghost) => {
       const [px, py] = this.toPx(...this.toU(m.x, m.z));
-      g.save(); g.globalAlpha = ghost ? 0.8 : 1;
-      g.fillStyle = COLORS[m.c]; g.strokeStyle = '#fff'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(px, py); g.arc(px, py - 17, 11, Math.PI * 0.72, Math.PI * 2.28); g.closePath(); g.fill(); g.stroke();
-      g.font = '13px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(ICONS[m.ic], px, py - 16);
-      g.font = '800 10px system-ui, sans-serif';
+      g.save(); g.globalAlpha = ghost ? 0.85 : 1;
+      g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 5; g.shadowOffsetY = 2;
+      g.fillStyle = COLORS[m.c];
+      g.beginPath(); g.moveTo(px, py); g.arc(px, py - 16, 10, Math.PI * 0.72, Math.PI * 2.28); g.closePath(); g.fill();
+      g.shadowColor = 'transparent'; g.strokeStyle = '#fff'; g.lineWidth = 1.8; g.stroke();
+      g.font = '12px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(ICONS[m.ic], px, py - 15);
+      g.font = '700 10px system-ui, sans-serif';
       if (m.name || ghost) text(m.name || 'Новая метка…', px, py + 8);
       g.restore();
     };
     for (const m of this.marks) if (m.lvl === this.tab && (!this.sel || this.sel.mark !== m)) pin(m);
     if (this.sel && !this.sel.full && this.sel.lvl === this.tab) pin(this.sel, !this.sel.mark);
-    // герой: стрелка туда, куда смотрит камера
+    // герой: светлый круг и стрелка туда, куда смотрит камера
     const p = this.player.pos;
     if (!this.expedition?.inside && levelOf(p.x, p.y, p.z) === this.tab) {
       const [px, py] = this.toPx(...this.toU(p.x, p.z)), a = -(this.yaw || 0);
-      g.save(); g.translate(px, py); g.rotate(a);
-      g.fillStyle = '#fff'; g.strokeStyle = '#1a1a1a'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath(); g.stroke(); g.fill();
+      g.save(); g.translate(px, py);
+      g.fillStyle = 'rgba(255,214,107,.25)'; g.beginPath(); g.arc(0, 0, 13, 0, Math.PI * 2); g.fill();
+      g.rotate(a);
+      g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 4;
+      g.fillStyle = '#ffd36b'; g.strokeStyle = '#3a2a00'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(0, 3.5); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke();
       g.restore();
     }
+    g.restore();
   }
 
   // ---- каждый кадр ----
@@ -437,9 +470,11 @@ export class GameMap {
     if (!show) return;
     const p = this.player.pos, FOV = Math.PI * 0.7, w = this.comp.clientWidth || 300;
     const items = [];
+    // риски каждые 15°, над ними цифры (градусы по часовой от севера, как в Rust); на севере — жёлтая «С»
     for (let k = 0; k < 24; k++) {
-      const a = k * Math.PI / 12;
-      items.push({ a, html: k === 0 ? '<span class="cN">С</span>' : `<span class="cT${k % 6 ? '' : ' big'}"></span>`, key: 't' + k });
+      const a = k * Math.PI / 12, deg = (360 - k * 15) % 360;
+      items.push({ a, html: `<span class="cT${k % 3 ? '' : ' big'}"></span>`, key: 't' + k });
+      items.push({ a, html: deg ? `<span class="cDeg${k % 6 ? '' : ' big'}">${deg}</span>` : '<span class="cN">С</span>', key: 'g' + k });
     }
     const near = (x, y, z, icon, key, col) => {
       const dx = x - p.x, dz = z - p.z, dist = Math.round(Math.hypot(dx, dz)), dy = y - p.y;
@@ -474,5 +509,30 @@ export class GameMap {
 // значок шагов: два следа босых ног
 const STEP_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="#fff"><ellipse cx="8" cy="9" rx="3" ry="4.6" transform="rotate(-12 8 9)"/><circle cx="6.2" cy="3.1" r="1"/><circle cx="8.6" cy="2.6" r="1"/><circle cx="10.6" cy="3.6" r=".9"/><ellipse cx="16" cy="16" rx="3" ry="4.6" transform="rotate(12 16 16)"/><circle cx="13.6" cy="10.4" r=".9"/><circle cx="15.6" cy="9.6" r="1"/><circle cx="18" cy="10.2" r="1"/></g></svg>';
 const STEP = `<span class="cStep">${STEP_ICON}</span>`;
+
+// Картинка уровня: высота → цвет (paint) и тень склонов. paint может вернуть [r,g,b,1] — тогда без тени (вода, свет).
+// contour — шаг горизонталей в метрах (0 — без них).
+function relief(L, N, hAt, paint, contour) {
+  const c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), im = g.createImageData(N, N), H = new Float32Array(N * N), st = L.span / N;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = hAt(L.x0 + (i + 0.5) * st, L.z0 + (j + 0.5) * st);
+  const lx = -0.55, ly = -0.6, lz = 0.58;                // свет слева сверху
+  let lo = Infinity, hi = -Infinity; for (const h of H) { if (h < lo) lo = h; if (h > hi) hi = h; }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, h = H[k], x = L.x0 + (i + 0.5) * st, z = L.z0 + (j + 0.5) * st;
+    const hx = (H[j * N + Math.min(N - 1, i + 1)] - H[j * N + Math.max(0, i - 1)]) / (2 * st);
+    const hz = (H[Math.min(N - 1, j + 1) * N + i] - H[Math.max(0, j - 1) * N + i]) / (2 * st);
+    const nl = Math.hypot(hx, hz, 1), dot = (-hx * lx - hz * ly + lz) / nl;
+    const col = paint(x, z, h, clamp01((h - lo) / (hi - lo || 1)));
+    let sh = col[3] ? 1 : Math.max(0.55, Math.min(1.25, 0.35 + dot * 1.05));
+    if (contour && !col[3] && Math.hypot(x, z) < 206 && h > -45) {
+      const a = Math.floor(h / contour);
+      if (a !== Math.floor(H[j * N + Math.min(N - 1, i + 1)] / contour) || a !== Math.floor(H[Math.min(N - 1, j + 1) * N + i] / contour)) sh *= 0.9;
+    }
+    im.data[k * 4] = Math.min(255, col[0] * sh); im.data[k * 4 + 1] = Math.min(255, col[1] * sh); im.data[k * 4 + 2] = Math.min(255, col[2] * sh); im.data[k * 4 + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
