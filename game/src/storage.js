@@ -4,27 +4,30 @@
 //   мир  → { type: 'camp', op, by, obj, gone?, got?, back?, why? }
 // got и back кладёт к себе тот, кто просил (survival.js): рюкзак у каждого свой.
 import { BAG, EXTRA, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
+import { cookOf, fishOf } from './fish.js';
 import { privileged, heartAt } from './build/engine.js';
 
 export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal', DROP = 'drop', SACK = 'backpack';
 // Выброшенное лежит на земле, взять может любой. Через DROP_MS пропадает; у одного игрока лежит не больше MAX_DROPS
 export const DROP_MS = 5 * 60000, MAX_DROPS = 40;
 // Где горит дерево: сколько ячеек и за сколько мс сгорает одно бревно
-export const FIRE = { furnace: { cells: 6, ms: 2000, smelt: true }, campfire: { cells: 6, ms: 6000 } };
+export const FIRE = { furnace: { cells: 6, ms: 2000, smelt: true }, campfire: { cells: 6, ms: 6000, cook: true } };
 export const MAX_OWN = 60; // вещей лагеря на игрока
 // Чужой спальник ломают любым инструментом: сколько прочности снимает удар (рука — 8)
 export const BED_HP = 100, BED_HIT = { axe: 25, pickaxe: 25, spear: 20, hammer: 15 };
 const KINDS = [BOX, BED, PACK, BENCH, ...Object.keys(FIRE)];
-// куда можно класть вещи и что именно: в огонь — дерево и уголь, в печь ещё руду и металл
-export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL || (FIRE[kind].smelt && (id === ORE || id === METAL))));
+// куда можно класть вещи и что именно: в огонь — дерево и уголь, в печь ещё руду и металл, в костёр — рыбу
+export const holds = (kind, id) => kind === BOX || (!!FIRE[kind] && (id === 'log' || id === COAL || (FIRE[kind].smelt && (id === ORE || id === METAL)) || (FIRE[kind].cook && !!fishOf(id))));
+// что получится из вещи на этом огне
+const product = (kind, id) => (FIRE[kind].smelt && id === ORE ? METAL : FIRE[kind].cook ? cookOf(id) : null);
 
 const coalCell = (slots) => {
   const i = slots.findIndex((s) => s?.id === COAL && s.n < ITEMS[COAL].max);
   return i >= 0 ? i : slots.indexOf(null);
 };
 // Дерево в печи и костре сгорает в уголь. Считаем по часам мира, когда на огонь смотрят:
-// В печи на каждом бревне ещё и плавится одна руда в кусок металла.
 // поэтому он горит и пока игра закрыта. lit — с какого мига горит следующее бревно, 0 — не горит
+// На каждом бревне в печи ещё и плавится одна руда, а на костре жарится одна рыба.
 export function burn(obj, now) {
   if (!obj.lit || !FIRE[obj.kind]) return;
   const { ms } = FIRE[obj.kind], slots = obj.slots;
@@ -36,22 +39,22 @@ export function burn(obj, now) {
     let to = coalCell(slots);
     if (to < 0 && log.n === 1) to = slots.indexOf(log);
     if (to < 0) { obj.lit = 0; return; } // углю некуда падать — огонь гаснет
-    // руда плавится, пока горит дерево; металлу нужна своя ячейка
-    const ore = FIRE[obj.kind].smelt && slots.find((s) => s?.id === ORE);
+    // руда плавится, а рыба жарится, пока горит дерево; готовому нужна своя ячейка
+    const ore = slots.find((s) => s && product(obj.kind, s.id)), out = ore && product(obj.kind, ore.id);
     let mt = -1;
     if (ore) {
-      mt = slots.findIndex((s) => s?.id === METAL && s.n < ITEMS[METAL].max);
+      mt = slots.findIndex((s) => s?.id === out && s.n < ITEMS[out].max);
       if (mt < 0) mt = slots.findIndex((s, i) => !s && i !== to);
       if (mt < 0 && ore.n === 1) mt = slots.indexOf(ore);
-      if (mt < 0) { obj.lit = 0; return; } // металлу некуда падать
+      if (mt < 0) { obj.lit = 0; return; } // готовое некуда положить
     }
-    const k = Math.min(left, log.n, ore ? Math.min(ore.n, ITEMS[METAL].max - (slots[mt]?.id === METAL ? slots[mt].n : 0)) : Infinity, ITEMS[COAL].max - (slots[to]?.id === COAL ? slots[to].n : 0));
+    const k = Math.min(left, log.n, ore ? Math.min(ore.n, ITEMS[out].max - (slots[mt]?.id === out ? slots[mt].n : 0)) : Infinity, ITEMS[COAL].max - (slots[to]?.id === COAL ? slots[to].n : 0));
     log.n -= k; left -= k; obj.lit += k * ms;
     if (!log.n) slots[slots.indexOf(log)] = null;
     if (slots[to]) slots[to].n += k; else slots[to] = { id: COAL, n: k };
     if (ore) {
       if (!(ore.n -= k)) slots[slots.indexOf(ore)] = null;
-      if (slots[mt]) slots[mt].n += k; else slots[mt] = { id: METAL, n: k };
+      if (slots[mt]) slots[mt].n += k; else slots[mt] = { id: out, n: k };
     }
   }
 }
@@ -138,7 +141,7 @@ export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
     if (!item) return null;
     // нет сундука или это рюкзак погибшего (из него можно только забирать) — вещь вернётся хозяину
     if (!obj || (obj.kind !== BOX && !FIRE[obj.kind])) return { ...base, back: item, why: 'Сундука уже нет' };
-    if (!holds(obj.kind, item.id)) return { ...base, obj, back: item, why: FIRE[obj.kind].smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут только дерево' };
+    if (!holds(obj.kind, item.id)) return { ...base, obj, back: item, why: FIRE[obj.kind].smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево и рыбу' };
     const to = Number.isInteger(ev.to) && ev.to >= 0 && ev.to < obj.slots.length ? ev.to : -1;
     const box = [item];
     if (to >= 0) moveCell(box, 0, obj.slots, to); // другой предмет в ячейке поменяется местами
