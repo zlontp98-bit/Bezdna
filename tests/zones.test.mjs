@@ -95,6 +95,14 @@ test('Мир помнит, что клетка висит на соседней:
   assert.equal(log[2].ids.length, 2);
 });
 
+test('Дом в горах не сдвигает деревья и камни долины, а убирает только те, что под ним', async () => {
+  const { planValley } = await import('../game/src/valley-trees.js');
+  const main = (await import('node:fs')).readFileSync(new URL('../game/src/main.js', import.meta.url), 'utf8');
+  const call = main.slice(main.indexOf('plantValley({'), main.indexOf('base.reground()'));
+  assert.ok(!/busy:[^\]]*base\.pieces/.test(call) && /covered:/.test(call), 'расстановка не должна зависеть от домов');
+  assert.deepEqual(JSON.stringify(planValley(grove, [])), JSON.stringify(planValley(grove, [])));
+});
+
 test('Проверка места быстрая', () => {
   const t0 = performance.now();
   for (let i = 0; i < 20000; i++) { const a = i * 0.7, r = 90 + (i % 300), x = UW.CX + Math.cos(a) * r, z = UW.CZ + Math.sin(a) * r; canBuildAt(x, (uwGround(x, z) ?? -500) + 0.5, z); }
