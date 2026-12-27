@@ -79,7 +79,7 @@ export class GameMap {
   }
 
   save() {
-    const fog = {}; for (const k in this.fog) fog[k] = rle(this.fog[k]);
+    const fog = {}; for (const k in this.fog) if (k !== 'vall') fog[k] = rle(this.fog[k]); // долина открыта сразу — её не храним
     this.store.set(KEY, JSON.stringify({ v: 1, next: this.next, marks: this.marks, fog }));
     this.dirty = false;
   }
@@ -209,7 +209,7 @@ export class GameMap {
         ${S?.full ? `<p class="bad">Уже ${MAX_MARKS} меток. Нажми на старую метку и убери её.</p>` : ''}
         <p>Нажми на карту — поставить метку. Нажми на свою метку — переименовать или убрать.</p>
         <p class="dim">${count} Метки видны в игре на полоске сверху: куда идти и сколько метров.</p>
-        ${this.tab === 'surf' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
+        ${this.tab !== 'cave' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
         <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${ICONS[m.ic]}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
       for (const b of side.querySelectorAll('.mapList button')) b.addEventListener('click', () => {
         const m = this.marks.find((q) => q.id === +b.dataset.id); if (!m) return;
@@ -268,7 +268,18 @@ export class GameMap {
     g.putImageData(im, 0, 0);
     return (this.imgs.surf = c);
   }
+  // Долина луча видна вся сразу: заполняем сетку по настоящей высоте пола, как только долина построена
+  fillValley() {
+    if (this.vallFull || !UW.ready) return;
+    const L = LEVELS.vall, F = this.fog.vall, n = L.n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const f = uwGround(L.x0 + (i + 0.5) * L.cell, L.z0 + (j + 0.5) * L.cell);
+      F[j * n + i] = f == null ? 1 : 3 + Math.round(clamp01((f - L.y0) / (L.y1 - L.y0)) * 252);
+    }
+    this.vallFull = true; this.imgDirty.vall = true;
+  }
   fogImage(k) {
+    if (k === 'vall') this.fillValley();
     const L = LEVELS[k], N = L.n;
     let c = this.imgs[k];
     if (c && !this.imgDirty[k]) return c;
@@ -388,7 +399,7 @@ export class GameMap {
     const p = this.player.pos, lvl = levelOf(p.x, p.y, p.z);
     // туман: открываем клетки вокруг героя
     this.revT -= dt;
-    if (this.revT <= 0 && !this.expedition?.inside && LEVELS[lvl].cell) { this.revT = 0.35; this.reveal(lvl, p); }
+    if (this.revT <= 0 && !this.expedition?.inside && lvl === 'cave') { this.revT = 0.35; this.reveal(lvl, p); }
     this.saveT -= dt;
     if (this.dirty && this.saveT <= 0) { this.saveT = 10; this.save(); }
     if (this.open) { this.drawT = (this.drawT || 0) - dt; if (this.drawT <= 0) { this.drawT = 0.2; this.draw(); } }
