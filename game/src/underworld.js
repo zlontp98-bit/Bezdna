@@ -3,14 +3,15 @@
 // в своде, он освещает всё как днём; под лучом холм с руинами. Вокруг луг с рощами и кольца-террасы с тремя
 // пандусами (как первая локация наверху, только вместо дыры в центре — луч). У стен три горы как в PEAK:
 // груды огромных скруглённых плит 20–90 м с плоскими верхами в мху; на вершине каждой — подъём (ход в стене,
-// пока кончается завалом — дальше будут локации выше). Озера нет.
+// пока кончается завалом — дальше будут локации выше). На западной поляне озеро (valley-lake.js).
 // Вход: нижний ход пещеры (cave2.js, −353 м) больше не кончается завалом — он выходит щелью в западную стену
 // на балкон высоко над лугом. С балкона вниз по стене идёт карниз.
 //
 // Устройство: пол и стены — одна карта высот (сетка 3 м), свод — вторая. Плиты гор — отдельные сетки; их верх
 // «впечатан» в карту столкновений (сетка 1 м), так что по ним ходят и лезут по бокам как по стенам шахт
 // (terrainAt → uwSpace; лазание — solids.js mineRockIn). Свет свой: тёплый от луча, бирюзовый туман.
-import { VALLEY } from './valley-plan.js';
+import { VALLEY, LAKE, lakeD, lakeFloor } from './valley-plan.js';
+import { lakeStones, lakePlants, lakeWater } from './valley-lake.js';
 import * as THREE from '../vendor/three.min.js';
 import * as LIFT from './lift-plan.js';
 import { fbm as fbm2 } from './noise.js';
@@ -100,6 +101,7 @@ function floorL(x, z, raw = false) {
   h += (CEIL - 10 - h) * sm(rw - 30, rw + 6, r);
   // карниз: полоса у стены на своей высоте
   if (!raw && cy !== null) { const rc = cornR(th, cy); if (r > rc - CORN.w && r < rc + 2) h = Math.max(h, cy); }
+  h = lakeFloor(x, z, h);
   return 12 + (h-12)*sm(46,60,r);   // ровная вершина холма под храм
 }
 // где стена поднимается до высоты y (для карниза) — по таблице углов
@@ -279,7 +281,9 @@ function pileMountains(Rn) {
   const top = (x, z) => { const i = gi(x, z); return Math.max(ground(x, z), i < 0 ? -1e9 : hp[i]); };
   // Сетка одинакова на телефоне и компьютере: по ней же построены столкновения.
   const put = (faces, x, y, z, size, { foot = false, loose = false, held = 0.3, round = Math.min(8, size * 0.17) } = {}) => {
-    const tris = rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022), round);
+    return lay(rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022), round), x, y, z, size, loose, held);
+  };
+  const lay = (tris, x, y, z, size, loose, held) => {
     if (!stampRock(tris, loose, rocks.length, held)) return false;
     bodies.push(tris);
     const g = new THREE.BufferGeometry();
@@ -303,6 +307,7 @@ function pileMountains(Rn) {
     const s = 3 + Rn() * 7;
     boulder(x, z, s, Math.min(ground(x, z), ground(x + s, z), ground(x - s, z), ground(x, z + s), ground(x, z - s)) - s * 0.25, 0.7); n++;
   }
+  for (const [tris, s] of lakeStones(ground)) { lay(tris, tris[0], tris[1], tris[2], s, false, 0); rocks.at(-1).river = s < 0.5 ? 0 : 0.55; }
   SOLID = solidRocks(bodies);
   geos.forEach((g, id) => { rocks[id].n = dropBuried(g, id); });
   return { geos, rocks, top };
@@ -374,12 +379,14 @@ function uwMaterial(kind) {
         float tongue = vnoise(vec2(vW.x + vW.z * 0.7, vW.z - vW.x * 0.7) * 0.55 + vW.y * 0.05);
         float broad = vB;
         float edge = n.y + (tongue - 0.5) * ${rock ? '0.24' : '0.14'} + (broad - 0.5) * 0.10 + (rk - 1.0) * 0.12;
-        float moss = smoothstep(${rock ? '0.56, 0.66' : '0.71, 0.80'}, edge) * vC.g;
+        float moss = ${rock ? 'smoothstep(0.56, 0.66, edge - vC.b * (0.46 - 0.55 * broad)) * smoothstep(0.0, 0.5, vC.g)' : 'smoothstep(0.71, 0.80, edge) * vC.g'};
         // Слои камня: широкие светлые и тёмные полосы с тонкой щелью между ними.
         float layer = fract(vW.y * 0.115 + vW.x * 0.012 + vW.z * 0.008 + broad * 0.5);
-        float seam = smoothstep(0.80, 0.95, layer) * (1.0 - smoothstep(0.95, 1.0, layer)) * (1.0 - abs(n.y));
+        float seam = smoothstep(0.80, 0.95, layer) * (1.0 - smoothstep(0.95, 1.0, layer)) * (1.0 - abs(n.y))${rock ? ' * (1.0 - vC.b)' : ''};
+        ${rock ? 'if (vC.b > 0.5) rk = 0.1 + 1.8 * texture2D(uRockMtn, (w3.y > 0.5 ? vW.xz : w3.x > w3.z ? vW.zy : vW.xy) / 4.6).g;' : ''}
         vec3 stone = mix(vec3(0.31,0.33,0.33), vec3(0.40,0.36,0.31), broad) * mix(0.55, 1.25, rk) * (1.0 - 0.38 * seam);
         stone = mix(stone, vG * 0.75, smoothstep(0.62, 0.9, tongue * 0.6 + broad * 0.5) * 0.45 * vC.g);   // пятна мха на стене
+        ${rock ? 'stone = mix(stone, mix(vec3(0.40, 0.41, 0.40), vec3(0.47, 0.43, 0.37), broad) * mix(0.75, 1.2, rk), vC.b);' : 'stone = mix(stone, vec3(0.43, 0.39, 0.29) * mix(0.75, 1.15, rk), vC.b);'}
         vec3 alb = mix(stone, vG * mix(0.72, gr, 0.75) * 1.06, moss) * vC.r;
         float sh = mix(${rock ? '0.75' : '0.55'}, 1.0, vSh);
         ${rock ? '' : 'sh = mix(sh, vSh, moss);'}
@@ -441,7 +448,9 @@ function gridGeo(A, down, trim) {
   // цвет вершины: r — яркость (внизу стен и под сводом темнее), g — может ли расти мох
   for (let k = 0; k < GN * GN; k++) {
     const y = pos[k * 3 + 1], r = Math.hypot(pos[k * 3], pos[k * 3 + 2]);
-    if (!down) col.set([1 - 0.25 * sm(250, R, r), 1 - 0.55 * sm(100, 160, y), 0], k * 3);
+    if (down) continue;
+    const d = lakeD(pos[k * 3], pos[k * 3 + 2]);   // b — песок у озера и на его дне
+    col.set([(1 - 0.25 * sm(250, R, r)) * (1 - 0.35 * sm(0, 12, -d)), (1 - 0.55 * sm(100, 160, y)) * sm(0, 3.5, d), 1 - sm(0, 3.5, d)], k * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return toWorld(g);
@@ -514,7 +523,8 @@ export function generateUnderworld(seed = 808) {
     while (left === 0) { left = P.rocks[++r].n; tone = 0.86 + 0.26 * ((r * 0.618) % 1); }   // камни чуть разные по цвету
     left--;
     const under = (0.46 + 0.54 * sm(-0.7, 0.05, nor[i * 3 + 1])) * tone, dim = 1 - 0.2 * sm(250, R, Math.hypot(pos[i * 3], pos[i * 3 + 2]));
-    col.set([under * dim, 1, 0], i * 3);
+    const river = P.rocks[r].river;   // b — гладкий камень у озера: мох на нём пятнами, на гальке его нет
+    col.set(river === undefined ? [under * dim, 1, 0] : [under * 1.12, river, 1], i * 3);
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -528,13 +538,17 @@ export function generateUnderworld(seed = 808) {
   }
   for (let k = 0; k < (LITE ? 700 : 1500); k++) {
     const x = (Rn() * 2 - 1) * R, z = (Rn() * 2 - 1) * R, y = gridH(FL, x, z);
-    if (Math.hypot(x,z)<47 || y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
+    if (Math.hypot(x,z)<47 || lakeD(x, z) < 1.5 || y === null || y > 60 || Math.hypot(x, z) > R - 40 || fbm2(x * 0.01, z * 0.01 + 33, 2) < 0.05) continue;
     fern(Rn, x, y - 0.1, z, 1 + Rn() * 1.6, lv);
   }
   { const g = new THREE.BufferGeometry(), lp = new Float32Array(lv), nn = new Float32Array(lv.length), lc = new Float32Array(lv.length);
     for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
     for (let i = 0; i < lv.length / 3; i++) { const t = (i % 15) / 15, v = 0.8 + 0.4 * (((i / 30 | 0) * 2654435761 >>> 0) % 997) / 997; lc.set([(0.09 + 0.08 * t) * v, (0.27 + 0.14 * t) * v, (0.07 + 0.04 * t) * v], i * 3); }
     g.setAttribute('position', new THREE.BufferAttribute(lp, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(lc, 3));
+    pack('leaf', toWorld(g)); }
+  { const L = lakePlants((x, z) => gridH(FL, x, z)), g = new THREE.BufferGeometry(), up = new Float32Array(L.pos.length);
+    for (let i = 1; i < up.length; i += 3) up[i] = 1;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L.col), 3));
     pack('leaf', toWorld(g)); }
   // подъёмы: светящийся мох по краю щели (подсказка, как в пещере)
   { const gs = [];
@@ -566,6 +580,7 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(center), radius);
     group.add(new THREE.Mesh(g, materials.get(kind)));
   }
+  group.add(lakeWater((x, z) => gridH(FL, x, z), [UW.CX, UW.Y0, UW.CZ]));
   beamGroup = buildBeam(); group.add(beamGroup);
   for (const m of group.children) { m.layers.set(1); m.frustumCulled = true; }
   beamGroup.traverse((m) => m.layers.set(1));
@@ -613,7 +628,7 @@ function bakeShade() {
   const out = new Uint8Array(SN * SN), cell = (2 * EXT) / SN, H = new Float32Array(SN * SN);
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
     const x = -EXT + (i + 0.5) * cell, z = -EXT + (j + 0.5) * cell;
-    H[j * SN + i] = Math.max(gridH(FL, x, z) ?? 0, rockTop(x, z));
+    H[j * SN + i] = Math.max(gridH(FL, x, z) ?? 0, rockTop(x, z), lakeD(x, z) < 0 ? LAKE.y : -1e9);
   }
   const at = (i, j) => H[Math.min(SN - 1, Math.max(0, Math.round(j))) * SN + Math.min(SN - 1, Math.max(0, Math.round(i)))];
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
@@ -667,6 +682,7 @@ export function valleyGrassMap() {
       // на камнях гор и у их подножия — нет (камень выше пола хотя бы в одной точке рядом)
       for (const [dx, dz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (rockTop(x + dx, z + dz) > g + 0.1) { d = 0; break; }
       if (Math.max(Math.abs(x), Math.abs(z)) < 34) d = 0;   // под храмом травы нет
+      d *= sm(1.5, 4, lakeD(x, z));
       if (d > 0 && slotAt(x, z)) d = 0;
     }
     data[o] = half(g ?? 0); data[o + 1] = half(d); data[o + 2] = 0; data[o + 3] = 0;
@@ -718,10 +734,13 @@ export function uwGround(x, z) {
 }
 export function meadow(x,z) {
   const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz);
-  if (x<JX+6 || r<80 || r>145) return false;
+  if (x<JX+6 || r<80 || r>145 || lakeD(lx,lz)<3) return false;
   // Продолжение трёх дорожек к пандусам. Площадка прибытия у восточной поляны.
   return !onRamp(x,z,6) && Math.hypot(lx-100,lz)>6;
 }
+// Уровень воды в озере (мир) или undefined
+export const lakeLevel = (x, z) => lakeD(x - UW.CX, z - UW.CZ) < 0.5 ? UW.Y0 + LAKE.y : undefined;
+export const nearLake = (x, z, pad = 0) => lakeD(x - UW.CX, z - UW.CZ) < pad;
 export function onRamp(x,z,half) {
   const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz), angle=Math.atan2(lz,lx)-(r-150)*.004;
   return [.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < half);
