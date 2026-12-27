@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 globalThis.location ??= { search: '', hash: '' };
 globalThis.Image ??= class {};
-const { FISH, FISH_FOOD, POISON_FLOOR, addFx, cookOf, friedId, pickFish, rawId, stepFx, total } = await import('../game/src/fish.js');
+const { FISH, FISH_FOOD, POISON_FLOOR, addFx, boost, cookOf, friedId, pickFish, rawId, stepFx } = await import('../game/src/fish.js');
 const { ITEMS, withIcons, Inventory } = await import('../game/src/inventory.js');
 const { FIRE, burn, holds } = await import('../game/src/storage.js');
 const { heldGeometry } = await import('../game/src/held-items.js');
@@ -42,18 +42,20 @@ test('Костёр жарит рыбу: одна на бревно, ничего
   assert.equal(poor.slots.find((s) => s?.id === 'fish_karas').n, 2);
 });
 
-test('Рыба лечит постепенно, яд не убивает, жареная рыба снимает яд', () => {
+test('Рыба сама здоровья не даёт, а ускоряет заживление; яд не убивает, жареная снимает яд', () => {
   const eat = (id, hp, sec) => { const fx = addFx(null, FISH_FOOD[id].fx); for (let t = 0; t < sec; t += 0.05) hp = stepFx(fx, hp, 0.05); return hp; };
   for (const k of kinds) {
-    assert.ok(total(FISH[k].fried) > Math.abs(total(FISH[k].raw)) * 0.9 && FISH[k].fried[0] > 0, k);
+    assert.ok(FISH[k].fried[0] > Math.max(1, FISH[k].raw[0]) && FISH[k].fried[1] > FISH[k].raw[1], k);
+    assert.equal(boost(addFx(null, FISH[k].fried)), FISH[k].fried[0]);
+    assert.equal(boost(addFx(null, FISH[k].raw)), FISH[k].toxic ? 1 : FISH[k].raw[0]);
     assert.equal(FISH[k].raw[0] < 0, !!FISH[k].toxic, k);
-    assert.ok(Math.abs(eat(friedId(k), 10, 60) - Math.min(100, 10 + total(FISH[k].fried))) < 1, k);
+    assert.equal(eat(friedId(k), 10, 60), 10, k);
   }
   assert.equal(eat('fish_yado', 20, 60), POISON_FLOOR);
   assert.equal(eat('fish_yado', 3, 60), 3, 'кто уже при смерти, того яд не лечит');
   const cured = addFx(addFx(null, FISH.yado.raw), FISH.karas.fried);
   assert.ok(cured.rate > 0);
-  assert.ok(addFx(addFx(null, FISH.yado.fried), FISH.yado.fried).t <= 40);
+  assert.ok(addFx(addFx(null, FISH.yado.fried), FISH.yado.fried).t <= 60);
 });
 
 test('Удочка делается из дерева и хлопка', () => {

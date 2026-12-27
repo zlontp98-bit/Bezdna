@@ -1,4 +1,4 @@
-// Боты-рыбаки: делают удочку, ловят рыбу, жарят её дома и едят, когда ранены. Рыба и шансы те же, что у игрока (fish.js).
+// Боты-рыбаки: изучают и делают удочку, ловят рыбу, жарят её дома и едят, когда ранены: раны заживают быстрее. Рыба и шансы те же, что у игрока (fish.js).
 // Сырую рыбу боты не едят, поэтому не травятся. Ловят в озере Долины луча, если оно есть, и в озере шахты, когда туда дошли.
 import { waterAt, LAKE } from '../terrain.js';
 import { groundAt } from '../solids.js';
@@ -45,7 +45,7 @@ export const Fishers = {
     if (!ANGLERS.has(b.trait)) return false;
     const cost = RULES.recipes.rod.cost;
     if (!b.inv.rod) {
-      if (this.total(b, 'web') >= cost.web) return yield* this.produce(b, 'rod');
+      if (this.total(b, 'web') >= cost.web) return yield* (this.knows(b, 'rod') ? this.produce(b, 'rod') : this.learn(b, 'rod'));
       if (b.silkAt > this.world.now() || b.hp < 90 || this.rnd() > 0.05 || !this.silk().length) return false;
       b.silkAt = this.world.now() + BREAK * (1 + this.rnd());
       b.busy = true;
@@ -122,7 +122,7 @@ export const Fishers = {
     if (!ok) b.away = this.world.now() + 120000;
     return true;
   },
-  // Ранен и есть жареное: съел, дальше лечится на ходу
+  // Ранен и есть жареное: съел, дальше раны заживают быстрее
   *dine(b) {
     const id = FRIED.find((q) => b.inv[q] > 0);
     if (!id) return false;
