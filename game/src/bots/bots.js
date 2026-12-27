@@ -810,10 +810,10 @@ export class Bots {
   }
   // Поход на другие уровни: пешком через пещеры до колодца, станции или озера и обратно.
   // На луг у лагеря — со станции по тросу подъёмника, вниз — по камням шахты к озеру
-  *journey(b) {
-    const k = this.rnd(), end = k < 0.15 ? 'well' : k < 0.5 ? 'station' : k < 0.65 ? 'lake' : 'top';
-    const cave = ['bal', 'J', 'well', 'mouth'], way = end === 'well' ? cave.slice(0, 3) : [...cave, end === 'lake' ? 'lake' : 'station'];
-    b.doing = { well: 'идёт в пещеры', station: 'идёт на станцию', lake: 'идёт к озеру', top: 'поднимается на луг' }[end];
+  *journey(b, goal = '') {
+    const k = this.rnd(), end = goal || (k < 0.15 ? 'well' : k < 0.5 ? 'station' : k < 0.65 ? 'lake' : 'top');
+    const cave = ['bal', 'J', 'well', 'mouth'], way = end === 'silk' ? cave : end === 'well' ? cave.slice(0, 3) : [...cave, end === 'lake' ? 'lake' : 'station'];
+    b.doing = { well: 'идёт в пещеры', station: 'идёт на станцию', lake: 'идёт к озеру', top: 'поднимается на луг', silk: 'идёт за нитками' }[end];
     b.av.held = 'pickaxe';
     if (!(yield* this.go(b, 72, -193, 2))) return;
     b.trips = (b.trips || 0) + 1;
@@ -846,11 +846,18 @@ export class Bots {
     // кто ходит в рейды, сперва берёт фиолетовые кристаллы: из их пыли делают взрывчатку
     const purple = b.T.raid && this.raids && this.total(b, 'pdust') < 40 ? 1 : 0;
     const pick = stops.map((q) => [this.rnd() - (/^p/.test(q[1].kind) ? purple : 0), q]).sort((p, q) => p[0] - q[0]).slice(0, 2 + purple * 2).map((q) => q[1]).sort((p, q) => p[0] - q[0]);
+    const silk = new Set();
+    if (this.wantsSilk(b)) for (const o of this.silk()) {
+      const k = line.findIndex((q) => Math.abs(q[1] - o.y) < 1.5 && Math.hypot(q[0] - o.x, q[2] - o.z) < 2.5);
+      if (k > 0) { silk.add(o); pick.push([k, o]); }
+    }
+    pick.sort((p, q) => p[0] - q[0]);
     let i = 0;
     for (const [k, o] of pick) {
       if (!(yield* this.trek(b, line.slice(i, k + 1)))) return false;
       i = k;
       if (!(yield* this.deepGo(b, [o.x, o.y, o.z], 1.8))) { if (b.hp <= 0) return false; continue; }
+      if (silk.has(o)) { yield* this.unwind(b, o); b.av.held = 'pickaxe'; continue; }
       const rule = RULES.deep[o.kind];
       yield* this.swing(b, rule.tool || 'axe', o, rule.hits);
       if (b.hp > 0) this.act(b, { type: 'harvest', id: o.id, kind: o.kind });
