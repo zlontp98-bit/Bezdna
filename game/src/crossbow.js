@@ -43,7 +43,7 @@ export class Crossbow {
   constructor({ scene, player, inv, toast, mark, targets, send, flare, ignite }) {
     Object.assign(this, { scene, player, inv, toast, mark, targets, send, flare, ignite, pick: 'bolt', wait: 0, aimT: 0, live: [], lying: [] });
     this.trailMat = new T.MeshBasicMaterial({ color: 0xfff3d0, transparent: true, opacity: 0.45, depthWrite: false });
-    this.hotMat = new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.6, depthWrite: false });
+    this.hotMat = new T.MeshBasicMaterial({ color: 0x3f9cff, transparent: true, opacity: 0.6, depthWrite: false });
     this.trailGeo = new T.CylinderGeometry(0.012, 0.002, 1, 5).translate(0, -0.5, 0);
   }
   // арбалет поднят, прицел на экране
