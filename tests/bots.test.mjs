@@ -14,6 +14,7 @@ const { Player } = await import('../game/src/player.js');
 const { World, objId } = await import('../game/src/world.js');
 const { Inventory } = await import('../game/src/inventory.js');
 const { Bots } = await import('../game/src/bots/bots.js');
+const { env } = await import('../game/src/bots/sites.js');
 const { PLANS, houseSteps, stepCost, stepDone, findPiece, entry } = await import('../game/src/bots/house.js');
 const B = await import('../game/src/build/engine.js');
 const { SERVERS, worldStorage, openServer, untilWipe, currentServer } = await import('../game/src/servers.js');
@@ -34,7 +35,7 @@ function game(cast, data = new Map()) {
   const store = { get: (k, d) => (data.has(k) ? JSON.parse(data.get(k)) : d), set: (k, v) => data.set(k, JSON.stringify(v)) };
   const world = new World(store, new Inventory(store)), clock = { t: 1.8e12 };
   world.now = () => clock.t;
-  world.auth.buildEnv = { ground: uwGround, zone: (x, z, y) => (uwCanBuild(x, y, z) ? '' : 'Вне поляны') };
+  world.auth.buildEnv = env;
   const player = new Player(new T.Scene(), new T.Vector3(), []);
   player.pos.set(UW.CX + 100, uwGround(UW.CX + 100, UW.CZ), UW.CZ);
   const start = () => new Bots({ world, store, player, trees, rocks, iron, cast, rnd: seeded(7) });

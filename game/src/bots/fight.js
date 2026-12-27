@@ -72,7 +72,7 @@ export class Duel {
 export const Fights = {
   friends(a, b) { return a.home === b.home || (!!a.clan && a.clan === b.clan); },
   // на дереве, скале или в прыжке не дерутся
-  steady(b) { const p = b.av.pos, g = uwInside(p.x, p.z, p.y + 1) ? uwGround(p.x, p.z) : null; return !b.av.climbing && !b.hidden && !b.gone && (g === null || p.y - g < 3.5); },
+  steady(b) { const p = b.av.pos, g = this.aloft(b) ? this.land(b.home, p.x, p.z) ?? p.y : uwInside(p.x, p.z, p.y + 1) ? uwGround(p.x, p.z) : null; return !b.av.climbing && !b.hidden && !b.gone && (g === null || p.y - g < 3.5); },
   // бросить текущее дело: прежний генератор закрывается сам и отпускает занятые деревья и двери
   quit(b, next, war = null) {
     b.mind.return();
@@ -143,7 +143,7 @@ export const Fights = {
   // Шаг к точке напрямик; вдали от игрока — скольжением. false — напрямик не пройти
   *toward(b, q, sprint, back = false) {
     const p = b.av.pos, d = flat(p, q) || 1, s = back ? -1 : 1, dx = (q.x - p.x) / d * s, dz = (q.z - p.z) / d * s;
-    const inside = uwInside(p.x, p.z, p.y + 1), y = !b.near && inside ? this.nav.height(this.nav.cell(p.x + dx, p.z + dz)) : groundAt(p.x + dx * 1.2, p.z + dz * 1.2, p.y + 1.2);
+    const inside = uwInside(p.x, p.z, p.y + 1), y = !b.near && inside && !this.aloft(b) ? this.nav.height(this.nav.cell(p.x + dx, p.z + dz)) : groundAt(p.x + dx * 1.2, p.z + dz * 1.2, p.y + 1.2);
     if (y < p.y - 4 || y > p.y + 3) { yield { mx: 0, my: 0, jump: false, grab: false, sprint: false, yaw: 0, why: 'дерётся' }; return false; }
     if (!b.near) { p.set(p.x + dx * 5.4 * DT, Math.abs(y - p.y) < 1.5 ? p.y + (y - p.y) * 0.2 : y, p.z + dz * 5.4 * DT); b.av.facing = Math.atan2(dx, dz); yield null; return true; }
     yield { mx: 0, my: 1, jump: b.av.grounded && y > p.y + 0.7, grab: false, sprint, yaw: Math.atan2(-dx, -dz) };

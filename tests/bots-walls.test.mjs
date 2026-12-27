@@ -13,6 +13,7 @@ const { Player } = await import('../game/src/player.js');
 const { World, objId } = await import('../game/src/world.js');
 const { Inventory } = await import('../game/src/inventory.js');
 const { Bots } = await import('../game/src/bots/bots.js');
+const { env } = await import('../game/src/bots/sites.js');
 const { SERVERS } = await import('../game/src/servers.js');
 
 buildUnderworld(new T.Scene());
@@ -34,13 +35,13 @@ const { Temple } = await import('../game/src/temple.js');
 const data = new Map(), clock = { t: 1.8e12 }, store = { get: (k, d) => (data.has(k) ? JSON.parse(data.get(k)) : d), set: (k, v) => data.set(k, JSON.stringify(v)) };
 const world = new World(store, new Inventory(store)), player = new Player(new T.Scene(), new T.Vector3(), []);
 world.now = () => clock.t;
-world.auth.buildEnv = { ground: uwGround, zone: (x, z, y) => (uwCanBuild(x, y, z) ? '' : 'Вне поляны') };
+world.auth.buildEnv = env;
 new Temple({ scene: new T.Scene(), state: {}, player, valley: true, save() {}, toast() {} });
 for (const kind of ['leaf', 'pine']) for (const o of plan[kind]) player.addCollider({ x: o.x, z: o.z, r: (kind === 'leaf' ? 0.42 : 0.36) * o.s, y0: o.y - 0.6, y1: o.y + 4.5 * o.s });
 const walls = new Map();
 const drop = (id) => { for (const s of walls.get(id) || []) removeSolid(s); walls.delete(id); };
 world.on((ev) => {
-  if (ev.type === 'bPlaced' || ev.type === 'bChanged') { drop(ev.piece.id); const l = pieceSolids(ev.piece, uwGround); for (const s of l) s.base = true; walls.set(ev.piece.id, l); }
+  if (ev.type === 'bPlaced' || ev.type === 'bChanged') { drop(ev.piece.id); const l = pieceSolids(ev.piece, env.ground); for (const s of l) s.base = true; walls.set(ev.piece.id, l); }
   if (ev.type === 'bRemoved') ev.ids.forEach(drop);
 });
 // игру закрыли на шесть часов: у всех готовые дома
