@@ -36,14 +36,14 @@ function house(g, open) {
 // Треугольники деталей и закрытые прямые коробки (за ними ничего не видно)
 function read(pieces) {
   const tris = [], boxes = [];
-  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C } } } of pieceParts(p, null, pieces)) {
-    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join();
+  for (const p of pieces) for (const { attributes: { position: { array: A }, color: { array: C }, aFx: { array: F }, uv } } of pieceParts(p, null, pieces)) {
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], color = [...C.slice(0, 3)].join() + (F[2] > 5.5 && F[2] < 8.5 ? ' рисунок ' + F[2] + ' ' + [...uv.array.slice(0, 6)].join() : '');   // с рисунком одного цвета мало: доски разные
     A.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
     if (A.length === 108 && A.every((v, i) => Math.min(v - lo[i % 3], hi[i % 3] - v) < 1e-3)) boxes.push({ lo, hi });
     for (let i = 0; i < A.length; i += 9) {
       const P = [0, 3, 6].map((k) => [A[i + k], A[i + k + 1], A[i + k + 2]]), [u, w] = [1, 2].map((k) => AX.map((m) => P[k][m] - P[0][m]));
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
-      if (l > 1e-6) tris.push({ t: p.t, P, color, area: l / 2, n: n.map((v) => v / l), d: AX.reduce((q, m) => q + n[m] / l * P[0][m], 0) });
+      if (l > 1e-6) tris.push({ t: p.t, P, color, lo: AX.map((m) => Math.min(P[0][m], P[1][m], P[2][m])), hi: AX.map((m) => Math.max(P[0][m], P[1][m], P[2][m])), area: l / 2, n: n.map((v) => v / l), d: AX.reduce((q, m) => q + n[m] / l * P[0][m], 0) });
     }
   }
   return { tris, boxes };
@@ -58,6 +58,7 @@ function fights(pieces) {
   tris.sort((a, b) => a.d - b.d);
   for (let i = 0; i < tris.length; i++) for (let j = i + 1; j < tris.length && tris[j].d - tris[i].d < 0.004; j++) {
     let a = tris[i], b = tris[j];
+    if (AX.some((m) => a.lo[m] > b.hi[m] + 0.01 || b.lo[m] > a.hi[m] + 0.01)) continue;   // далеко друг от друга
     if (a.color === b.color || a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < 0.9999) continue;
     if (a.area > b.area) [a, b] = [b, a];
     let seen = 0, all = 0;
@@ -76,5 +77,17 @@ test('Доски и камни дома не мигают: видимых гра
   for (const g of [1, 2, 3]) for (const open of [false, true]) {
     const list = fights(house(g, open)), area = list.reduce((n, f) => n + f.area, 0);
     assert.ok(area < 0.05, `уровень ${g}: ${area.toFixed(3)} м² — ${top(list)}`);
+  }
+});
+
+// Стены улучшают по одной, поэтому рядом стоят дерево, камень и железо
+test('На стыках разных материалов дом тоже не мигает', () => {
+  let R = 7;
+  const rnd = () => (R = (R * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 3; k++) {
+    const H = house(1, false);
+    for (const p of H) p.g = 1 + Math.floor(rnd() * 3);
+    const list = fights(H).filter((f) => !/ 0.0,-1.0,0.0 /.test(f.pair)), area = list.reduce((n, f) => n + f.area, 0);   // снизу на стену не посмотреть: там пол
+    assert.ok(area < 0.05, `дом ${k}: ${area.toFixed(3)} м² — ${top(list)}`);
   }
 });

@@ -28,6 +28,12 @@ export class Kit {
   c(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
   put(geo, color, m, o = {}) { this.out.push(part(geo, color, { m: this.P.clone().multiply(o.pre ? o.pre.clone().multiply(m) : m), stone: o.stone || 0, glow: o.glow || 0 })); }
   box(w, h, d, color, x, y, z, o = {}) { this.put(o.geo || boxG, color, mat4(x, y, z, o.ry, o.rx, V(w, h, d)), o); }
+  // тёмная серединка стены видна в щелях. Вдали щель тоньше точки экрана и рябила бы, поэтому там она цвета обшивки (код 9)
+  core(g, w, h, d, x, y, z) {
+    const a = new THREE.Color(CORE[g]), b = new THREE.Color(SKIN[g][0]), geo = boxG.clone(), uv = geo.attributes.uv, m = (c) => c.r + c.g + c.b;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.8 * m(b) / m(a), 0);
+    this.put(geo, CORE[g], mat4(x, y, z, 0, 0, V(w, h, d)), { stone: 9 });
+  }
   // доска: рисунок дерева вдоль самой длинной стороны (или along)
   wood(w, h, d, color, x, y, z, o = {}) {
     const S = [w, h, d], ax = o.along ?? S.indexOf(Math.max(...S)), g = (o.geo || boxG).clone(), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, id = Math.floor(this.rnd() * 60), at = this.rnd() * 9;
@@ -75,7 +81,8 @@ export function wallRects(t) {
 function fill(k, g, x0, x1, y0, y1, odd) {
   const w = x1 - x0, h = y1 - y0, th = B.WT, cx = (x0 + x1) / 2;
   if (w < 0.02 || h < 0.02) return;
-  k.box(w, h - 0.045 - odd * 0.01, th - 0.024, CORE[g], cx, (y0 + y1) / 2 - 0.0075 - odd * 0.005, 0);
+  const low = 0.015 + odd * 0.015 + (g - 1) * 0.005;   // верх серединки у стен угла и у разных материалов на разной высоте
+  k.core(g, w, h - 0.03 - low, th - 0.024, cx, (y0 + y1) / 2 - low / 2, 0);
   if (g === 1) for (let y = y0; y < y1 - 0.02; y += 0.25) {
     // длинный ряд — из двух досок, стык у каждого ряда свой
     const hh = Math.min(0.25, y1 - y), m = w > 2 ? x0 + w * (0.25 + 0.5 * k.rnd()) : x1;
@@ -94,24 +101,41 @@ function fill(k, g, x0, x1, y0, y1, odd) {
     }
   }
 }
-// столб на конце стены: у обеих стен угла он одинаковый до последней точки, поэтому не мигает
-function post(k, g, x, h) {
-  if (g !== 2) { const seed = k.n; k.n = 7000; k.trim(g, 0.3, h - 0.026, 0.3, x, h / 2 - 0.005, 0); k.n = seed; return; }
-  k.box(0.32, h - 0.036, 0.32, MORTAR, x, h / 2 - 0.01, 0);
-  for (let y = 0, i = 0; y < h - 0.05; y += 0.375, i++) { const s = i % 2 ? 0.35 : 0.39, hh = Math.min(0.375, h - y); const n = k.n; k.n = 7100 + i; k.block(s, hh - 0.046, s, QUOIN[i % 2], x, y + hh / 2, 0, y + 0.375 < h - 0.05 ? { geo: SIDES } : {}); k.n = n; }
+// Столб на конце стены. На стыке стен место столба общее, рисует его только одна из них: выше, прочнее, раньше по номеру.
+// Два столба в одном месте мигали бы. Стена рядом может быть ниже или стоять на другой высоте: берём только свободную часть
+const rank = (p) => [B.heightOf(p.t), p.g, String(p.id)];
+const before = (a, b) => { const A = rank(a), C = rank(b); for (let i = 0; i < 3; i++) if (A[i] !== C[i]) return A[i] > C[i]; return false; };
+function posts(k, p, all, g, h) {
+  for (const x of [-B.S / 2, B.S / 2]) {
+    const [dx, dz] = B.rot(x, 0, p.r), X = p.x + dx, Z = p.z + dz;
+    let free = [[0, h]];
+    for (const q of all) {
+      if (q.id === p.id || !B.isWall(q.t) || q.by !== p.by || Math.abs(q.y - p.y) > B.H || Math.abs(q.x - X) > 1.6 || Math.abs(q.z - Z) > 1.6 || !before(q, p)) continue;
+      const [ex, ez] = B.rot(B.S / 2, 0, q.r);
+      if (![1, -1].some((e) => Math.hypot(q.x + ex * e - X, q.z + ez * e - Z) < 0.05)) continue;
+      const lo = q.y - p.y, hi = lo + B.heightOf(q.t);
+      free = free.flatMap(([a, b]) => [[a, Math.min(b, lo)], [Math.max(a, hi), b]].filter(([m, n]) => n - m > 0.05));
+    }
+    for (const [a, b] of free) post(k, g, x, a, b - a);
+  }
+}
+function post(k, g, x, y0, h) {
+  if (g !== 2) { k.trim(g, 0.3, h - 0.026, 0.3, x, y0 + h / 2 - 0.005, 0); return; }
+  k.box(0.32, h - 0.07, 0.32, MORTAR, x, y0 + h / 2 - 0.027, 0);
+  for (let y = 0, i = 0; y < h - 0.05; y += 0.375, i++) { const s = i % 2 ? 0.35 : 0.39, hh = Math.min(0.375, h - y); k.block(s, hh - 0.046, s, QUOIN[i % 2], x, y0 + y + hh / 2, 0, y + 0.375 < h - 0.05 ? { geo: SIDES } : {}); }
 }
 const beam = (k, g, w, h, x, y, d) => k.trim(g, w, h, d, x, y, 0, { along: 0 });
-function wall(k, p, g) {
+function wall(k, p, g, all) {
   const s = B.S / 2, odd = Math.abs(Math.round(p.r / Q)) % 2, H = B.heightOf(p.t), th = B.WT;
   if (p.t === 'low') {   // перила: столбики, поручень и балясины
-    for (const x of [-s, s]) post(k, g, x, 1.1);
+    posts(k, p, all, g, 1.1);
     beam(k, g, B.S - 0.3, 0.1, 0, 1.0, 0.18); beam(k, g, B.S - 0.3, 0.09, 0, 0.14, 0.13);
     if (g !== 2) for (let i = 0; i < 9; i++) k.mat(g, 0.075, 0.78, 0.075, SKIN[g][2], -1.2 + i * 0.3, 0.565, 0);
     else fill(k, g, -s + 0.15, s - 0.15, 0.18, 0.96, 0);
     return;
   }
   for (const [x0, x1, y0, y1] of wallRects(p.t)) fill(k, g, x0, x1, y0, y1, odd);
-  for (const x of [-s, s]) post(k, g, x, H);
+  posts(k, p, all, g, H);
   const e = odd * 0.012, arch = p.t === 'arch', door = arch || p.t === 'doorway', gw = arch ? B.ARCH_W : B.DOOR_W, gh = arch ? B.ARCH_H : B.DOOR_H, dw = gw / 2 + 0.12;
   // обвязка: брус понизу и под потолком
   for (const [a, b] of door ? [[-s + 0.15, -dw], [dw, s - 0.15]] : [[-s + 0.15, s - 0.15]]) if (b - a > 0.05) beam(k, g, b - a, g === 2 ? 0.3 : 0.16, (a + b) / 2, (g === 2 ? 0.15 : 0.08) + 0.002, th + 0.05 + e);
@@ -184,8 +208,8 @@ function roof(k, g, nb) {
     if (g === 1) k.wood(q - p - 0.014, 0.045, l + 0.07, k.c(set), (p + q) / 2, ...on(f, 0.095 + 0.008 * k.rnd()), { rx: -a + 0.1, along: 2 });
     else k.block(q - p - 0.014, 0.045, l + 0.07, k.c(set), (p + q) / 2, ...on(f, 0.095 + 0.008 * k.rnd()), { rx: -a + 0.1 });
   }
-  if (nb(0, 0.001, 'ridge')) k.trim(rib, x1 - x0 - 0.08, 0.2, 0.16, (x0 + x1) / 2, B.RH - 0.03, s / 2, { along: 0 });   // коньковый брус закрывает щель изнутри
-  if (nb(0, 0.001, 'ridge')) k.trim(rib, x1 - x0 + 0.06, 0.1, 0.24, (x0 + x1) / 2, B.RH + 0.17, s / 2, { along: 0 });
+  if (nb(0, 0.001, 'ridge', true)) k.trim(rib, x1 - x0 - 0.08, 0.2, 0.16, (x0 + x1) / 2, B.RH - 0.03, s / 2, { along: 0 });   // коньковый брус закрывает щель изнутри
+  if (nb(0, 0.001, 'ridge', true)) k.trim(rib, x1 - x0 + 0.06, 0.1, 0.24, (x0 + x1) / 2, B.RH + 0.17, s / 2, { along: 0 });
   for (const [open, x, sx] of [[left, x0, -1], [right, x1, 1]]) if (open) {
     k.trim(rib, 0.07, 0.2, len + 0.04, x + sx * 0.036, ...on(mid, 0.04), { rx: -a });   // ветровая доска
     // фронтон из вертикальных досок
@@ -258,15 +282,17 @@ export function pieceParts(p, ground, all = []) {
     const depth = p.y - (ground ? B.groundRange(p, ground).min : p.y - 2) + 0.4;
     // между соседними фундаментами боковину не видно
     const open = (x, z) => { const [dx, dz] = B.rot(x, z, p.r); return !all.some((q) => q.id !== p.id && B.isFnd(q.t) && Math.abs(q.y - p.y) < 0.02 && Math.abs(q.x - p.x) < 4 && Math.abs(q.z - p.z) < 4 && B.edgeOf(q, p.x + dx, p.z + dz)); };
+    // столбик на общем углу фундаментов тоже один
+    const first = (x, z) => { const [dx, dz] = B.rot(Math.sign(x) * s / 2, Math.sign(z) * s / 2, p.r); return !all.some((q) => q.id !== p.id && q.t === 'fnd' && q.g !== 2 && q.by === p.by && Math.abs(q.y - p.y) < 0.02 && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && before(q, p) && B.corners(q).some(([cx, cz]) => Math.hypot(cx - p.x - dx, cz - p.z - dz) < 0.05)); };
     if (p.t === 'fnd') {
       k.box(s - 0.06, depth, s - 0.06, CORE[g], 0, -depth / 2 - 0.05, 0);
       for (let i = 0; i < 4; i++) if (open(...B.rot(0, s / 2, i * Q))) skirt(k, g, depth, s - 0.07, mat4(...B.rot(0, s / 2 - 0.025, i * Q).flatMap((v, j) => j ? [0, v] : [v]), i * Q));
-      if (g !== 2) for (const x of [-1.42, 1.42]) for (const z of [-1.42, 1.42]) k.trim(g, 0.24, depth, 0.24, x, -depth / 2 - 0.03, z);
+      if (g !== 2) for (const x of [-1.42, 1.42]) for (const z of [-1.42, 1.42]) if (first(x, z)) k.trim(g, 0.24, depth, 0.24, x, -depth / 2 - 0.03, z);
       deck(k, g, 0.12);
     } else {
       triDeck(k, g, 0.12);
       for (const [x, z] of [[0, -TR], [B.S / 4, TR / 2], [-B.S / 4, TR / 2]]) if (open(x, z)) { const pre = mat4(x * 0.985, 0, z * 0.985, Math.atan2(x, z)); skirt(k, g, depth, s - 0.1, pre); }
-      for (const [x, z] of TRI) k.trim(g, 0.26, depth, 0.26, x * 0.95, -depth / 2 - 0.03, z * 0.95, { geo: cylP });
+      for (const [x, z] of TRI) k.trim(g, 0.26, depth, 0.26, x * 0.95, -depth / 2 - 0.045, z * 0.95, { geo: cylP });
     }
   } else if (p.t === 'floor') {
     deck(k, g, B.FL);
@@ -278,7 +304,7 @@ export function pieceParts(p, ground, all = []) {
   else if (p.t === 'ustairs') ustairs(k, g);
   else if (p.t === 'spiral') spiral(k, g);
   else if (B.isWall(p.t)) {
-    wall(k, p, g);
+    wall(k, p, g, all);
     if (p.door) door(k, p);
     const body = B.cracks(p, 'body');
     if (body) for (const [x0, x1, y0, y1] of wallRects(p.t)) if (y1 - y0 > 1) cracks(k, body, x1 - x0, y0, y1 - y0, B.WT + 0.03, (x0 + x1) / 2);
@@ -291,9 +317,10 @@ export function pieceParts(p, ground, all = []) {
     }
     if (g !== 2) for (const x of [-0.72, 0.72]) k.trim(g, 0.09, 0.34, Math.hypot(s, B.H) - 0.25, x, B.H / 2 - 0.07, 0, { rx: -Math.PI / 4 });
   } else if (p.t === 'roof') {
-    const near = (lx, lz, dr) => {
+    // mine — конёк у двух скатов общий, рисует его один из них
+    const near = (lx, lz, dr, mine = false) => {
       const [dx, dz] = B.rot(lx, dr === 'ridge' ? s : lz, p.r), want = dr === 'ridge' ? Math.PI : dr === 'down' ? 0 : dr, y = p.y - (dr === 'down' ? B.RH : 0);
-      return (dr === 0 && leans(all, p, p.x + dx / 2, p.z + dz / 2, false)) || all.some((q) => q.t === 'roof' && Math.abs(q.y - y) < 0.2 && Math.hypot(q.x - p.x - dx, q.z - p.z - dz) < 0.3 && Math.cos(q.r - p.r - want) > 0.9);
+      return (dr === 0 && leans(all, p, p.x + dx / 2, p.z + dz / 2, false)) || all.some((q) => q.t === 'roof' && Math.abs(q.y - y) < 0.2 && Math.hypot(q.x - p.x - dx, q.z - p.z - dz) < 0.3 && Math.cos(q.r - p.r - want) > 0.9 && !(mine && q.by === p.by && before(q, p)));
     };
     roof(k, g, near);
   } else if (p.t === 'heart') {

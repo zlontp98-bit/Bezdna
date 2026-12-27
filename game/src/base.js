@@ -206,7 +206,7 @@ export class Base {
       // от удара к удару вид тот же: важны только трещины
       const key = JSON.stringify({ ...B.pack(p), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)),
         // вид крыши и фундамента зависит от соседей
-        by: B.isRoof(p.t) || B.isFnd(p.t) ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2).map((q) => q.id) : 0 });
+        by: B.isRoof(p.t) || B.isFnd(p.t) || B.isWall(p.t) ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2).map((q) => q.id + q.g) : 0 });
       let c = this.geo.get(p.id);
       if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground, all) }; this.geo.set(p.id, c); }
       (groups.get(by) || groups.set(by, []).get(by)).push(...c.parts);
@@ -266,6 +266,7 @@ export class Base {
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); if (!held) this.menu.show(false); }
     this.act = ''; this.cand = null; this.target = null; this.raid = null;
     const o = camera.position, d = camera.getWorldDirection(new THREE.Vector3()), pl = this.player.pos;
+    this.exit = this.facedDoor(pl, o, d);
     // что под прицелом (или прямо перед героем)
     const hit = this.rayPiece(o, d);
     // Сердце, дверь, решётка и замок — вещи из сумки: взял в руку и ставишь, молоток не нужен
@@ -280,7 +281,7 @@ export class Base {
       // дверь — открыть/закрыть, Сердце — поговорить
       // прицел может упираться в стену за Сердцем или дверью: тогда берём то, что рядом
       const aimed = hit && (hit.door || (hit.t === 'heart' && clearWay(pl, hit, 0.6))) && Math.hypot(hit.x - pl.x, hit.z - pl.z) < 3.2;
-      const near = aimed ? hit : this.nearest(pl, 2.2);
+      const near = this.exit || (aimed ? hit : this.nearest(pl, 2.2));
       this.raid = this.findRaid(hit);
       // чужая запертая дверь: с топором в руке её ломают
       if (near && near.door && !(this.raid?.p === near && this.raid.dmg && !B.canOpen(this.world.me, near))) { this.act = 'door'; this.actPiece = near; }
@@ -296,9 +297,15 @@ export class Base {
       this.showMenu(hit);
       this.menu.info(hit ? '' : 'Наведи прицел на деталь, чтобы улучшить или снести', true);
       if (hit && (hit.door || hit.t === 'heart')) { this.act = hit.door ? 'door' : 'heart'; this.actPiece = hit; }
+      else if (this.exit) { this.act = 'door'; this.actPiece = this.exit; }
       return;
     }
     this.showMenu(null);
+    // стоит вплотную к закрытой двери и смотрит на неё: открываем, а не строим, иначе с молотком из дома не выйти
+    if (held && this.exit && !this.exit.door.open && Math.hypot(this.exit.x - pl.x, this.exit.z - pl.z) < 1.8) {
+      this.ghost.visible = false; this.menu.info(''); this.act = 'door'; this.actPiece = this.exit;
+      return;
+    }
     const all = [...this.pieces.values()];
     let cand = null, why = '', cost;
     if (pl.y > -350 || pl.y < UW.Y0-3) {
@@ -343,6 +350,19 @@ export class Base {
       if (!p.door && p.t !== 'heart') continue;
       const dd = Math.hypot(p.x - pl.x, p.z - pl.z), up = p.y - pl.y;   // люк открывают и снизу, с лестницы
       if (dd < bd && (p.t === 'hatch' ? up > -1.5 && up < B.H + 0.4 : Math.abs(up) < 2) && (p.t !== 'heart' || clearWay(pl, p, 0.6))) { bd = dd; best = p; }
+    }
+    return best;
+  }
+  // дверь, на которую смотрит герой: взгляд проходит через её проём (высоту прицела не считаем)
+  facedDoor(pl, o, d) {
+    let best = null, bd = 2.4;
+    for (const p of this.pieces.values()) {
+      if (!p.door || p.t !== 'doorway' || Math.abs(p.y - pl.y) > 1) continue;
+      const dd = Math.hypot(p.x - pl.x, p.z - pl.z);
+      if (dd >= bd) continue;
+      const [ox, oz] = B.rot(o.x - p.x, o.z - p.z, -p.r), [dx, dz] = B.rot(d.x, d.z, -p.r), [, pz] = B.rot(pl.x - p.x, pl.z - p.z, -p.r);
+      if (Math.abs(dz) < 0.2 || pz * dz > 0) continue;   // смотрит вдоль стены или от двери
+      if (Math.abs(ox - dx * oz / dz) < B.DOOR_W / 2 + 0.25) { bd = dd; best = p; }
     }
     return best;
   }
