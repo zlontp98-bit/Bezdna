@@ -6,7 +6,8 @@ import { sfx } from './sound.js';
 // Выбор помнит кнопка у «поставить»: на ней нарисована деталь и цена, касание снова открывает круг.
 //
 // Новая деталь: запись в PIECES (build/engine.js), значок в ICON и строка в SLOTS. Место в круге найдётся само.
-//   ring: 0 — наружное кольцо, детали (хорошо до 12); 1 — внутреннее, всё остальное (до 6)
+//   ring: 0 — наружное кольцо (до 12); 1 — внутреннее: улучшение, лестницы, редкое (до 6)
+// Сердца, двери, решётки и замка тут нет: их делают в крафте и ставят из сумки (base.js)
 //   name — короткое имя, до 10 букв; turn — деталь можно повернуть кнопкой ↻
 const svg = (body) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
 export const ICON = {
@@ -17,20 +18,26 @@ export const ICON = {
   floor: svg('<path d="M3 17l13-7 13 7-13 7z"/><path d="M9.5 13.5l13 7M16 10l13 7" opacity=".5"/>'),
   stairs: svg('<path d="M4 27h6v-6h6v-6h6V9h6"/><path d="M4 27h24V9"/>'),
   roof: svg('<path d="M3 17L16 6l13 11"/><path d="M7 14v12h18V14"/>'),
-  door: svg('<rect x="9" y="4" width="14" height="24" rx="1"/><circle cx="19" cy="16" r="1.4" fill="currentColor"/>'),
-  bars: svg('<rect x="6" y="6" width="20" height="20"/><path d="M11 6v20M16 6v20M21 6v20M6 16h20"/>'),
-  lock: svg('<rect x="8" y="14" width="16" height="13" rx="2"/><path d="M11 14v-4a5 5 0 0110 0v4"/><circle cx="16" cy="20" r="1.5" fill="currentColor"/>'),
-  heart: svg('<path d="M16 4l6 9-6 15-6-15z" fill="#ff8a66" stroke="#ffd2c2"/><path d="M8 28h16"/>'),
+  tfnd: svg('<path d="M4 17L22 8l6 12z"/><path d="M4 17v5l24 4v-6"/>'),
+  steps: svg('<path d="M3 9h8v5h7v5h7v5h4"/><path d="M3 9v15h22"/>'),
+  arch: svg('<path d="M4 27V5h24v22h-4V13l-4-4h-8l-4 4v14z"/>'),
+  half: svg('<rect x="5" y="16" width="22" height="11"/><path d="M5 21.5h22M13 16v5M19 21v6"/><path d="M5 5h22v11" stroke-dasharray="2 3.5" opacity=".5"/>'),
+  low: svg('<path d="M4 13h24M4 25h24M6 11v16M26 11v16M11 13v12M16 13v12M21 13v12"/>'),
+  tfloor: svg('<path d="M4 21L16 8l12 13z"/><path d="M10 14.5h12M7 18h18" opacity=".5"/>'),
+  hatch: svg('<path d="M3 11l13-6 13 6-13 6z"/><path d="M12 10.5l5-2.2 4 2-5 2.2z"/><path d="M13 16v12M19 16v12M13 20h6M13 24h6"/>'),
+  ustairs: svg('<path d="M4 28v-5h4v-4h4v-4h8v-4h4V7h4"/><path d="M12 15V5M20 11v17M4 28h24V7" opacity=".6"/>'),
+  spiral: svg('<path d="M16 3v26"/><path d="M16 27c-7 0-10-2-10-4s4-4 10-4 10-2 10-4-4-4-10-4-8-2-8-4"/>'),
+  troof: svg('<path d="M16 4L4 21l13 5 11-6z"/><path d="M16 4l1 22"/>'),
 };
 export const SLOTS = [
-  { id: 'hammer', name: 'Улучшить', ring: 1 },
   { id: 'fnd', ring: 0, turn: true }, { id: 'wall', ring: 0 }, { id: 'doorway', name: 'Проём', ring: 0 }, { id: 'window', ring: 0 },
-  { id: 'floor', ring: 0 }, { id: 'stairs', ring: 0, turn: true }, { id: 'roof', ring: 0, turn: true },
-  { id: 'door', addon: true, ring: 1 }, { id: 'bars', addon: true, ring: 1 }, { id: 'lock', addon: true, ring: 1 },
-  { id: 'heart', name: 'Сердце', ring: 1, turn: true },
+  { id: 'half', ring: 0 }, { id: 'low', ring: 0 }, { id: 'arch', ring: 0 }, { id: 'floor', ring: 0 }, { id: 'roof', ring: 0, turn: true },
+  { id: 'tfloor', name: 'Пол △', ring: 0 }, { id: 'tfnd', name: 'Фундам. △', ring: 0, turn: true }, { id: 'steps', ring: 0 },
+  { id: 'hammer', name: 'Улучшить', ring: 1 }, { id: 'stairs', ring: 1, turn: true }, { id: 'ustairs', name: 'Угловая', ring: 1, turn: true },
+  { id: 'spiral', name: 'Винтовая', ring: 1, turn: true }, { id: 'hatch', name: 'Люк', ring: 1, turn: true }, { id: 'troof', ring: 1 },
 ];
-export const slotName = (s) => s.name || (s.addon ? B.ADDONS[s.id] : B.PIECES[s.id]).name;
-export const slotCost = (s) => s.id === 'hammer' ? {} : s.addon ? B.ADDONS[s.id].cost : B.cost(s.id);
+export const slotName = (s) => s.name || B.PIECES[s.id].name;
+export const slotCost = (s) => s.id === 'hammer' ? {} : B.cost(s.id);
 const slotIcon = (s) => s.id === 'hammer' ? iconHtml('hammer') : ICON[s.id];
 export const costHtml = (c) => Object.keys(c).map((id) => `${withIcons(ITEMS[id].icon)} ${c[id]}`).join(' ');
 
@@ -53,7 +60,7 @@ export function sectors(ring, n) {
 
 const CSS = `
 #bUi { display: none; } #bUi.on { display: block; }
-#bUi.one { display: block; } #bUi.one :is(#bPick, #bRot) { display: none; }
+#bUi.one { display: block; } #bUi.one #bPick { display: none; }
 #bCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
 #bCross::before, #bCross::after { content: ''; position: absolute; background: rgba(255,255,255,.9); box-shadow: 0 0 3px rgba(0,0,0,.6); }
 #bCross::before { left: 10px; top: 0; width: 2px; height: 22px; } #bCross::after { top: 10px; left: 0; height: 2px; width: 22px; }

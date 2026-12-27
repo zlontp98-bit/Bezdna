@@ -3,8 +3,8 @@
 // Добавил в игру вещь, которой игрок дерётся, грабит, ходит или добывает, — научи ботов или запиши null.
 export const SKILLS = {
   bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm', firebolt: 'arm', molotov: 'cook',
-  door: 'work', bars: 'work',
-  rod: 'fish',
+  door: 'work', bars: 'work', lock: 'work', heart: 'work',
+  rod: 'fish',     // нитки берут с комков паутины у дороги и с убитых пауков
   bench: null,     // взрывчатку изучают дома без верстака (brew)
   campfire: null,  // уголь ботам не нужен, рыбу жарят дома (fry)
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда
