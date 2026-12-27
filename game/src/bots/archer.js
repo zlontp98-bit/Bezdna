@@ -42,10 +42,12 @@ export const Archers = {
     if (b.inv.crossbow) {
       if ((b.inv.bolt || 0) < QUIVER) return yield* this.produce(b, 'bolt', BATCH);
       // нашлась пыль синих кристаллов — часть болтов делает огненными
-      return b.inv.bolt >= QUIVER + 3 && (b.inv.firebolt || 0) < HOT && (yield* this.produce(b, 'firebolt'));
+      if (b.inv.bolt < QUIVER + 3 || (b.inv.firebolt || 0) >= HOT || this.total(b, 'dust') < RULES.recipes.firebolt.cost.dust) return false;
+      return this.knows(b, 'firebolt') ? yield* this.produce(b, 'firebolt') : yield* this.learn(b, 'firebolt');
     }
+    if (!this.knows(b, 'crossbow') && (yield* this.learn(b, 'crossbow'))) return true;
     const cost = RULES.recipes.crossbow.cost, short = Object.keys(cost).filter((id) => this.total(b, id) < cost[id]);
-    if (!short.length) return yield* this.produce(b, 'crossbow');
+    if (!short.length) return this.knows(b, 'crossbow') && (yield* this.produce(b, 'crossbow'));
     if (this.rnd() < 0.5) return false;   // дом тоже надо строить
     if (short.includes('metal') && (yield* this.ore(b, cost.metal))) return true;
     return short.includes('cotton') && (yield* this.pluck(b));
@@ -106,6 +108,7 @@ export const Archers = {
     const { crossbow: { cost }, bolt } = RULES.recipes;
     if (!b.archer || b.inv.crossbow || bag.log < cost.log + BATCH || bag.stone < BATCH) return;
     bag.log -= cost.log + BATCH; bag.stone -= BATCH;
+    if (!this.knows(b, 'crossbow')) b.home.known.push('crossbow');
     b.inv.crossbow = 1; b.inv.bolt = (b.inv.bolt || 0) + bolt.n * BATCH;
   },
 

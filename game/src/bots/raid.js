@@ -7,7 +7,7 @@ import { sight } from './fight.js';
 import { RULES } from '../world.js';
 import { radius } from '../build/fire.js';
 import { SWING } from '../player.js';
-import { STUDIES } from '../workshop.js';
+import { STUDIES, WEB, opened, reachable } from '../workshop.js';
 
 const MIN = 60000, TOOL = 'axe';
 const HERO_FIRST = 10 * MIN, HERO_NEXT = 40 * MIN;   // дом игрока: не раньше чем через столько после входа и не чаще
@@ -247,6 +247,7 @@ export const Raids = {
   *cook(b) {
     const { cotton, dust } = RULES.recipes.molotov.cost;
     if ((b.inv.molotov || 0) >= 2 || this.total(b, 'dust') < dust || b.away > this.world.now() || (b.archer && !b.inv.crossbow)) return false;
+    if (!this.knows(b, 'molotov')) return yield* this.learn(b, 'molotov');
     if (this.total(b, 'cotton') < cotton) return this.rnd() < 0.5 && (yield* this.pluck(b));
     return yield* this.produce(b, 'molotov');
   },
@@ -260,24 +261,29 @@ export const Raids = {
     b.inv.molotov--; b.burns = (b.burns || 0) + 1;
     this.send(b, { type: 'fire', kind: 'molotov', x: w.x - dx * 0.4, y, z: w.z - dz * 0.4 });
   },
+  // Сложные вещи изучают один раз всем домом, за те же Глуб и в том же порядке, что и игрок
+  knows(b, id) { return opened(id, b.home.known); },
+  // false — Глуб мало, пока занимается другим
+  *learn(b, goal) {
+    const H = b.home, id = reachable(goal, H.known) ? goal : WEB[goal].from[0], cost = STUDIES[id].cost, name = RULES.recipes[id].name.toLowerCase();
+    const poor = () => Object.keys(cost).some((i) => (b.inv[i] || 0) < cost[i]);
+    if (Object.keys(cost).some((i) => this.total(b, i) < cost[i])) return false;
+    if (poor() && (b.away > this.world.now() || !(yield* this.fetch(b, cost)))) return false;
+    if (poor() || b.hp <= 0) return true;
+    b.busy = true; b.doing = 'изучает: ' + name;
+    yield* this.wait(4, 'изучает: ' + name);
+    if (poor() || b.hp <= 0 || this.knows(b, id)) return true;
+    for (const i in cost) b.inv[i] -= cost[i];
+    H.known.push(id);
+    return true;
+  },
   // Сделать заряд: пыль и Глубы копят в сундуке. false — пока не из чего
   *brew(b) {
+    if ((b.inv.charge || 0) >= 2) return false;
+    if (!this.knows(b, 'charge')) return yield* this.learn(b, 'charge');
     const cost = RULES.recipes.charge.cost, short = () => Object.keys(cost).some((id) => (b.inv[id] || 0) < cost[id]);
-    if ((b.inv.charge || 0) >= 2 || (b.home.study && Object.keys(cost).some((id) => this.total(b, id) < cost[id]))) return false;
-    // сначала один раз изучает её всем домом, за те же Глуб, что и игрок
-    const H = b.home, study = RULES.recipes.charge.study && !H.study ? STUDIES.charge.cost : null;
-    if (study) {
-      const poor = () => Object.keys(study).some((id) => (b.inv[id] || 0) < study[id]);
-      if (Object.keys(study).some((id) => this.total(b, id) < study[id])) return false;
-      if (poor() && (b.away > this.world.now() || !(yield* this.fetch(b, study)))) return false;
-      if (poor() || b.hp <= 0) return true;
-      b.busy = true; b.doing = 'изучает взрывчатку';
-      yield* this.wait(4, 'изучает взрывчатку');
-      if (poor() || b.hp <= 0 || H.study) return true;
-      for (const id in study) b.inv[id] -= study[id];
-      H.study = 1;
-      return true;
-    }
+    const lack = Object.keys(cost).filter((id) => this.total(b, id) < cost[id]);
+    if (lack.length) return lack[0] === 'metal' && (yield* this.ore(b, cost.metal));   // остальное уже есть — за рудой
     if (short() && (b.away > this.world.now() || !(yield* this.fetch(b, cost)))) return false;
     if (short() || b.hp <= 0) return true;
     b.busy = true; b.doing = 'делает взрывчатку'; b.av.held = 'hammer';
