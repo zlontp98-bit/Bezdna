@@ -37,6 +37,7 @@ const floor = UW.Y0 + TEMPLE_FLOOR;
 const exp = { scene, state: {}, player, valley: true, save() {}, toast() {} };
 const temple = new Temple(exp);
 
+const { ruinSites } = await import('../game/src/ruins-plan.js');
 const sites = [...BARRELS, ...CAMPS].map(valleySite);
 for (const s of sites) if (s) player.addCollider({ x: s.x, z: s.z, r: 0.48, y0: s.y - 0.4, y1: s.y + 1.25 });
 test('Добыча стоит на опоре и не пересекается со стенами', () => {
@@ -255,7 +256,7 @@ test('В лагере бочек нет, в долине три удара да�
   const { x, y, z } = sites[0];
   reset(x - 1, y, z);
   salvage.update(1, false, false);
-  assert.equal(salvage.sites.length, BARRELS.length);
+  assert.equal(salvage.sites.length, BARRELS.length + ruinSites().length);
   for (let i = 0; i < 3; i++) salvage.update(1, true, i === 0);
   assert.equal(salvage.target.stage, 'loot');
   salvage.update(1, true, true);

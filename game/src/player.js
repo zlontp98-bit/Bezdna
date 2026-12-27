@@ -757,7 +757,7 @@ export class Player {
     }
     if (f && f.top - p.y < 1.9) {
       const tx = f.bx - f.nx * 0.55, tz = f.bz - f.nz * 0.55, ty = this.G(tx, tz), up = ty - p.y;
-      if (up > -0.2 && up < 2.0 && !rockAt(tx, tz, ty + 1.0) && this.headFree(ty)) {
+      if (up > -0.2 && up < 2.0 && groundAt(tx, tz, ty) < ty + 0.6 && !rockAt(tx, tz, ty + 1.0) && this.headFree(ty)) {
         this.mantle = { sx: p.x, sy: p.y, sz: p.z, tx, ty, tz, t: 0, dur: 0.2 + Math.max(0, up) * 0.12 };
         this.mantleCd = 0.4; this.speed = 0;
         this.mantleStep(0);
@@ -873,7 +873,7 @@ export class Player {
     } else if (inp.my > 0.2 && p.y + 1.25 >= topIn) {
       // у стены шахты верх грани — пол следующей пустоты: пол ищем на его высоте, а не на уровне ног
       const tx = b[0] - f.nx * 0.75, tz = b[1] - f.nz * 0.75, ty = s.mine || s.arms ? groundAt(tx, tz, topIn + 0.1) : this.G(tx, tz);
-      if (ty > p.y - 0.5 && ty < p.y + 2.6) {
+      if (ty > p.y - 0.5 && ty < p.y + 2.6 && groundAt(tx, tz, ty) < ty + 0.6) {
         this.mantle = { sx: p.x, sy: p.y, sz: p.z, tx, ty, tz, t: 0, dur: 0.55 };
         this.mantleCd = 0.5; this.climbCd = 0.5; this.face = null; this.climbing = false; this.speed = 0;
         return;
@@ -1430,7 +1430,7 @@ export class Player {
       // прыгнули со стены вплотную к потолку: макушка уже чуть выше его низа, и потолок считался стеной
       if (v.y > 0) { groundAt(p.x, p.z, p.y - 0.25); ceil = Math.min(ceil, ceiling); }
       p.y += v.y * dt;
-      if (v.y > 0 && p.y + 1.3 > ceil) { p.y = Math.max(prevY, ceil - 1.3); v.y = 0; } // стукнулись головой
+      if (v.y > 0 && p.y + 1.305 > ceil) { p.y = Math.max(prevY, ceil - 1.31); v.y = 0; } // стукнулись головой: зазор, чтобы потолок не посчитался стеной
       let h = this.G(p.x, p.z);
       // Сорвались с хвата в щели, где тело уже внутри скалы долины: «пол» там — поверхность мира в сотнях
       // метров выше. Возвращаемся на последнее свободное место рядом и падаем оттуда.

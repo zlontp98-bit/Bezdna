@@ -1,5 +1,6 @@
 import { CAMPS } from './valley-plan.js';
 import { valleySite } from './valley-sites.js';
+import { ZONES, ruinSpot } from './ruins-plan.js';
 import { UW, uwInside } from './underworld.js';
 import * as THREE from '../vendor/three.min.js';
 import { propMaterial } from './flora.js';
@@ -287,6 +288,10 @@ export class Starter {
         const spot = valleySite(site);
         if (spot) this.addRemains({ id: 'valley-' + i, moss: true },
           { ...spot, face: Math.atan2(UW.CX-spot.x, UW.CZ-spot.z) });
+      });
+      ZONES.forEach((_, i) => {
+        const spot = ruinSpot(i, 'bones');
+        if (spot) this.addRemains({ id: 'valley-ruin-' + i, moss: i % 2 === 0 }, spot);
       });
     }
     const caveOk = caveProgress() >= 1;
