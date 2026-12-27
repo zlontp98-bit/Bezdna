@@ -174,9 +174,14 @@ export function buildModel(look) {
     rig.add(b);
     back[id] = b;
   }
+  // надетый рюкзак; инструмент тогда висит поверх него
+  const sack = heldMesh('backpack', M);
+  sack.position.set(0, 0.36, -0.29); sack.rotation.y = Math.PI; sack.scale.setScalar(3.6);
+  sack.visible = false;
+  rig.add(sack);
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back };
+  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back, sack };
 }
 
 // мягкое свечение: точка, всегда повёрнутая к камере, складывается со сценой
@@ -1708,7 +1713,8 @@ export class Player {
     this.stowStep(dt);
     for (const k in m.tools) m.tools[k].visible = this.drawn === k && this.drawK > 0.35;
     { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
-    for (const k in m.back) m.back[k].visible = this.held === k && !m.tools[k].visible;
+    for (const k in m.back) { m.back[k].visible = this.held === k && !m.tools[k].visible; m.back[k].position.z = this.sack ? -0.6 : -0.36; }
+    m.sack.visible = !!this.sack;
     if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
       const k = 1 - this.swingT / SWING;

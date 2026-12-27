@@ -9,7 +9,7 @@ const costLine = (cost, inv) => Object.entries(cost).map(([id,n]) =>
 const nodeName = (id) => ITEMS[id].name;
 const HUB = [50, 50];
 // кольца паутины — только рисунок, порядок изучения задают ветки
-const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['pickaxe', 'spear', 'door', 'bars', 'stash', 'gear', 'bedroll', 'ration', 'charge']];
+const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['pickaxe', 'spear', 'door', 'bars', 'backpack', 'gear', 'bedroll', 'ration', 'charge']];
 const thread = (a, b, cls) => {
   // нить чуть провисает к центру
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, k = cls === 'ring' ? 0.14 : 0;
@@ -119,6 +119,6 @@ export class Workshop {
       <article><div class="seal">${iconHtml(id)}</div><div><b>${nodeName(id)}</b><p>${ITEMS[id].tip}</p>
       <div class="price">${s && !done ? costLine(s.cost, inv) : ''}</div></div>
       <button data-id="${id}" ${s && !done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
-    dialog.querySelector('footer').textContent = message || 'Изучать нужно только взрывчатку, остальное уже есть в крафте. Платишь один раз, Глубом.';
+    dialog.querySelector('footer').textContent = message || 'Изучать нужно взрывчатку и рюкзак, остальное уже есть в крафте. Платишь один раз, Глубом.';
   }
 }

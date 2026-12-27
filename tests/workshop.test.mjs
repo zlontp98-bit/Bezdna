@@ -107,10 +107,10 @@ test('Взрывчатка: до изучения не сделать, плат�
   assert.equal(h.inv.count('charge'), 1);
 });
 
-test('Всё, кроме взрывчатки, можно сделать без изучения', () => {
+test('Всё, кроме взрывчатки и рюкзака, можно сделать без изучения', () => {
   const g = game();
-  assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)), ['charge']);
-  assert.deepEqual(Object.keys(STUDIES), ['charge']);
+  assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)).sort(), ['backpack', 'charge']);
+  assert.deepEqual(Object.keys(STUDIES).sort(), ['backpack', 'charge']);
   g.inv.add('berry', 2); g.inv.add('shroom', 1);
   g.craft.make('ration');
   assert.equal(g.inv.count('ration'), 1);
