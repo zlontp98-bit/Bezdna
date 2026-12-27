@@ -34,9 +34,9 @@ export class Rivals {
     this.player.vel.x += dx / d * 3; this.player.vel.z += dz / d * 3;
   }
   // снять здоровье; true — рана прошла
-  harm(n, by) {
+  harm(n, by, why = 'pvp') {
     if (!this.can() || this.safe > 0 || !this.foe(by)) return false;
-    this.vitals.hurt(n, 'pvp');
+    this.vitals.hurt(n, why);
     if (this.vitals.dead && this.coop.peers.has(by)) this.coop.slain(by);
     return true;
   }

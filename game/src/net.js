@@ -148,13 +148,13 @@ export class Coop {
     if (this.role === 'host') this.judge(this.world.me, to, tool);
     else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'hit', to, h: tool }));
   }
-  // Выстрел из арбалета: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz]
-  shot(b) {
-    const m = { t: 'bolt', b: b.map(r3), e: this.inside ? 1 : 0 };
+  // Выстрел: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz], k — что летит: '' болт, 'fire' горящий, 'molotov', 'flame' струя огнемёта
+  shot(b, k = '') {
+    const m = { t: 'bolt', b: b.map(r3), k, e: this.inside ? 1 : 0 };
     if (this.role === 'host') this.broadcast(m);
     else if (this.role === 'guest') this.net.send(JSON.stringify(m));
   }
-  seeBolt(m) { if (Array.isArray(m.b) && m.b.length === 6 && m.b.every(Number.isFinite) && !!m.e === !!this.inside) this.onBolt(m.b); }
+  seeBolt(m) { if (Array.isArray(m.b) && m.b.length === 6 && m.b.every(Number.isFinite) && !!m.e === !!this.inside) this.onBolt(m.b, m.k || ''); }
   // Нас победил игрок by: пусть узнают все
   slain(by) {
     if (this.role === 'host') this.fell(this.world.me, by);

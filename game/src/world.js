@@ -10,6 +10,7 @@
 import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, reachable, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
+import * as F from './build/fire.js';
 import { BENCH, campRule, applyCamp, sweep } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
@@ -70,6 +71,10 @@ export const RULES = {
     // арбалет: дерево, металл и хлопок на тетиву; n — сколько штук выходит за раз
     crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 } },
     bolt:    { name: 'Болты', cat: 'weapon', cost: { log: 1, stone: 1 }, n: 3 },
+    // огонь: топливо — пыль синих кристаллов
+    firebolt: { name: 'Огненные болты', cat: 'weapon', cost: { bolt: 3, cotton: 2, dust: 3 }, n: 3 },
+    molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 } },
+    flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 30, gear: 2, dust: 20 } },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
@@ -143,6 +148,7 @@ class LocalAuthority {
     this.campNow = () => this.camp; // у гостя верстак стоит в мире хозяина (World)
     this.salvage = { sites: {}, paid: false };
     this.bombs = []; this.bombNext = 1; // горящие заряды; живут секунды, в память не пишем
+    this.fires = []; this.fireNext = 1; // огонь тоже живёт секунды (build/fire.js)
     this.isOnline = (id) => id === me || String(id).startsWith('bot:'); // чей дом можно ломать: хозяин сейчас в игре
     this.buildEnv = null; // земля, запретные места и препятствия — даёт игра (у сервера будет своя копия мира)
     try {
@@ -268,6 +274,7 @@ class LocalAuthority {
       this.bombs.push(b);
       emit({ type: 'bombSet', ...b, cost: { charge: 1 } });
     }
+    if (ev.type === 'fire') this.ignite(ev, now, emit);
     // время от времени игра спрашивает «что нового»: тут мир, например, ставит новый ящик
     if (ev.type === 'tick') {
       const old = sweep(this.camp, now);
@@ -464,6 +471,41 @@ class LocalAuthority {
     }
     this.save();
   }
+  // Новое пятно огня. Струя огнемёта в то же место не плодит пятна, а подновляет прежнее
+  ignite(ev, now, emit) {
+    const at = { x: +ev.x, y: +ev.y, z: +ev.z };
+    if (!Object.hasOwn(F.FIRES, ev.kind) || !Object.values(at).every(Number.isFinite)) return;
+    const until = now + F.FIRES[ev.kind].life * F.bedK(this.base.pieces, at);
+    let f = ev.kind === 'flame' && this.fires.find((q) => q.kind === 'flame' && q.by === this.me && q.until > now && Math.hypot(q.x - at.x, q.y - at.y, q.z - at.z) < F.JOIN);
+    if (f) f.until = until;
+    else {
+      f = { id: this.fireNext++, kind: ev.kind, by: this.me, at: now, until, ...at };
+      this.fires.push(f);
+      if (this.fires.length > F.MAX_FIRES) this.fires.shift();
+    }
+    emit({ type: 'fireSet', ...f });
+  }
+  // Раз в секунду каждое пятно обжигает дома рядом: любой, и свой тоже, кроме дома того, кого нет в игре
+  burn(now, emit) {
+    let hot = false;
+    for (const f of this.fires) {
+      const n = Math.floor((Math.min(now, f.until) - (f.tick ?? f.at)) / F.TICK);
+      if (n < 1) continue;
+      f.tick = (f.tick ?? f.at) + n * F.TICK;
+      const done = (out) => emit({ ...out, by: f.by, at: now });
+      for (const { p, part, dmg } of F.scorch(this.base.pieces.filter((q) => this.isOnline(q.by)), f, f.tick))
+        if (this.base.pieces.includes(p)) { this.damage(p, part, dmg * n, now, done); hot = true; }
+      if (f.kind !== 'bolt') for (const o of this.camp.objects.filter((q) => q.kind === 'bedroll' && this.isOnline(q.by) && Math.abs(q.y - f.y) < 1.5 && Math.hypot(q.x - f.x, q.z - f.z) < F.radius(f, f.tick))) {
+        this.camp.objects.splice(this.camp.objects.indexOf(o), 1);
+        done({ type: 'camp', op: 'hit', obj: o, gone: true }); hot = true;
+      }
+    }
+    const left = this.fires.filter((f) => f.until > now);
+    this.scorched ||= hot;
+    // дом пишем в память, когда догорело, а не каждую секунду
+    if (left.length < this.fires.length && this.scorched) { this.scorched = false; this.save(); }
+    this.fires = left;
+  }
   // Деталь теряет прочность. Без прочности ломается, и рушится всё, что на ней держалось
   damage(p, part, dmg, now, done) {
     const left = B.partHp(p, part) - dmg;
@@ -529,6 +571,10 @@ export class World {
   // каждый кадр: не пора ли взорваться. В чужом мире это делает хозяин
   tickBombs() {
     if (!this.link && this.auth.bombs.length) this.auth.blowUp(this.now(), (out) => { this.emit(out); this.onOut?.(out); });
+  }
+
+  tickFires() {
+    if (!this.link && this.auth.fires.length) this.auth.burn(this.now(), (out) => { this.emit(out); this.onOut?.(out); });
   }
 
   // ---- игра вместе ----

@@ -204,10 +204,10 @@ export function buildHands() {
     wcurl[1] = 1; whook[1] = 0; inWorld[1] = false;
   }
   // Арбалет: отдача, перезарядка (нос вниз, левая рука тянет тетиву к замку) и левая рука под ложей
-  function bowPose(player, out) {
+  function bowPose(player, out, torch = false) {
     const g = heldGeometry(player.bowLoaded === false ? 'crossbow_empty' : 'crossbow');
     if (tools.crossbow.geometry !== g) tools.crossbow.geometry = g;
-    const kick = player.shotT || 0, k = player.bowK ?? 1, span = (a, b) => ease(Math.max(0, Math.min(1, (k - a) / (b - a))));
+    const kick = torch ? (player.torchOn ? .12 + .08 * Math.random() : 0) : player.shotT || 0, k = (torch ? player.torchK : player.bowK) ?? 1, span = (a, b) => ease(Math.max(0, Math.min(1, (k - a) / (b - a))));
     const low = k > 0 && k < 1 ? span(.04, .2) * (1 - span(.82, 1)) : 0, pull = span(.28, .7);
     cur[0].x -= .05 * low; cur[0].y += .03 * kick - .01 * low; cur[0].z += .07 * kick - .05 * low;
     cur[2].y += .16 * kick + .16 * low; cur[2].x -= .22 * low; cur[1].x -= .3 * low;
@@ -233,6 +233,8 @@ export function buildHands() {
     spear: [V(.262, -.175, -.45), V(-.27, .58, -.77), V(-.84, .1, -.5)],
     spyglass: [V(.25, -.17, -.46), V(-.3, .62, -.72), V(-.8, -.05, -.6)],
     crossbow: [V(.17, -.235, -.36), V(-.03, 1, 0), V(-.1, .035, -1)],
+    flamer: [V(.18, -.24, -.38), V(-.03, 1, 0), V(-.12, .04, -1)],
+    molotov: [V(.262, -.17, -.48), V(-.12, .97, -.2), V(-.66, -.02, -.75)],
   };
   const SWINGS = {
     // Кисть при ударе остаётся ниже головки: предплечье всегда приходит снизу, от плеча.
@@ -251,9 +253,13 @@ export function buildHands() {
     // без болтов — толчок дугой
     crossbow: [[.2, V(.2, -.22, -.27), V(-.03, 1, 0), V(-.1, .1, -1)], [.42, V(.13, -.2, -.55), V(-.03, 1, .1), V(-.12, .05, -1)],
       [.55, V(.14, -.205, -.52), V(-.03, 1, .1), V(-.12, .05, -1)]],
+    // бутылка: замах через плечо и бросок вперёд
+    molotov: [[.2, V(.3, .02, -.34), V(.3, .75, .6), V(-.4, .55, -.74)], [.42, V(.14, -.08, -.66), V(-.2, .5, -.84), V(-.5, -.5, -.7)],
+      [.6, V(.16, -.3, -.6), V(-.2, .5, -.84), V(-.5, -.5, -.7)]],
     spear: [[.2, V(.29, -.15, -.27), V(-.27, .32, -.9), V(-.86, .3, -.3)], [.42, V(.16, -.15, -.72), V(-.2, .22, -.95), V(-.86, .4, -.1)],
       [.55, V(.17, -.16, -.68), V(-.2, .24, -.95), V(-.86, .4, -.1)]],
   };
+  SWINGS.flamer = SWINGS.crossbow;
   // за спину: через плечо, головкой назад
   const BACK = [V(.3, -.03, -.42), V(.34, .8, .5), V(-.3, .55, -.76)], GONE = [V(.4, .3, .12), V(.25, -.1, .96), V(-.1, .98, .12)];
   const cur = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)];
@@ -369,7 +375,7 @@ export function buildHands() {
             cur[0].x -= .02 * sw; cur[0].y += lift + .014 * sw; cur[0].z -= .03 * sw;
             cur[1].x += .07 * sw; cur[1].z -= .08 * sw;
           }
-          if (id === 'crossbow') bowPose(player, out);
+          if (id === 'crossbow' || id === 'flamer') bowPose(player, out, id === 'flamer');
           if (out < 1) {
             const back = 1 - out, a = Math.min(1, back * 2), b = Math.max(0, back * 2 - 1);
             for (let n = 0; n < 3; n++) cur[n].lerp(BACK[n], a).lerp(GONE[n], b);
