@@ -88,3 +88,46 @@ function fakeModel() {
   const r = () => ({ x: 0, y: 0, z: 0 });
   return { root: { position: { x: 5, y: 1, z: 2 }, rotation: r(), visible: true }, rig: { rotation: r(), position: r() }, armL: { rotation: r() }, armR: { rotation: r() }, legL: { rotation: r() }, legR: { rotation: r() }, head: { rotation: r() } };
 }
+
+// Два героя рядом: позы, удары и здоровье
+async function fighters() {
+  const g = { ...pair(), x: 1.5 }, { host, guest, hc, gc, flush } = g, body = (x) => { const p = Array(18).fill(0); p[0] = x; p[17] = 1; return p; };
+  const joined = gc.join('x', { id: guest.me, color: 2 });
+  flush();
+  gc.attachGuest(guest, await joined);
+  hc.myPose = () => body(0); gc.myPose = () => body(g.x);
+  hc.player = gc.player = { held: null };
+  hc.weapon = gc.weapon = (id) => (id === 'spear' ? { dmg: 22, reach: 2.9 } : { dmg: 16, reach: 2.3 });
+  const hits = { host: [], guest: [] };
+  hc.onHit = (p, W) => hits.host.push([p.id, W.dmg]); gc.onHit = (p, W) => hits.guest.push([p.id, W.dmg]);
+  const step = () => { hc.tick(1); gc.tick(1); flush(); };
+  step();
+  return { ...g, hits, step, go: (x) => { g.x = x; } };
+}
+
+test('Драка игроков: выключена по умолчанию, включает хозяин, удар доходит в обе стороны', async () => {
+  const { host, guest, hc, gc, hits, flush } = await fighters();
+  hc.strike(guest.me, 'spear'); gc.strike(host.me, 'axe'); flush();
+  assert.deepEqual(hits, { host: [], guest: [] });
+  gc.setPvp(true); flush();
+  assert.ok(!hc.pvp && !gc.pvp, 'гость включить не может');
+  hc.setPvp(true); flush();
+  assert.ok(gc.pvp);
+  hc.strike(guest.me, 'spear'); gc.strike(host.me, 'axe'); flush();
+  assert.deepEqual(hits, { host: [[guest.me, 16]], guest: [[host.me, 22]] });
+  gc.strike(host.me, 'axe'); flush();
+  assert.equal(hits.host.length, 1, 'два удара подряд быстрее взмаха');
+});
+
+test('Драка игроков: издалека не достать, о победе узнают оба, здоровье видно соседу', async () => {
+  const { host, guest, hc, gc, hits, flush, step, go } = await fighters(), said = [];
+  hc.setPvp(true); flush();
+  hc.onToast = (t) => said.push('х ' + t); gc.onToast = (t) => said.push('г ' + t);
+  gc.hp = () => 38; step();
+  assert.equal(hc.peers.get(guest.me).hp, 38);
+  gc.slain(host.me); flush();
+  assert.ok(said.some((t) => /^х .*Ты победил/.test(t)) && said.some((t) => /^г .*Тебя победил/.test(t)), said.join());
+  go(20); step();
+  gc.strike(host.me, 'spear'); flush();
+  assert.equal(hits.host.length, 0);
+});
