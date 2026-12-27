@@ -815,7 +815,7 @@ export class Deep {
     const r = o.reward; o.reward = null;
     if (!r) return; // добывал не я
     const K = DEEP_KINDS[o.kind], n = r[K.item] || 0, left = this.inv.add(K.item, n);
-    const it = { dust: '💠 Кристальная пыль', pdust: '🔮 Фиолетовая пыль', gold: '🌟 Золотой осколок' }[K.item] || '🍄 Гриб';
+    const it = { dust: '💠 Энергетическая пыль', pdust: '🔮 Фиолетовая пыль', gold: '🌟 Золотой осколок' }[K.item] || '🍄 Гриб';
     this.toast(left === 0 ? `+${n} ${it}` : left < n ? `+${n - left} ${it.split(' ')[0]} — инвентарь полон` : 'Инвентарь полон');
     const f = this.fly[o.kind];
     for (let i = 0; i < Math.min(n, K.item === 'dust' || K.item === 'pdust' ? 6 : 3); i++) {

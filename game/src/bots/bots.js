@@ -54,7 +54,7 @@ const TREES = new Set([0, 1, 2, 4, 7, 10, 11, 12, 14]);
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -519,7 +519,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -600,6 +600,7 @@ export class Bots {
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
       if (yield* this.arm(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
+      if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
       // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало

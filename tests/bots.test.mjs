@@ -466,3 +466,34 @@ test('Бот с арбалетом стреляет издалека, сквоз
   b.hp = 1; bots.wound(b, 50, H); g.live(bots, 1.5);
   assert.ok(bots.pack(b).slots.some((q) => q?.id === 'crossbow') && bots.pack(b).slots.some((q) => q?.id === 'bolt')); assert.ok(!b.inv.crossbow);
 });
+
+test('Молотов: бот делает его из синей пыли и хлопка, поджигает дом в рейде, сам в огонь не лезет, чужой огонь обходит', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), by = (n) => bots.list.find((b) => b.name === n), a = by('Уголёк'), v = by('Рысь');
+  const live = (sec, fn = () => {}) => { for (let t = 0; t < sec * 30; t++) { g.live(bots, 1 / 31); g.world.tickFires(); fn(); } };
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  for (const b of bots.list) b.truce = b.raidAt = 1e15;
+  a.archer = false;
+  Object.assign(a.inv, { dust: 5, cotton: 20 });
+  bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'пыли мало');
+  a.inv.dust = 20;
+  for (let k = 0; k < 2; k++) { bots.quit(a, bots.cook(a)); live(5); }
+  assert.equal(a.inv.molotov, 2); assert.equal(a.inv.dust, 0); assert.equal(a.inv.cotton, 0);
+  // деревянный дом: рейд начинается с огня
+  bots.grow(v.home, 130);
+  for (const p of g.world.auth.base.pieces) if (p.by === v.home.id) p.g = B.WOOD;
+  const P = bots.prize(a, v.home.id, 0) || (bots.world.auth.camp.objects.filter((o) => o.by === v.home.id && o.kind === 'stash').forEach((o) => { o.slots[0] = { id: 'log', n: 200 }; }), bots.prize(a, v.home.id, 0));
+  assert.ok(P?.steps.length, 'есть дорога к сундуку');
+  bots.siege = () => {}; v.home.pause = 1e15;
+  bots.quit(a, (function* () {})()); bots.place(a, ...P.out); a.hp = 100; a.gone = a.hidden = a.indoor = false;
+  const R = { id: v.home.id, name: v.home.name, me: false, until: g.clock.t + 7 * 60000, wait: 0, done: false, taken: 0 };
+  a.band = R;
+  let lit = 0, burnt = 0, inside = 0;
+  g.world.on((e) => { if (e.type === 'fireSet' && e.by === a.id) lit++; if (e.type === 'bHurt' && e.by === a.id && g.world.auth.fires.length) burnt++; });
+  for (let k = 0; k < 90 && a.band; k++) live(1, () => { if (g.world.auth.fires.some((f) => f.until > g.clock.t && g.clock.t - f.at > 4500) && bots.blaze(a.av.pos, 0)) inside++; });
+  assert.ok(lit >= 1, 'поджёг'); assert.ok(burnt > 5, 'дом горел'); assert.ok(inside < 15, 'стоял в огне шагов: ' + inside);
+  // огонь у ног постороннего: отходит
+  const w = by('Мох'); bots.quit(w, bots.wait(60)); w.hp = 100; bots.place(w, ...bots.porch(w)); w.gone = w.hidden = w.indoor = false; w.band = null;
+  const [x, y, z] = bots.porch(w);
+  g.world.fromBot(a.id, { type: 'fire', kind: 'molotov', x: x + 0.6, y, z }); live(7);
+  assert.ok(Math.hypot(w.av.pos.x - x - 0.6, w.av.pos.z - z) > 2.6, 'ушёл на ' + Math.hypot(w.av.pos.x - x - 0.6, w.av.pos.z - z));
+});

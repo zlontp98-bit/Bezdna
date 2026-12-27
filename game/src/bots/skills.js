@@ -2,13 +2,14 @@
 //   строка с именем функции — боты умеют, null — ботам не нужно, причина в комментарии рядом.
 // Добавил в игру вещь, которой игрок дерётся, грабит, ходит или добывает, — научи ботов или запиши null.
 export const SKILLS = {
-  bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm',
+  bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm', firebolt: 'arm', molotov: 'cook',
   door: 'work', bars: 'work',
   bench: null,     // взрывчатку изучают дома без верстака (brew)
   campfire: null,  // уголь ботам не нужен
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда
   gear: null, ration: null,                 // лифт ботам открыт, раны заживают сами
   backpack: null,  // у ботов нет ячеек: несут домой, как только набралось (loaded)
+  flamer: null,    // топливо берегут для молотовов и огненных болтов
   spyglass: null,  // видят на своё расстояние
   log: null,       // рубят деревья, ветки не собирают
 };

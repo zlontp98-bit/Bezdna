@@ -479,7 +479,7 @@ export class Spiders {
   blast(harm) { for (const s of this.near || []) if (s.hp > 0) { const n = harm({ x: s.p.x, y: s.p.y, z: s.p.z }); if (n > 0) this.strike(s, n); } }
   // цели арбалета
   marks() {
-    return this.near.filter((s) => s.hp > 0).map((s) => { const b = this.body(s); return { x: b.x, y: b.y, z: b.z, y0: -0.3 * s.size, y1: 0.35 * s.size, r: 0.62 * s.size, head: 9, hit: () => this.strike(s, weapon('bolt').dmg) }; });
+    return this.near.filter((s) => s.hp > 0).map((s) => { const b = this.body(s); return { x: b.x, y: b.y, z: b.z, y0: -0.3 * s.size, y1: 0.35 * s.size, r: 0.62 * s.size, head: 9, hit: (head, id = 'bolt') => this.strike(s, weapon(id).dmg) }; });
   }
 
   // ---------- каждый кадр ----------
