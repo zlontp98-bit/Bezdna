@@ -155,7 +155,7 @@ export function updateSound(dt, pl, cam, moving, expedition) {
     S.phaseStep = step;
     if (pl.grounded && !pl.swimming && !pl.climbing && !pl.sliding && pl.speed > 0.7) {
       S.surface = groundSound(p, valley);
-      sfx('step_' + S.surface, Math.min(1, 0.32 + pl.speed / 10), step % 2 ? 0.085 : -0.085);
+      sfx('step_' + S.surface, pl.sneaking ? 0.07 : Math.min(1, 0.32 + pl.speed / 10), step % 2 ? 0.085 : -0.085);
     }
   }
   // плаванье: гребок на каждый взмах рук

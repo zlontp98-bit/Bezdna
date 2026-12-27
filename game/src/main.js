@@ -262,7 +262,7 @@ async function build() {
   motes.points.layers.enable(VALLEY_LAYER);   // золотая пыльца в воздухе долины
   await loadStep(97, 'Будим героя…');
 
-  input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), chopEl: $('chop') });
+  input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), crouchEl: $('crouch'), chopEl: $('chop') });
   scene.add(travelers);
   player = new Player(travelers, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
@@ -438,6 +438,11 @@ function updateHud(dt) {
   // шаги ботов рядом: звук слева/справа и значок шагов на компасе (footsteps.js)
   const near = [];
   if (bots && !expedition.inside) for (const b of bots.list) if (b.hp > 0 && !b.gone && !b.hidden && b.av) near.push({ id: b.id, x: b.av.pos.x, y: b.av.pos.y, z: b.av.pos.z });
+  // живые игроки: крадущегося не слышно; значок на компасе — только когда драки включены
+  if (remote) for (const p of coop.peers.values()) {
+    const c = remote.list.get(p.id)?.cur;
+    if (c && p.pose && p.pose[17] !== 0 && !!p.e === !!expedition.inside) near.push({ id: p.id, x: c[0], y: c[1], z: c[2], quiet: !!p.pose[18], ally: !coop.pvp });
+  }
   footsteps.update(dt, near, player.pos, camera, creative.on);
   gameMap.heard = creative.on ? [] : footsteps.heard;
   gameMap.update(dt, yaw, !creative.on);
@@ -519,6 +524,7 @@ function outOfBeam(p) {
 }
 function die() {
   const p = player.pos;
+  input.setCrouch(false);
   // Если смерть застала в воздухе, сумка падает на опору или всплывает.
   // Над пропастью без дна оставляем на последнем доступном уступе.
   const floor = Math.max(groundAt(p.x,p.z,p.y), waterAt(p.x,p.z,p.y));
@@ -660,7 +666,7 @@ function updateCamera(dt, inp) {
   pitch = Math.max(firstPerson ? -1.45 : -1.2, Math.min(firstPerson ? 1.45 : 1.3, pitch));
   const p = player.viewPos;
   // лежим после шлепка — глаза у земли; едем на попе — чуть ниже
-  const dk = player.downK || 0, sk = player.sitK || 0;
+  const dk = player.downK || 0, sk = player.sitK || 0, ck = player.crouchK || 0;
   // Показываем кромку над руками, при срыве — место приземления. Не вращаем
   // камеру вбок и не меняем направление движения от стика.
   const easing = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 5);
@@ -669,7 +675,7 @@ function updateCamera(dt, inp) {
   const drop = !player.climbing && !player.grounded && !player.swimming && !player.mantle
     ? Math.min(.38, Math.max(0, -player.vel.y - 6)*.032) : 0;
   dropFraming += (drop - dropFraming) * easing;
-  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk : 1.5 + climbFraming - 0.7 * dk - 0.3 * sk), p.z);
+  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk - 0.45 * ck : 1.5 + climbFraming - 0.7 * dk - 0.3 * sk - 0.35 * ck), p.z);
   if (!firstPerson) {
     // наружу: от скалы, по которой лезем, иначе — назад, к камере
     let nx = -Math.sin(yaw), nz = -Math.cos(yaw), off = 0;
@@ -974,6 +980,7 @@ function frame(now) {
     if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
     lift.before(dt, inp);
     player.update(dt, inp, yaw);
+    if (player.climbing || player.swimming || player.ride || player.down) input.setCrouch(false);
     lift.after();
     rivals?.update(dt);
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
