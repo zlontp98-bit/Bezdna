@@ -430,7 +430,9 @@ export class Player {
       const h = this.G(x, z);
       // допуск — доли миллиметра: раньше 1.5 см на каждый микрошаг давали на малой скорости
       // вползать на склоны под 60° и тут же съезжать обратно
-      if (this.grounded) return h - p.y <= Math.hypot(x - p.x, z - p.z) * MAX_SLOPE + 0.0005 || (hitSolid && h - p.y <= STEP);
+      if (this.grounded) return h - p.y <= Math.hypot(x - p.x, z - p.z) * MAX_SLOPE + 0.0005 || (hitSolid && h - p.y <= STEP)
+        // у луча опора точно по камням: ребро в несколько сантиметров — не стена, если дальше полого
+        || (h - p.y <= 0.3 && inValley(p.x, p.z, p.y) && this.G(x + (dx / step) * 0.35, z + (dz / step) * 0.35) - p.y <= 0.35);
       return h <= p.y + 0.5; // в прыжке край чуть выше ног — запрыгиваем (приземление поднимет плавно), а не цепляемся
     };
     let nx = p.x + dx, nz = p.z + dz;
@@ -975,7 +977,11 @@ export class Player {
       this.climbCd = .3; this.airT = 0; v.set(0, 0, 0); return;
     }
     // > 2 — под ногами сплошная порода без пустоты: рельеф там отвечает высотой поверхности, и героя выкидывало наверх
-    if ((hitSolid && p.y - cy0 > 0.6) || p.y - cy0 > 2) { p.x = cx0; p.z = cz0; p.y = cy0; } // над головой чужая скала: упираемся
+    if ((hitSolid && p.y - cy0 > 0.6) || p.y - cy0 > 2) {
+      p.x = cx0; p.z = cz0; p.y = cy0;
+      // склон перешёл в отвесный бок глыбы — дальше лезем по нему
+      if (inp.my > 0.2 && inValley(cx0, cz0, cy0) && this.grabFace(ux, uz, 0.3)) return;
+    } // над головой чужая скала: упираемся
     // лицом к стене: поворачиваемся плавно (нормаль на гранях скалы чуть «дрожит»)
     { let d = Math.atan2(ux, uz) - this.facing; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.facing += d * Math.min(1, dt * 8); }
     this.climbLean = Math.asin(Math.min(1, n.y));

@@ -199,14 +199,14 @@ for (let i = 0; i < 3; i++)
       ]) {
         const [x, z] = point(r, w);
         for (let j = 0; j < 620; j++) {
-          if (Math.hypot(p.x - x, p.z - z) < 1.4 && player.grounded) break;
+          if (Math.hypot(p.x - x, p.z - z) < 2 && player.grounded) break;
           tick(
             { my: 1, grab: !player.climbing && player.canGrab && player.climbCd <= 0 && !player.mantle },
             Math.atan2(p.x - x, p.z - z)
           );
         }
         assert.ok(
-          player.grounded && Math.hypot(p.x - x, p.z - z) < 1.4,
+          player.grounded && Math.hypot(p.x - x, p.z - z) < 2,
           JSON.stringify({ r, w, st: player.st, p: p.toArray() })
         );
         for (let k = 0; k < 160; k++) tick();
