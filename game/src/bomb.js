@@ -50,8 +50,7 @@ export class Bombs {
     const p = this.player.pos, far = Math.hypot(p.x - ev.x, p.y - ev.y, p.z - ev.z);
     if (far < 90) { const v = far < WARN ? 1 : 0.45; sfx('rockBreak', v); sfx('barrelBreak', v); sfx('land', v); }
     const n = this.harm(ev, p);
-    if (n > 0) {
-      this.hurt(n);
+    if (n > 0 && this.hurt(n, ev.by)) {
       const d = Math.hypot(p.x - ev.x, p.z - ev.z) || 1;
       this.player.vel.x += (p.x - ev.x) / d * 6; this.player.vel.z += (p.z - ev.z) / d * 6;
     }
