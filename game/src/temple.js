@@ -69,8 +69,8 @@ export class Temple {
     for (const { id, door, chest } of SECRETS) {
       const r = s.rooms[id];
       if (!r && by(door, 2.4)) {
-        const key = this.exp.inv?.count('temple_key') > 0;
-        return (this.target = { room: id, key, at: spot(door), icon: key ? '🗝️' : '🔒', hint: key ? 'Открыть ключом' : 'Нужен ключ храма · Ищи в бочках' });
+        const key = !!this.exp.inv?.has('temple_key');
+        return (this.target = { room: id, key, at: spot(door), icon: key ? '🗝️' : '🔒', hint: this.exp.inv?.free ? 'Открыть' : key ? 'Открыть ключом' : 'Нужен ключ храма · Ищи в бочках' });
       }
       if (r && !r.ready && by(chest, 2.6)) return (this.target = { room: id, chest: true, at: spot(chest), icon: '🎁', hint: 'Открыть тайный сундук' });
     }
@@ -98,7 +98,7 @@ export class Temple {
       sfx(s.bits === 3 ? 'gate' : 'seal', 0.84);
       toast(s.bits === 3 ? 'Врата сокровищницы открылись!' : 'Печать зажжена · 1/2');
     } else if (t.room && t.chest) this.take(s.rooms[t.room], SECRET_MS, now);
-    else if (t.key && inv.exchange({ temple_key: 1 }, {})) {
+    else if (t.key && inv.pay({ temple_key: 1 })) {
       s.rooms[t.room] = { left: secretLoot() };
       sfx('gate', 0.84);
       toast('Тайная комната открыта!');

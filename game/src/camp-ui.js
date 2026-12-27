@@ -137,7 +137,7 @@ export class CampUI {
         cat: 'tool',
         name: 'Ремонт',
         icon: iconHtml('pickaxe'),
-        can: !!this.inv.planExchange(REPAIR, {}).slots,
+        can: this.inv.canPay(REPAIR),
       });
     const cats = Object.keys(CATS).filter((c) => all.some((r) => r.cat === c));
     if (!cats.includes(this.cat)) this.cat = '';
@@ -170,8 +170,8 @@ export class CampUI {
           <div class="product">${row.icon}<div><h3>${fixing ? 'Ремонт кирки' : row.name}</h3>
             <span>${fixing ? 'Прочность ' + hp + ' / ' + PICK_MAX : 'С собой · ' + this.inv.count(id)}</span></div></div>
           <p>${fixing ? 'Верни кирке полную прочность. Каждый удар по камню или кристаллу тратит одно деление.' : ITEMS[item].tip}</p>
-          <div class="sub">Материалы <span>Есть / нужно</span></div>
-          ${Object.entries(cost)
+          <div class="sub">Материалы <span>${this.inv.free ? 'Бесплатно' : 'Есть / нужно'}</span></div>
+          ${Object.entries(this.inv.price(cost))
             .map(
               ([k, n]) =>
                 `<div class="material">${iconInline(k)} ${ITEMS[k].name}<b class="${this.inv.count(k) < n ? 'low' : ''}">${this.inv.count(k)} / ${n}</b></div>`

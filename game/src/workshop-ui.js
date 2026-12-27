@@ -4,7 +4,7 @@ import { RULES } from './world.js';
 import { sfx } from './sound.js';
 
 const costLine = (cost, inv) => Object.entries(cost).map(([id,n]) =>
-  `<span title="${ITEMS[id].name}" class="${inv && inv.count(id)<n ? 'short' : ''}">${iconInline(id)} ${inv ? inv.count(id)+'/' : '+'}${n}</span>`).join('');
+  `<span title="${ITEMS[id].name}" class="${inv && !inv.has(id, n) ? 'short' : ''}">${iconInline(id)} ${inv ? inv.count(id)+'/' : '+'}${n}</span>`).join('');
 
 const nodeName = (id) => ITEMS[id].name;
 const HUB = [50, 50];
@@ -102,7 +102,7 @@ export class Workshop {
   // Паутина: узлы — рецепты, нити — порядок. Рядом карточка выбранного узла с ценой и кнопкой
   renderWeb(message) {
     const { inv, known, level, dialog } = this, ids = Object.keys(WEB);
-    const free = (id) => !opened(id, known) && reachable(id, known) && STUDIES[id].level <= level;
+    const free = (id) => !opened(id, known) && (inv.free || reachable(id, known)) && STUDIES[id].level <= level;
     const state = (id) => (opened(id, known) ? 'open' : free(id) ? 'free' : 'shut');
     this.picked ||= ids.find(free) || Object.keys(STUDIES)[0];
     const id = this.picked, s = STUDIES[id], at = (q) => WEB[q].at;
@@ -112,12 +112,12 @@ export class Workshop {
       for (const p of WEB[q].from) lines.push(thread(at(p), at(q), opened(p, known) ? state(q) : 'shut'));
     }
     const node = (q) => `<button data-node="${q}" class="node ${state(q)}" aria-pressed="${q === id}" style="left:${at(q)[0]}%;top:${at(q)[1]}%"><i>${iconHtml(q)}</i><span>${nodeName(q)}</span></button>`;
-    const done = opened(id, known), near = reachable(id, known), poor = !inv.planExchange(s.cost, {}).slots;
+    const done = opened(id, known), near = inv.free || reachable(id, known), poor = !inv.canPay(s.cost);
     const label = done ? '✓ Изучено' : !near ? 'Сначала: ' + nodeName(WEB[id].from[0]).toLowerCase() : s.level > level ? 'Нужен зал гильдии' : poor ? 'Не хватает Глуба' : 'Изучить';
     this.list.innerHTML = `<div class="threads"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.join('')}</svg>
       <div class="hub">${iconHtml('bench')}</div>${ids.map(node).join('')}</div>
       <article><div class="seal">${iconHtml(id)}</div><div><b>${nodeName(id)}</b><p>${ITEMS[id].tip}</p>
-      <div class="price">${!done ? costLine(s.cost, inv) : ''}</div></div>
+      <div class="price">${!done ? (inv.free ? 'Бесплатно' : costLine(s.cost, inv)) : ''}</div></div>
       <button data-id="${id}" ${!done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
     dialog.querySelector('footer').textContent = message || 'Здесь только сложные вещи, остальные уже есть в крафте. Платишь один раз, Глубом.';
   }

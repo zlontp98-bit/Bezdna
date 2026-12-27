@@ -176,7 +176,7 @@ export class Lift {
   }
   send(goal, ride) {
     if (this.moving || goal === this.state.stop) return;
-    if (ride && !this.inv.exchange({ glub: P.FARE }, {})) { this.toast('Не хватает Глуба. Он есть в бочках и ящиках'); return; }
+    if (ride && !this.inv.pay({ glub: P.FARE })) { this.toast('Не хватает Глуба. Он есть в бочках и ящиках'); return; }
     this.goal = goal; this.riding = !!ride; this.speed = 0; this.tick = 0;
     // Запоминаем место прибытия сразу: выход из игры в пути не вернёт клеть назад.
     this.state.stop = goal; this.save();
@@ -263,13 +263,13 @@ export class Lift {
       const need = Object.entries(P.REPAIR);
       return { name: 'Лебёдка подъёмника',
         text: 'Клеть сорвалась и стоит внизу. Нужны ' + need.map(([id, n]) => `${ITEMS[id].name.toLowerCase()} ${min(n, this.inv.count(id))}/${n}`).join(', ') + '. После починки подъёмник возит за Глуб.',
-        acts: [{ label: 'Починить · ' + need.map(([id, n]) => n + ' ' + ITEMS[id].icon).join(' '), can: need.every(([id, n]) => this.inv.count(id) >= n), run: () => this.repair() }] };
+        acts: [{ label: 'Починить · ' + need.map(([id, n]) => n + ' ' + ITEMS[id].icon).join(' '), can: this.inv.canPay(P.REPAIR), run: () => this.repair() }] };
     }
     return { name: 'Подъёмник', text: `Поездка стоит ${P.FARE} Глуб, у тебя ${have}.`,
-      acts: STOPS.filter((s) => s.id !== this.state.stop).map((s) => ({ label: `${s.go} · ${P.FARE} 🌀`, can: have >= P.FARE && !this.moving, run: () => this.send(s.id, true) })) };
+      acts: STOPS.filter((s) => s.id !== this.state.stop).map((s) => ({ label: `${s.go} · ${P.FARE} 🌀`, can: this.inv.has('glub', P.FARE) && !this.moving, run: () => this.send(s.id, true) })) };
   }
   repair() {
-    if (this.fixed || !this.inv.exchange(P.REPAIR, {})) return;
+    if (this.fixed || !this.inv.pay(P.REPAIR)) return;
     this.state.fixed = true; this.save();
     this.showFixed(); this.addCargo();
     sfx('craft'); sfx('gate', 0.7);
