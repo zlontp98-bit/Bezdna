@@ -13,7 +13,7 @@ import { sfx } from './sound.js';
 import { SWING } from './player.js';
 import * as T from '../vendor/three.min.js';
 import { ITEMS } from './inventory.js';
-import { UW, uwGround, uwInside, uwSpace, meadow } from './underworld.js';
+import { UW, uwGround, uwInside, uwSpace, meadow, nearLake } from './underworld.js';
 import { setSideCave } from './terrain.js';
 import { RX, makeRift, inRift, riftFloor, riftWater } from './minegen/rift.js';
 import { buildRiftView, makeSail } from './rift-view.js';
@@ -137,7 +137,7 @@ export class Expedition {
       return [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t];
     }));
     const list = thornLayout(UW.CX, UW.CZ, uwGround,
-      (x, z) => meadow(x, z) || atTemple(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
+      (x, z) => meadow(x, z) || nearLake(x, z, 5) || atTemple(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
     registerThorns(list);
     return list;
   }

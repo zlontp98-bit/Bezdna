@@ -36,8 +36,8 @@ export class Vitals {
   hurt(n, why) {
     if (n <= 0 || this.hp <= 0) return;
     this.hp = Math.max(0, this.hp - n); this.calm = 0;
-    this.flash = Math.min(1, this.flash + (why === 'fog' ? n / 25 : 0.4 + n / 60));
-    if (this.ouchT <= 0 && this.hp > 0) { sfx('ouch', Math.min(1, 0.5 + n / 40)); this.ouchT = why === 'fog' ? 0.6 : 0.15; }
+    this.flash = Math.min(1, this.flash + (why === 'fog' || why === 'fire' ? n / 25 : 0.4 + n / 60));
+    if (this.ouchT <= 0 && this.hp > 0) { sfx('ouch', Math.min(1, 0.5 + n / 40)); this.ouchT = why === 'fog' || why === 'fire' ? 0.6 : 0.15; }
   }
   heal(hp, st = 0) {
     this.hp = Math.min(HP.max, this.hp + hp);

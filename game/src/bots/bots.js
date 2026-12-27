@@ -7,7 +7,7 @@ import { stepFx } from '../fish.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import { RULES, rockRule } from '../world.js';
-import { UW, uwGround, uwInside, meadow, uwCanBuild } from '../underworld.js';
+import { UW, uwGround, uwInside, meadow, uwCanBuild, nearLake } from '../underworld.js';
 import { caveBounds } from '../cave.js';
 import { groundAt } from '../solids.js';
 import { limbPoint } from '../mother-tree.js';
@@ -55,7 +55,7 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort'], 3: ['manor', 'keep', 'fort'] 
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'rod']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -120,7 +120,9 @@ export class Bots {
     const brave = (c) => TRAITS[c.trait]?.brave || 0;
     this.archers = new Set(cast.filter((c) => TRAITS[c.trait]?.bow).sort((p, q) => brave(q) - brave(p)).slice(0, ARCHERS).map((c) => c.id));
     // дома первой версии сносим: соседи переезжают в новые, по гайдам, и сразу строят на столько же
-    const moved = old.v === 2 ? null : new Map(cast.map((c) => [c.id, this.moveOut(c.id, kept[c.id])]));
+    // чья поляна ушла под озеро — тоже переезжает
+    const moved = new Map(), wet = (g) => { const s = bases[g[0].id]?.spot; return !!s && nearLake(s.x, s.z, 9); };
+    for (const g of groups) if (old.v !== 2 || wet(g)) { for (const c of g) moved.set(c.id, this.moveOut(c.id, kept[c.id])); if (wet(g)) delete bases[g[0].id].spot; }
     const homes = groups.map((g) => bases[g[0].id]?.spot).filter(Boolean);
     const hearts = world.auth.base.pieces.filter((p) => p.t === 'heart');
     const spots = pickSpots(groups.length - homes.length, this.nav, trees, [...homes, ...hearts], rnd);
@@ -128,8 +130,8 @@ export class Bots {
       const spot = bases[g[0].id]?.spot || spots.shift();
       if (!spot) continue;   // места не хватило — этих ботов не будет
       const H = this.settleIn(g, spot, bases[g[0].id]);
-      for (const c of g) this.list.push(this.make(c, H, moved ? { ...kept[c.id], pos: null } : kept[c.id]));
-      const work = moved ? g.reduce((n, c) => n + moved.get(c.id), 0) : 0;
+      for (const c of g) this.list.push(this.make(c, H, moved.has(c.id) ? { ...kept[c.id], pos: null } : kept[c.id]));
+      const work = g.reduce((n, c) => n + (moved.get(c.id) || 0), 0);
       if (work) this.grow(H, work);
     }
     this.heroRaid = Math.max(old.heroRaid || 0, world.now() + this.HERO_FIRST);   // раньше дом игрока не трогают
@@ -520,7 +522,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -602,6 +604,7 @@ export class Bots {
       if (yield* this.arm(b)) continue;
       if (yield* this.fish(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
+      if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
       const lack = next && this.saving(b, next), build = next && !lack && !H.builder;
       // пока нет укрытия, в дальние походы не ходит, пока копит — редко: они длинные, а дерева и камня приносят мало

@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { mulberry32 } from './noise.js';
 import { part, merge, propMaterial, T } from './flora.js';
-import { UW, uwGround, uwSpace } from './underworld.js';
+import { UW, uwGround, uwSpace, nearLake } from './underworld.js';
 import { BARRELS, CAMPS, ridgePoint, RIDGES } from './valley-plan.js';
 import { solidObjectAt } from './solids.js';
 import { ruinSites } from './ruins-plan.js';
@@ -71,7 +71,7 @@ export function valleyFlora(exp) {
     const x = UW.CX + dx,
       z = UW.CZ + dz,
       y = uwGround(x, z);
-    if (y == null || uwSpace(x, z, y + 3) == null || solidObjectAt(x, y + 0.4, z, 1.1)) return;
+    if (y == null || nearLake(x, z, 1.5) || uwSpace(x, z, y + 3) == null || solidObjectAt(x, y + 0.4, z, 1.1)) return;
     if (
       [
         [1, 0],

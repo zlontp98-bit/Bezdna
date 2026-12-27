@@ -5,7 +5,7 @@ import * as T from '../game/vendor/three.min.js';
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
 const { clear } = await import('../game/src/bots/archer.js');
-const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
+const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld, nearLake } = await import('../game/src/underworld.js');
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { groveLayout, registerGrove } = await import('../game/src/grove.js');
 const { planValley } = await import('../game/src/valley-trees.js');
@@ -179,6 +179,17 @@ test('Соседи со старой версии переезжают: стар
   assert.ok(Object.values(b.inv).every((n) => n >= 0));
 });
 
+test('Дом бота стоял там, где теперь озеро: бот переезжает на сушу, вещи с ним', () => {
+  const g = game([]), A = g.world.auth, c = { ...SERVERS[1].cast[3] }, x = UW.CX - 88, z = UW.CZ + 80, y = uwGround(x, z);
+  for (let k = 0; k < 20; k++) A.base.pieces.push({ id: 'o' + k, t: 'wall', g: 1, x, y, z, r: 0, by: c.id });
+  A.save();
+  g.data.set('bezdna.bots', JSON.stringify(JSON.stringify({ v: 2, at: g.clock.t, bases: { [c.id]: { spot: { x, z, r: 0 }, house: 'hut' } }, list: { [c.id]: { inv: { glub: 9 }, hp: 100 } } })));
+  const next = game([c], g.data), bots = next.start(), b = bots.list[0];
+  assert.ok(!nearLake(b.home.spot.x, b.home.spot.z, 9));
+  assert.ok(!next.world.auth.base.pieces.some((p) => String(p.id).startsWith('o')));
+  assert.equal(bots.total(b, 'glub'), 9);
+});
+
 test('Бот ломает бочку: добыча его, в задание игрока не засчитана', async () => {
   const { openedSites } = await import('../game/src/workshop.js');
   const g = game([]), seen = [];
@@ -239,6 +250,7 @@ test('Драка: удары доходят, побеждённый роняет
   for (const b of bots.list) b.truce = 1e15;
   const a = by('Уголёк'), [x, y, z] = bots.porch(a), duel = new Duel({ player: pl, bots });
   // игрок бьёт топором
+  for (const b of bots.list) if (b !== a) b.gone = true;   // соседи не подходят под руку
   stop(a, x, y, z); a.truce = 1e15; a.inv.log = 21;
   pl.pos.set(x + 1.6, y, z); pl.held = 'axe';
   const hit = () => { for (let t = 0; t < 30 * 20 && a.hp > 0; t++) { const q = a.av.pos; pl.pos.set(q.x + 1.5, q.y, q.z); g.clock.t += 1000 / 30; duel.update(1 / 30, true, Math.PI / 2); bots.update(1 / 30); } };
@@ -465,6 +477,37 @@ test('Бот с арбалетом стреляет издалека, сквоз
   const s = bots.snipe(b, H); assert.equal(s.next().value, false); assert.equal(b.shots, n);
   b.hp = 1; bots.wound(b, 50, H); g.live(bots, 1.5);
   assert.ok(bots.pack(b).slots.some((q) => q?.id === 'crossbow') && bots.pack(b).slots.some((q) => q?.id === 'bolt')); assert.ok(!b.inv.crossbow);
+});
+
+test('Молотов: бот делает его из синей пыли и хлопка, поджигает дом в рейде, сам в огонь не лезет, чужой огонь обходит', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), by = (n) => bots.list.find((b) => b.name === n), a = by('Уголёк'), v = by('Рысь');
+  const live = (sec, fn = () => {}) => { for (let t = 0; t < sec * 30; t++) { g.live(bots, 1 / 31); g.world.tickFires(); fn(); } };
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  for (const b of bots.list) b.truce = b.raidAt = 1e15;
+  a.archer = false;
+  Object.assign(a.inv, { dust: 5, cotton: 20 });
+  bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'пыли мало');
+  a.inv.dust = 20;
+  for (let k = 0; k < 2; k++) { bots.quit(a, bots.cook(a)); live(5); }
+  assert.equal(a.inv.molotov, 2); assert.equal(a.inv.dust, 0); assert.equal(a.inv.cotton, 0);
+  // деревянный дом: рейд начинается с огня
+  bots.grow(v.home, 130);
+  for (const p of g.world.auth.base.pieces) if (p.by === v.home.id) p.g = B.WOOD;
+  const P = bots.prize(a, v.home.id, 0) || (bots.world.auth.camp.objects.filter((o) => o.by === v.home.id && o.kind === 'stash').forEach((o) => { o.slots[0] = { id: 'log', n: 200 }; }), bots.prize(a, v.home.id, 0));
+  assert.ok(P?.steps.length, 'есть дорога к сундуку');
+  bots.siege = () => {}; v.home.pause = 1e15;
+  bots.quit(a, (function* () {})()); bots.place(a, ...P.out); a.hp = 100; a.gone = a.hidden = a.indoor = false;
+  const R = { id: v.home.id, name: v.home.name, me: false, until: g.clock.t + 7 * 60000, wait: 0, done: false, taken: 0 };
+  a.band = R;
+  let lit = 0, burnt = 0, inside = 0;
+  g.world.on((e) => { if (e.type === 'fireSet' && e.by === a.id) lit++; if (e.type === 'bHurt' && e.by === a.id && g.world.auth.fires.length) burnt++; });
+  for (let k = 0; k < 90 && a.band; k++) live(1, () => { if (g.world.auth.fires.some((f) => f.until > g.clock.t && g.clock.t - f.at > 4500) && bots.blaze(a.av.pos, 0)) inside++; });
+  assert.ok(lit >= 1, 'поджёг'); assert.ok(burnt > 5, 'дом горел'); assert.ok(inside < 15, 'стоял в огне шагов: ' + inside);
+  // огонь у ног постороннего: отходит
+  const w = by('Мох'); bots.quit(w, bots.wait(60)); w.hp = 100; bots.place(w, ...bots.porch(w)); w.gone = w.hidden = w.indoor = false; w.band = null;
+  const [x, y, z] = bots.porch(w);
+  g.world.fromBot(a.id, { type: 'fire', kind: 'molotov', x: x + 0.6, y, z }); live(7);
+  assert.ok(Math.hypot(w.av.pos.x - x - 0.6, w.av.pos.z - z) > 2.6, 'ушёл на ' + Math.hypot(w.av.pos.x - x - 0.6, w.av.pos.z - z));
 });
 
 test('Большие деревья: бот лезет по коре в обход веток, не проходит сквозь ствол и слезает целым', async () => {

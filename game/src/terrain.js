@@ -155,11 +155,11 @@ export function terrainAt(x, z, y) {
   return h;
 }
 let mineSpace = null, uwSpace = null, liftSpace = null;
-let sideFloor, sideWater;
+let sideFloor, sideWater, valleyWater;
 export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }
 export function setLiftSpace(fn) { liftSpace = fn; }
 export function setMineSpace(fn) { mineSpace = fn; }
-export function setUwSpace(fn) { uwSpace = fn; }
+export function setUwSpace(fn, water) { uwSpace = fn; valleyWater = water; }
 // Точка внутри долины луча?
 export const inValley = (x, z, y) => !!uwSpace && y < -300 && uwSpace(x, z, y) !== undefined;
 W.CRAG.x = Math.cos(W.CRAG.th) * W.CRAG.r; W.CRAG.z = Math.sin(W.CRAG.th) * W.CRAG.r;
@@ -581,6 +581,10 @@ function applyChannel(h, x, z) {
 export function waterAt(x, z, y) {
   if (sideWater && y < -415) {
     const level = sideWater(x,z);
+    if (level !== undefined) return level;
+  }
+  if (valleyWater && y < -480 && y > -540) {
+    const level = valleyWater(x, z);
     if (level !== undefined) return level;
   }
   let w = -1e9;
