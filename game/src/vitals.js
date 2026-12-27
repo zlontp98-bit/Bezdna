@@ -1,9 +1,10 @@
 // Здоровье героя (01.12). Выносливость живёт в player.js (player.st), здесь — только её полоска на экране.
-// Урон: падение (player.landHurt), укус медузы, красный туман. Лечение: само (после паузы без урона) и едой.
+// Урон: падение (player.landHurt), укус медузы, красный туман. Раны заживают сами после паузы без урона, еда это
+// ускоряет, а сразу здоровье дают только зелья.
 // При нуле здоровья main.js оставляет рюкзак и предлагает точку возрождения.
 import { ST } from './player.js';
 import { sfx } from './sound.js';
-import { FISH_FOOD, addFx, stepFx, total } from './fish.js';
+import { FISH_FOOD, addFx, boost, stepFx, total } from './fish.js';
 import { MEAT_FOOD } from './meat.js';
 
 export const HP = {
@@ -11,15 +12,17 @@ export const HP = {
   regenDelay: 10, regen: 1.5,  // через 10 с без урона — по 1.5 в секунду
   sting: 10, fog: 25,          // укус медузы; красный туман — в секунду
 };
-// еда: сколько здоровья и выносливости даёт одна штука
+// Что даёт одна штука. hp — здоровье сразу, это только у зелий; st — выносливость;
+// fx — еда: [во сколько раз быстрее заживают раны, секунд], с минусом — яд
 export const FOOD = {
-  ration: { hp: 35, st: 60 },
-  berry: { hp: 10, st: 0 },
-  shroom: { hp: 15, st: 30 },
-  jelly: { hp: 30, st: 0 },
-  blue_egg: { hp: 50, st: 40 },
+  potion: { hp: 60, st: 0, drink: true },
+  ration: { hp: 0, st: 60, fx: [2.5, 20] },
+  berry: { hp: 0, st: 0, fx: [1.5, 10] },
+  shroom: { hp: 0, st: 30, fx: [1.5, 12] },
+  jelly: { hp: 0, st: 0, fx: [2, 15] },
+  blue_egg: { hp: 0, st: 40, fx: [3, 20] },
   ...MEAT_FOOD,
-  ...FISH_FOOD,   // рыба: fx — лечит или травит постепенно
+  ...FISH_FOOD,   // рыба: сырая бывает ядовитой
   dried_berries: { hp: 0, st: ST.max * 0.2 },   // сушёные ягоды: только силы, +20% шкалы
 };
 
@@ -27,7 +30,7 @@ export class Vitals {
   constructor(store, player) {
     this.store = store; this.player = player;
     this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.ouchT = 0; this.saveT = 0;
-    this.fx = null;   // еда, которая ещё действует: { rate — здоровья в секунду, t — сколько секунд осталось }
+    this.fx = null;   // еда, которая ещё действует: { rate — ускорение заживления или яд, t — сколько секунд осталось }
     const v = parseFloat(store.get('bezdna.hp', ''));
     if (v > 0 && v <= HP.max) this.hp = v;
     this.ui();
@@ -56,11 +59,13 @@ export class Vitals {
     if (f.fx) {
       const cured = f.fx[0] > 0 && this.fx?.rate < 0;
       this.fx = addFx(this.fx, f.fx);
-      toast && toast(f.fx[0] < 0 ? `☠ Рыба ядовитая! ${total(f.fx)} ❤ за ${f.fx[1]} с. Жареная снимет яд` : `Ням! +${total(f.fx)} ❤ за ${f.fx[1]} с${cured ? ' · яд прошёл' : ''}`);
+      toast && toast(f.fx[0] < 0 ? `☠ Рыба ядовитая! ${total(f.fx)} ❤ за ${f.fx[1]} с. Жареная снимет яд` : `Ням! Заживает ×${f.fx[0]}, ${f.fx[1]} с${f.st ? ` · +${f.st} ⚡` : ''}${cured ? ' · яд прошёл' : ''}`);
       if (f.fx[0] < 0) sfx('ouch', 0.6);
       return true;
     }
-    toast && toast(`Ням! ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}`);
+    const cured = f.drink && this.fx?.rate < 0;
+    if (cured) this.fx = null;
+    toast && toast(`${f.drink ? 'Выпито!' : 'Ням!'} ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}${cured ? ' · яд прошёл' : ''}`);
     return true;
   }
   revive() { this.hp = HP.max; this.fx = null; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
@@ -71,10 +76,12 @@ export class Vitals {
     if (pl.landHurt > 0) { this.hurt(pl.landHurt * (pl.softLanding ? 0.7 : 1), 'fall'); pl.landHurt = 0; }
     this.ouchT -= dt;
     this.calm += dt;
-    if (this.hp > 0 && this.calm > HP.regenDelay) this.hp = Math.min(HP.max, this.hp + HP.regen * dt);
+    const mending = this.mending = this.hp > 0 && this.calm > HP.regenDelay;
+    if (mending) this.hp = Math.min(HP.max, this.hp + HP.regen * boost(this.fx) * dt);
     if (this.fx) {
       if (this.fx.rate < 0) this.calm = 0;   // пока действует яд, само не заживает
-      if (this.hp > 0) this.hp = stepFx(this.fx, this.hp, dt, HP.max);
+      // пока раны не начали заживать, сытость ждёт и зря не тратится
+      if (this.hp > 0 && (this.fx.rate < 0 || mending)) this.hp = stepFx(this.fx, this.hp, dt);
       if (this.fx.t <= 0) this.fx = null;
     }
     this.flash = Math.max(0, this.flash - dt * 1.6);
@@ -143,10 +150,10 @@ export class Vitals {
     const hp = Math.ceil(this.hp), hw = (this.hp / HP.max * 100).toFixed(1) + '%';
     set('hpw', hw, (v) => { e.hpI.style.width = v; e.hpS.style.width = v; });
     set('hpn', hp, (v) => { e.hpN.textContent = v; });
-    // лечит рыба или травит: цвет полоски, сколько в секунду и сколько осталось
-    const F = this.fx, k = F ? (F.rate > 0 ? 'regen' : 'toxic') : '';
+    // еда ускоряет заживление или травит яд: цвет полоски, сила и сколько осталось
+    const F = this.fx, k = F ? (F.rate < 0 ? 'toxic' : this.mending && this.hp < HP.max ? 'regen' : '') : '';
     set('fxK', k, (v) => { e.box.classList.toggle('regen', v === 'regen'); e.box.classList.toggle('toxic', v === 'toxic'); });
-    set('fxT', F ? `${F.rate > 0 ? '+' : '☠ −'}${Math.abs(F.rate)}/с · ${Math.ceil(F.t)} с` : '', (v) => { e.fxN.textContent = v; });
+    set('fxT', F ? `${F.rate > 0 ? '×' + F.rate : `☠ −${-F.rate}/с`} · ${Math.ceil(F.t)} с` : '', (v) => { e.fxN.textContent = v; });
     set('hpLow', this.hp < 25, (v) => e.box.classList.toggle('low', v));
     const sw = (pl.st / ST.max * 100).toFixed(1) + '%';
     set('stw', sw, (v) => { e.stI.style.width = v; e.stS.style.width = v; });

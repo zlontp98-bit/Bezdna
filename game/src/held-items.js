@@ -259,6 +259,17 @@ const BUILD = {
     m.add(new THREE.ConeGeometry(0.01, 0.036, 6), M4(0.013, 0.278, 0.01), rgb(0xd2f6ff), { glow: 1, flat: true });
     const g = m.done(); g.applyMatrix4(M4(0, -0.05, 0, 0.74)); out.merge(g);
   },
+  // зелье лечения: пузатая склянка с красным настоем, пробка и бечёвка на горлышке
+  potion(m) {
+    const glass = rgb(0xc9e6e2), brew = rgb(0xe2324a);
+    const line = Math.PI * 0.42, ball = (from, len) => new THREE.SphereGeometry(0.052, 18, 9, 0, Math.PI * 2, from, len);
+    m.add(ball(0, line), M4(0, 0.052, 0, 1, 0.94, 1), glass, { gloss: 1 });
+    m.add(ball(line, Math.PI - line), M4(0, 0.052, 0, 1, 0.94, 1), brew, { gloss: 1, glow: 0.35 });
+    m.add(new THREE.CylinderGeometry(0.0165, 0.024, 0.04, 14), M4(0, 0.112, 0), glass, { gloss: 1 });
+    m.add(new THREE.CylinderGeometry(0.0225, 0.0225, 0.01, 14), M4(0, 0.133, 0), mix(glass, rgb(0xffffff), 0.4), { gloss: 1 });
+    m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.009, 14), M4(0, 0.103, 0), rgb(0xd9b878), { flat: true });
+    m.add(new THREE.CylinderGeometry(0.0165, 0.0145, 0.026, 10), M4(0, 0.148, 0), rgb(0x9a6a3c), { flat: true });
+  },
   // рюкзак как на значке: коричневый мешок с клапаном, пряжками и бирюзовой скаткой сверху; лицом в сторону +z
   backpack(m) {
     const hide = (k) => (y, i) => mix(rgb(0x7a3d22), rgb(0xc67637), k + 0.2 * hash(i));

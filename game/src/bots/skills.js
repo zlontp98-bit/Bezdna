@@ -9,7 +9,7 @@ export const SKILLS = {
   bench: null,     // сложные вещи изучают дома без верстака (learn)
   campfire: null,  // уголь ботам не нужен, рыбу жарят дома (fry)
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда
-  gear: null, ration: null,                 // лифт ботам открыт, раны заживают сами
+  gear: null, ration: null,                 // лифт ботам открыт, едят жареное (dine), зелья пьют сами (sip)
   backpack: null,  // у ботов нет ячеек: несут домой, как только набралось (loaded)
   flamer: null,    // топливо берегут для молотовов и огненных болтов
   spyglass: null,  // видят на своё расстояние

@@ -109,7 +109,7 @@ test('Взрывчатка: до изучения не сделать, плат�
 
 test('Сложные вещи сперва изучают, простые открыты сразу', () => {
   const g = game();
-  const hard = ['backpack', 'charge', 'crossbow', 'firebolt', 'flamer', 'glider', 'molotov', 'spyglass'];
+  const hard = ['backpack', 'charge', 'crossbow', 'firebolt', 'flamer', 'glider', 'molotov', 'rod', 'spyglass'];
   assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)).sort(), hard);
   assert.deepEqual(Object.keys(STUDIES).sort(), hard);
   g.inv.add('berry', 2); g.inv.add('shroom', 1);
@@ -135,10 +135,11 @@ test('До первого металла можно дойти без метал
   for (const id of ['bars', 'gear', 'bench', 'charge', 'crossbow', 'flamer', 'backpack', 'spyglass']) assert.ok(RULES.recipes[id].cost.metal, id);
 });
 
-test('Паутина изучения: у каждого рецепта своё место, до всего можно дойти по порядку', () => {
+test('Паутина изучения: в ней только то, что изучают, до всего можно дойти по порядку', () => {
   const known = [];
   for (let k = 0; k < 9; k++) for (const id of Object.keys(STUDIES)) if (!known.includes(id) && reachable(id, known)) known.push(id);
   assert.equal(known.length, Object.keys(STUDIES).length);
+  assert.deepEqual(Object.keys(WEB).sort(), Object.keys(STUDIES).sort());
   assert.ok(!reachable('flamer', []) && reachable('flamer', ['molotov']));
   for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
 });
