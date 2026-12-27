@@ -4,7 +4,7 @@ import { FIRES, heat, radius } from './build/fire.js';
 import { groundAt, solidAt } from './solids.js';
 import { sight } from './bots/fight.js';
 import { LITE } from './shaders.js';
-import { fireSound } from './audio-engine.js';
+import { audible, fireSound } from './audio-engine.js';
 
 // Огонь на экране: языки пламени, струя огнемёта, свечение и ожоги. Где горит и что сгорит, решает мир (build/fire.js).
 // Топливо — пыль синих кристаллов, поэтому огонь синий и рассыпается светящимися пылинками.
@@ -197,7 +197,7 @@ export class Fires {
     if (n) for (const x of [A, B4]) { x.clearUpdateRanges(); x.addUpdateRange(0, n * 4); x.needsUpdate = true; }
     this.halo.count = h; this.halo.visible = h > 0;
     if (h) { this.halo.instanceMatrix.needsUpdate = true; this.halo.instanceColor.needsUpdate = true; }
-    fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 ? 0.4 : 0);
+    if (audible()) fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 ? 0.4 : 0);
   }
   harm(now) {
     if (!this.live.size) return;
