@@ -1286,6 +1286,8 @@ function setPanelOpen(open) {
     $('toGrove').hidden = !(creative.on || (expedition.state.visited && !lift.fixed));
     $('stuck').hidden = creative.on || !lift.fixed || expedition.inside || player.pos.y > -40;
     $('stuck').textContent = STUCK;
+    $('heroSettings').hidden = creative.on;
+    $('suicide').textContent = SUICIDE;
     $('panelCamera').textContent = firstPerson ? 'От первого лица' : 'От третьего лица';
     $('panelClose').focus();
   }
@@ -1311,6 +1313,14 @@ $('stuck').addEventListener('click', () => {
   lift.leave();
   die();
   reviveAt('camp');
+});
+// «Самоубийство»: обычная смерть — рюкзак остаётся на месте, место возрождения выбирает игрок.
+const SUICIDE = 'Самоубийство';
+$('suicide').addEventListener('click', () => {
+  if (falling || !running || creative.on || survival.state.death) return;
+  const b = $('suicide'), sure = 'Вещи останутся здесь. Точно?';
+  if (b.textContent !== sure) { b.textContent = sure; return; }
+  die(); // окно смерти само закроет настройки
 });
 $('toGrove').addEventListener('click', () => {
   if (falling || !running) return;

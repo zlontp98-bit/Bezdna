@@ -97,6 +97,7 @@
   .switchTrack::before {content:'';display:block;width:14px;height:14px;border-radius:50%;background:#f1f6f5;}
   [aria-pressed=true]>.switchTrack {background:#479690;}
   [aria-pressed=true]>.switchTrack::before {transform:translateX(16px);}
+  #panel #suicide {color:#ff9d8c;}
   #panel footer {border-top:1px solid #385065;}
   #panel footer button {flex:1;min-height:44px;border-radius:7px;background:#294457;}
   #panel #tomenu {color:#ffdc98;}
@@ -289,6 +290,9 @@
       <button id="view" class="settingLine"><span>Камера</span><strong id="panelCamera">От третьего лица</strong></button>
       <button id="sound" class="settingLine"><span>Звук</span><span class="switchTrack" aria-hidden="true"></span></button>
       <div class="levels"></div>
+      <div id="heroSettings"><h3>Герой</h3>
+        <button id="suicide" class="settingLine">Самоубийство</button>
+      </div>
     </div>
     <footer><button id="creaBtn">Творчество</button><button id="tomenu">Главное меню</button></footer>
   </section>
