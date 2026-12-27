@@ -1,6 +1,7 @@
 import { BLOOMS, insideBole, section, shapeTree, limbPoint, spreadForks, skin } from './mother-tree.js';
 import { addColumn, addCyl, addMeshTop } from './solids.js';
 import { mulberry32 } from './noise.js';
+import { ELDERS } from './valley-plan.js';
 
 export const REGROW = { twig: 120000, bellfruit: 300000, log: 120000, blue_egg: 600000 };
 export const GRIP_HEIGHT = 2.1;
@@ -23,17 +24,21 @@ export function groveLayout(cx, cz, ground) {
   function plant(angle, r) {
     const x = cx + r * cos(angle),
       z = cz + r * sin(angle);
-    const tree = { x, z, y: ground(x, z), angle, seed: 7 + 47 * trees.length, arms: [] };
+    const tree = { x, z, y: ground(x, z), angle, face: angle, seed: 7 + 47 * trees.length, arms: [] };
     trees.push(tree);
     return tree;
   }
   const links = [];
-  // Луч и кольцо застройки (80–145 м) оставляем свободными.
-  for (let i = 0; i < 4; i++) plant((i * PI) / 2 + (6 * PI) / 32, 54);
-  for (let i = 0; i < 4; i++) {
+  // Храм у луча и кольцо застройки (80–145 м) оставляем свободными.
+  for (const [angle, r] of ELDERS) plant(angle, r);
+  for (const i of [0, 2]) {
     const a = trees[i],
-      b = trees[(i + 1) % 4];
+      b = trees[i + 1];
     links.push([a, 0, b, 1], [a, 5, b, 3]);
+    // Форма ветвей считается от направления на соседа, а не на луч.
+    const way = Math.atan2(b.z - a.z, b.x - a.x);
+    a.face = way - 0.75 * PI;
+    b.face = way + PI + 0.75 * PI;
   }
   for (const angle of [0.2, 1.77, 3.73, 5.5]) {
     const a = plant(angle, 201),
@@ -52,7 +57,7 @@ export function groveLayout(cx, cz, ground) {
   }
   for (const tree of trees) {
     for (const [tier, h] of [12, 19, 25, 31, 38, 44, 51, 56, 62].entries()) {
-      tree.arms.push({ tier, y: tree.y + h, angle: tree.angle + 2.35 + tier * 2.4 });
+      tree.arms.push({ tier, y: tree.y + h, angle: tree.face + 2.35 + tier * 2.4 });
     }
   }
   // Разрыв между корнями ориентируем к первому подъёму после привязки лиан.
@@ -78,7 +83,7 @@ export function groveLayout(cx, cz, ground) {
       b,
       startTree: trees.indexOf(left),
       endTree: trees.indexOf(right),
-      sag: 2.5 + sin(vines.length * 7) * 0.8,
+      sag: 2.5 + sin((vines.length < 4 ? vines.length : vines.length + 4) * 7) * 0.8,
       length,
     });
   }
@@ -115,15 +120,15 @@ export function groveLayout(cx, cz, ground) {
         // Плавно раскрываем веер ветвей, сохраняя подход от ствола и лианы.
         const turn = sin(1.87 * b.tier + 0.38 * tree.seed);
         b.sweep = (tree.mother ? 12 : 7) * turn;
-        if (tree.mother && cos(b.angle - tree.angle) < 0) b.length += 7;
+        if (tree.mother && cos(b.angle - tree.face) < 0) b.length += 7;
         b.rise += Math.max(0, cos(b.tier * 2.34)) * (tree.mother ? 5 : 3);
         if (id < 4) {
-          if (cos(b.angle - tree.angle) > 0.15) b.sweep *= 0.34;
+          if (cos(b.angle - tree.face) > 0.15) b.sweep *= 0.34;
           while (
             b.length > 19 &&
             Math.hypot(
-              b.x - cx + b.length * cos(b.angle) - b.sweep * sin(b.angle),
-              b.z - cz + b.length * sin(b.angle) + b.sweep * cos(b.angle)
+              b.x - tree.x + 54 * cos(tree.face) + b.length * cos(b.angle) - b.sweep * sin(b.angle),
+              b.z - tree.z + 54 * sin(tree.face) + b.length * sin(b.angle) + b.sweep * cos(b.angle)
             ) > 75
           )
             b.length--;

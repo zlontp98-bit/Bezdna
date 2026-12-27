@@ -39,11 +39,11 @@ import { buildMines, MINE_LIGHTS, inDeadlyFog, caveTick, caveCull, caveSlick, ca
 import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
 import { plantValley } from './valley-trees.js';
-import { BARRELS, CAMPS } from './valley-plan.js';
+import { BARRELS, CAMPS, TEMPLE_FLOOR } from './valley-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
-import { UW, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
+import { UW, BEAM_R, inBeam, uwSpace, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -481,13 +481,20 @@ function showDeath() {
   campUI.death();
 }
 
+function outOfBeam(p) {
+  if (!inBeam(p, 4)) return p;
+  const a = Math.atan2(p.z - UW.CZ, p.x - UW.CX), x = UW.CX + (BEAM_R + 5) * Math.cos(a), z = UW.CZ + (BEAM_R + 5) * Math.sin(a);
+  return { x, y: groundAt(x, z, UW.Y0 + TEMPLE_FLOOR + 1), z };
+}
 function die() {
   const p = player.pos;
   // Если смерть застала в воздухе, сумка падает на опору или всплывает.
   // Над пропастью без дна оставляем на последнем доступном уступе.
   const floor = Math.max(groundAt(p.x,p.z,p.y), waterAt(p.x,p.z,p.y));
-  const drop = player.grounded ? p : floor <= p.y+1.35 && floor > p.y-24 ?
+  const spot = player.grounded ? p : floor <= p.y+1.35 && floor > p.y-24 ?
     {x:p.x,y:floor,z:p.z} : player.safe;
+  // Из луча рюкзак выбрасывает на пол двора: иначе за вещами пришлось бы идти в луч.
+  const drop = outOfBeam(spot);
   const area = inRift(drop) ? 'Каменный разлом' : LIFT.stationFloor(drop.x, drop.z, drop.y + 0.3) !== undefined ? 'Станция' : uwInside(drop.x,drop.z,drop.y) ? 'Долина луча' :
     drop.y < -175 ? 'Глубины' : drop.y < -15 ? 'Шахта' : 'Верхнее плато';
   survival.die(drop,area,yaw);
@@ -961,6 +968,7 @@ function frame(now) {
   }
   if (!falling && !creative.on) {
     if (inDeadlyFog(player.pos)) vitals.hurt(HP.fog * dt, 'fog');
+    if (inBeam(player.pos)) vitals.hurt(HP.max, 'beam');
     if (vitals.dead) {
       if (campUI.open) campUI.dialog.close();
       die();

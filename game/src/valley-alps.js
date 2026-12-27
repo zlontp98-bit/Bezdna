@@ -9,7 +9,7 @@
 // Координаты местные: центр у луча, y = 0 — луг. Склон-спуск идёт от балкона пещеры (−x) к лугу.
 import { n3 } from './minegen/fused.js';
 import { fbm } from './noise.js';
-import { RIDGES, VALLEY, BARRELS, CAMPS, ridgePoint } from './valley-plan.js';
+import { RIDGES, VALLEY, BARRELS, CAMPS, ELDERS, ridgePoint } from './valley-plan.js';
 import { X as LX, Z as LZ } from './lift-plan.js';
 
 const { sin, cos, min, max, abs, hypot, PI, exp, floor, atan2 } = Math, TAU = 2 * PI;
@@ -18,10 +18,11 @@ const angD = (a, b) => { let d = (a - b) % TAU; if (d > PI) d -= TAU; if (d < -P
 const nz01 = (x, z, o = 2) => fbm(x, z, o) * 0.5 + 0.5;
 
 // ---- план ----
-// Свободные круги: башня «Подъёмника» и дальние великаны (grove.js groveLayout).
+// Свободные круги: башня «Подъёмника», старшие и дальние великаны (grove.js groveLayout).
 export const FREE = [[LX - VALLEY.x, LZ - VALLEY.z, 32]];
 for (const [a, r] of [[4.5, 366], [18.4, 348], [26.5, 369]])
   for (const th of [(a * PI) / 16, (a * PI) / 16 + 81 / r]) FREE.push([cos(th) * r, sin(th) * r, 19]);
+for (const [th, r] of ELDERS) FREE.push([cos(th) * r, sin(th) * r, 19]);
 export const freeAt = (x, z, pad = 0) => { let d = 1e9; for (const [u, v, r] of FREE) d = min(d, hypot(x - u, z - v) - r - pad); return d; };
 
 // Три массива с разным характером: монолиты, иглы, груда.

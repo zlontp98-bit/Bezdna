@@ -2,10 +2,10 @@ import { UW, uwGround, uwSpace } from './underworld.js';
 import { TEMPLE_FLOOR } from './valley-plan.js';
 
 // На скалах ищем ровную опору вокруг метки, не переносим добычу на соседний ярус.
-export function valleySite([dx, dz, kind]) {
+export function valleySite([dx, dz, kind, floor]) {
   const cx = UW.CX + dx,
     cz = UW.CZ + dz;
-  if (Math.hypot(dx, dz) < 26) return { x: cx, z: cz, y: UW.Y0 + TEMPLE_FLOOR, kind };
+  if (floor !== undefined) return { x: cx, z: cz, y: UW.Y0 + TEMPLE_FLOOR + floor, kind };
   const base = uwGround(cx, cz);
   for (let i = 0; i < 100; i++) {
     const x = cx + Math.cos(i * 2.4) * 0.5 * Math.sqrt(i),

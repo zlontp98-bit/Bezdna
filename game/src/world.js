@@ -179,6 +179,8 @@ class LocalAuthority {
     this.save();
     return true;
   }
+  // ключ выпадает по-настоящему случайно, у каждого мира свой
+  luck() { return Math.random(); }
   handle(ev, now, emit) {
     if (ev.type === 'camp') {
       const out = campRule(this.camp, ev, { me: this.me, now, pieces: this.base.pieces, online: (id) => this.isOnline(id) });
@@ -195,7 +197,7 @@ class LocalAuthority {
       if (ev.action === 'break') {
         if (old && (old.left || now < old.ready)) return;
         const cycle = (old?.cycle || 0) + 1;
-        sites[i] = { cycle, left: salvageLoot(i, idRand('barrel:' + i + ':' + cycle)) };
+        sites[i] = { cycle, left: salvageLoot(i, idRand('barrel:' + i + ':' + cycle), this.luck()) };
         if (this.bot && (!old || old.bot)) sites[i].bot = 1;   // открыта только ботами: в задание Бороды не идёт
       } else if (ev.action === 'take' && old?.left) {
         const res = this.inv.collect(old.left);

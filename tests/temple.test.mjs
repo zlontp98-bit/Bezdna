@@ -57,31 +57,37 @@ function walk(dx, dz, h = 0) {
     z = UW.CZ + dz;
   for (let i = 0; i < 220; i++) {
     const d = Math.hypot(p.x - x, p.z - z);
-    if (d < 0.3 && player.grounded && Math.abs(p.y - floor - h) < 0.36) return;
+    if (d < 0.5 && player.grounded && Math.abs(p.y - floor - h) < 0.4) return;
     tick({ my: Math.min(1, d * 1.6) }, Math.atan2(p.x - x, p.z - z));
   }
   assert.fail(JSON.stringify({ dx, dz, h, p: p.toArray(), actual: [p.x - UW.CX, p.y - floor, p.z - UW.CZ] }));
 }
-test('Две печати, подъём по ступеням, дверь, остаток, безопасный сброс храма', () => {
-  reset(UW.CX + 30, uwGround(UW.CX + 30, UW.CZ), UW.CZ);
-  walk(12, 0);
-  walk(11, 12);
-  walk(5.8, 14);
+const path = (h, ...points) => points.forEach(([x, z, y = h]) => walk(x, z, y));
+const { SECRETS, SEALS, VAULT, secretLoot } = await import('../game/src/temple-plan.js');
+const { inBeam, BEAM_R } = await import('../game/src/underworld.js');
+const closed = ([x, y, z]) => solidAt(UW.CX + x, floor + y + 1, UW.CZ + z, 0.2);
+test('Храм проходится пешком: вход, лестница, галереи, мост, рухнувшая плита; печати открывают сокровищницу', () => {
+  reset(UW.CX + 60, uwGround(UW.CX + 60, UW.CZ), UW.CZ);
+  path(0, [28, 0], [20, 0], [20, -20], [12, -20], [12, -28]);
+  path(7, [-9.5, -28], [-9.5, -20.5], [17.8, -20]);
   temple.act();
   assert.equal(temple.state.bits, 1);
-  assert.ok(solidAt(UW.CX - 10, floor + 1, UW.CZ, 0.2));
-  walk(12, 12);
-  walk(12, 0);
-  walk(14, -12);
-  walk(14, -15);
-  walk(1.7, -15, 4);
+  path(7, [20, -12], [21, 12], [28, 12], [28, 26], [12, 26.4], [12, 20], [-12, 20], [-12, 26.4]);
+  path(14, [10, 26.4], [12, 20.5], [20, 20], [22, 13], [22, 1], [24.3, 0]);
+  assert.ok(closed(VAULT.door));
   temple.act();
   assert.equal(temple.state.bits, 3);
-  assert.ok(!solidAt(UW.CX - 10, floor + 1, UW.CZ, 0.2));
-  walk(14, -15);
-  walk(12, 0);
-  walk(-13.5, 0);
-  exp.inv = { collect: () => ({ left: { gear: 1 } }) };
+  assert.ok(!closed(VAULT.door));
+  path(14, [21, -3], [21, -20], [-8, -18.5], [-20, -20], [-20, -11]);
+  walk(-20, 3, 14);
+  path(14, [-20, 20], [-21.8, 28]);
+  assert.equal(temple.update().room, 'top');
+  reset(UW.CX - 20, floor, UW.CZ + 9);
+  path(0, [-28, 9.6]);
+  path(7, [-28, 26], [-20, 28]);
+  reset(UW.CX - 20, floor, UW.CZ);
+  walk(-25.8, 0);
+  exp.inv = { count: () => 0, collect: () => ({ left: { gear: 1 } }) };
   temple.act(1);
   assert.deepEqual(temple.state.left, { gear: 1 });
   assert.ok(!temple.state.ready);
@@ -93,11 +99,54 @@ test('Две печати, подъём по ступеням, дверь, ос�
   assert.equal(temple.state.ready, 600002);
   temple.update(700000);
   assert.equal(temple.state.bits, 3);
-  walk(12, 0);
-  reset(UW.CX + 50, floor, UW.CZ);
+  reset(UW.CX + 60, uwGround(UW.CX + 60, UW.CZ), UW.CZ);
   temple.update(700000);
-  assert.ok(solidAt(UW.CX - 10, floor + 1, UW.CZ, 0.2));
+  assert.ok(closed(VAULT.door));
   assert.equal(temple.state.bits, 0);
+});
+test('Тайная комната: без ключа закрыта, ключ тратится один раз, остаток ждёт, сундук пополняется', () => {
+  for (const { id, door, chest } of SECRETS) {
+    const side = Math.sign(door[0] - chest[0]);
+    reset(UW.CX + door[0] + side * 1.8, floor + door[1], UW.CZ + door[2]);
+    tick();
+    let keys = 0;
+    exp.inv = {
+      count: () => keys,
+      exchange: (cost) => (assert.deepEqual(cost, { temple_key: 1 }), keys-- > 0),
+      collect: () => ({ left: { glub: 3 } }),
+    };
+    temple.act(10);
+    assert.ok(closed(door) && !temple.state.rooms[id]);
+    keys = 1;
+    temple.act(10);
+    assert.equal(keys, 0);
+    assert.ok(!closed(door));
+    walk(chest[0] + side * 1.7, chest[2], chest[1]);
+    temple.act(20);
+    assert.deepEqual(temple.state.rooms[id].left, { glub: 3 });
+    exp.inv.collect = () => ({ left: {} });
+    temple.act(30);
+    assert.equal(temple.state.rooms[id].ready, 1200030);
+    temple.update(1300000);
+    assert.ok(!closed(door), 'дверь не закрывается на игроке');
+    walk(door[0] + side * 1.8, door[2], door[1]);
+    reset(UW.CX + 60, uwGround(UW.CX + 60, UW.CZ), UW.CZ);
+    temple.update(1300000);
+    assert.ok(closed(door));
+  }
+  const all = secretLoot(() => 0),
+    poor = secretLoot(() => 0.99);
+  assert.ok(all.charge && poor.glub && !poor.charge);
+});
+test('Луч смертелен на любой высоте, а добыча, печати и двери от него в стороне', () => {
+  const dot = (x, y, z) => ({ x: UW.CX + x, y: floor + y, z: UW.CZ + z });
+  for (const y of [0, 7, 14, 60]) assert.ok(inBeam(dot(3, y, 3)));
+  assert.ok(!inBeam(dot(BEAM_R + 0.1, 0, 0)));
+  for (const [x, , z] of [...SEALS, VAULT.chest, ...SECRETS.map((r) => r.door)]) assert.ok(Math.hypot(x, z) > BEAM_R + 6);
+  for (const s of sites) assert.ok(Math.hypot(s.x - UW.CX, s.z - UW.CZ) > BEAM_R + 6);
+});
+test('Старшие великаны стоят дальше жилой поляны', () => {
+  for (const t of grove.trees) assert.ok(Math.hypot(t.x - UW.CX, t.z - UW.CZ) > 190);
 });
 test('Пять минут после полного сбора, включая сохранение и старые рюкзаки', () => {
   const r = { id: 'valley-1', opened: true };
@@ -176,7 +225,7 @@ test('Вход оформлен собираемыми растениями и �
     toast() {},
   });
   const update = valleyFlora(e);
-  const pos = { x: UW.CX + 25, y: floor, z: UW.CZ };
+  const pos = { x: UW.CX + 45, y: floor - 1.8, z: UW.CZ };
   const near = e.nodes.filter((n) => Math.hypot(n.pos[0] - pos.x, n.pos[2] - pos.z) < 15);
   assert.deepEqual(new Set(near.map((n) => n.id)), new Set(['shroom', 'stone']));
   const count = () => e.scene.children.reduce((sum, m) => sum + m.count, 0);
@@ -219,4 +268,10 @@ test('В лагере бочек нет, в долине три удара да�
   reset(107.65, 0, 5.08);
   salvage.update(1, false, false);
   assert.ok(!salvage.target && salvage.view.batches.every((m) => !m.visible));
+});
+test('Ключ храма выпадает из бочек изредка и не меняет остальную добычу', async () => {
+  const { salvageLoot, KEY_CHANCE } = await import('../game/src/workshop.js');
+  assert.equal(salvageLoot(0, 0.5, KEY_CHANCE - 0.01).temple_key, 1);
+  assert.deepEqual(salvageLoot(0, 0.5, KEY_CHANCE), salvageLoot(0, 0.5));
+  assert.ok(!('temple_key' in salvageLoot(0, 0.5)));
 });

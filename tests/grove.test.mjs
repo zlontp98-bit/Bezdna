@@ -484,7 +484,7 @@ test('Складки коры из Blender задают границу хват�
     }
   }
   const t = grove.trees[0];
-  assert.ok(Math.abs(section(t, 115).x - t.x) > 10);
+  assert.ok(Math.hypot(section(t, 115).x - t.x, section(t, 115).z - t.z) > 12);
   assert.equal(t.forks.filter((b) => b.leader).length, 2);
 });
 
