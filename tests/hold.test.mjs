@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Hold, OPEN_S, openable } from '../game/src/hold.js';
+
+const box = { id: 'a', x: 0, z: 0, s: 1 };
+// держим кнопку n кадров по 0,05 с, сколько раз открылось
+const press = (h, n, b = box) => { let c = 0; for (let i = 0; i < n; i++) c += h.update(0.05, true, i === 0, b); return c; };
+
+test('Кружок: открывается только полным и один раз за нажатие', () => {
+  const h = new Hold();
+  assert.equal(press(h, 15), 0);
+  assert.ok(h.k > 0.7);
+  h.update(0.05, false, false, box);
+  assert.equal(h.k, 0);                // отпустил раньше — сначала
+  assert.equal(press(h, 60), 1);       // держит дальше — второй раз не открывает
+});
+
+test('Кружок: сброс, если отошёл или цель другая; чужое удержание не считается', () => {
+  const h = new Hold();
+  press(h, 15);
+  h.update(0.05, true, false, null);
+  assert.equal(h.k, 0);
+  press(h, 15);
+  h.update(0.05, true, false, { ...box, id: 'b' });
+  assert.equal(h.k, 0);
+  for (let i = 0; i < 60; i++) assert.equal(h.update(0.05, true, false, box), false);
+});
+
+test('Кружок нужен сундукам и рюкзакам, а спальнику, печи и пустому рюкзаку нет', () => {
+  const spot = { id: 9, kind: 'stash', x: 0, z: 0 };
+  const g = (o, mine = true) => ({ campView: { target: o, spot }, survival: { isMine: () => mine } });
+  const kind = (k, mine) => openable('camp', g({ id: 1, kind: k, x: 1, z: 2 }, mine))?.s;
+  assert.deepEqual([kind('stash'), kind('stash', false), kind('lostpack'), kind('cargo')], [OPEN_S.own, OPEN_S.box, OPEN_S.pack, OPEN_S.own]);
+  assert.deepEqual(['bedroll', 'furnace', 'bench', 'campfire'].map((k) => kind(k)), [undefined, undefined, undefined, undefined]);
+  assert.equal(openable('camp', g(spot)), null);     // сундук ещё в руках, его ставят
+  const starter = { remTarget: { id: 'x', bx: 1, bz: 1 }, S: { rem: {} } };
+  assert.equal(openable('remains', { starter }).s, OPEN_S.pack);
+  starter.S.rem.x = { ready: 5 };
+  assert.equal(openable('remains', { starter }), null);
+  assert.equal(openable('door', {}), null);
+});
