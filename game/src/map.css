@@ -64,3 +64,6 @@
   transform:none; width:44px; height:44px; min-height:0; padding:0; border-radius:12px; justify-content:center; max-width:none; overflow:hidden; }
 #hud #trail span { display:none; }
 #hud #trail svg { width:30px; height:30px; }
+/* шаги противников рядом: значок следов на компасе (footsteps.js) */
+#compass .cStep { top:15px !important; width:24px; height:24px; display:grid; place-items:center; border-radius:50%;
+  background:#c0392bcc; box-shadow:0 1px 4px #0008; }
