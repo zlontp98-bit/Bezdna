@@ -33,6 +33,10 @@ const hash = (s, i) => { let h = 2166136261; for (let k = 0; k < s.length; k++) 
 const pick = (arr, s, i) => arr[Math.floor(hash(s, i) * arr.length)];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 const boxG = new THREE.BoxGeometry(1, 1, 1), cylG = new THREE.CylinderGeometry(0.5, 0.5, 1, 8), octG = new THREE.OctahedronGeometry(0.5);
+// Обшивка — только лицевые грани коробки: боков у доски или камня нет, шов между ними показывает тёмную серединку.
+// С боками свет падал в шов сбоку, и на тёмной стене горели яркие полоски
+const facesOf = (from) => { const g = boxG.toNonIndexed(), o = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) { const a = g.attributes[k]; o.setAttribute(k, new THREE.BufferAttribute(a.array.slice(from * a.itemSize, (from + 12) * a.itemSize), a.itemSize)); } return o; };
+const lidG = facesOf(12), faceG = facesOf(24);   // верх и низ; перед и зад
 
 // Сборщик деталей в собственных координатах детали: x — вдоль, y — вверх, z — поперёк
 class Kit {
@@ -54,18 +58,18 @@ const pieceM = (p) => new THREE.Matrix4().compose(_v.set(p.x, p.y, p.z), _q.setF
 function fillRect(k, g, x0, x1, y0, y1, th, odd = 0) {
   const w = x1 - x0, h = y1 - y0;
   if (w <= 0.02 || h <= 0.02) return;
+  // серединка чуть тоньше обшивки и ниже пола, который ляжет на стену
+  k.box(w, h - 0.03 - odd * 0.01, th - 0.024, g === 1 ? WOOD_D : MORTAR, (x0 + x1) / 2, (y0 + y1) / 2 - 0.015 - odd * 0.005, 0, { stone: g === 2 ? 1 : 0 });
   if (g === 1) {
-    for (let y = y0; y < y1 - 0.02; y += 0.3) { const hh = Math.min(0.3, y1 - y); k.box(w, hh - 0.025 - odd * 0.012, th, k.c(WOOD), (x0 + x1) / 2, y + hh / 2, 0); }
-    k.box(w + 0.02, h - 0.03, th * 0.7, WOOD_D, (x0 + x1) / 2, (y0 + y1) / 2 - 0.015, 0); // щели между досками — тёмные
+    for (let y = y0; y < y1 - 0.02; y += 0.3) { const hh = Math.min(0.3, y1 - y); k.box(w, hh - 0.025, th, k.c(WOOD), (x0 + x1) / 2, y + hh / 2, 0, { geo: faceG }); }
   } else if (g === 2) {
-    k.box(w, h - 0.04 - odd * 0.01, th * 0.8, MORTAR, (x0 + x1) / 2, (y0 + y1) / 2 - 0.02 - odd * 0.005, 0);
     let r = 0;
     for (let y = y0; y < y1 - 0.02; y += 0.5, r++) {
-      const hh = Math.min(0.5, y1 - y), off = (r % 2) * 0.375 + odd * 0.02;
+      const hh = Math.min(0.5, y1 - y), off = (r % 2) * 0.375;
       for (let bx = x0 - off; bx < x1; bx += 0.75) {
         const a = Math.max(bx, x0), b = Math.min(bx + 0.75, x1);
         if (b - a < 0.08) continue;
-        k.box(b - a - 0.045, hh - 0.045 - odd * 0.012, th + 0.02 * hash(k.seed, k.n), k.c(STONE), (a + b) / 2, y + hh / 2, 0, { stone: 1 });
+        k.box(b - a - 0.045, hh - 0.045, th + 0.01 * hash(k.seed, k.n), k.c(STONE), (a + b) / 2, y + hh / 2, 0, { stone: 1, geo: faceG });
       }
     }
   }
@@ -80,8 +84,9 @@ export function wallRects(t) {
 // верх клетки (фундамент, пол): доски или плиты; y — верх
 function deck(k, g, th) {
   const s = B.S;
-  if (g === 1) { for (let i = 0; i < 10; i++) k.box(0.28, th, s, k.c(WOOD), -s / 2 + 0.15 + i * 0.3, -th / 2, 0); }
-  else if (g === 2) { k.box(s, th * 0.8, s, MORTAR, 0, -th / 2, 0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) k.box(0.71, th, 0.71, k.c(STONE), -1.125 + i * 0.75, -th / 2 + 0.01, -1.125 + j * 0.75, { stone: 1 }); }
+  k.box(s, th - 0.024, s, g === 1 ? WOOD_D : MORTAR, 0, -th / 2, 0, { stone: g === 2 ? 1 : 0 });
+  if (g === 1) for (let i = 0; i < 10; i++) k.box(0.28, th, s, k.c(WOOD), -s / 2 + 0.15 + i * 0.3, -th / 2, 0, { geo: lidG });
+  else if (g === 2) for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) k.box(0.71, th, 0.71, k.c(STONE), -1.125 + i * 0.75, -th / 2, -1.125 + j * 0.75, { stone: 1, geo: lidG });
 }
 
 // Все части одной детали (уже в мире)
@@ -93,7 +98,7 @@ export function pieceParts(p, ground) {
     if (g === 1) for (const [x, z] of [[-1.42, -1.42], [1.42, -1.42], [-1.42, 1.42], [1.42, 1.42]]) k.box(0.24, depth, 0.24, WOOD_D, x, -depth / 2 - 0.03, z);
     deck(k, g, 0.12);
   } else if (p.t === 'floor') {
-    deck(k, g, B.FL); k.box(s - 0.06, 0.03, s - 0.06, g === 1 ? WOOD_D : MORTAR, 0, -B.FL + (g === 1 ? 0.03 : 0.01), 0);
+    deck(k, g, B.FL);
   } else if (B.isWall(p.t)) {
     const odd = Math.abs(Math.round(p.r / (Math.PI / 2))) % 2;
     for (const [x0, x1, y0, y1] of wallRects(p.t)) fillRect(k, g, x0, x1, y0, y1, B.WT, odd);
@@ -110,15 +115,15 @@ export function pieceParts(p, ground) {
   } else if (p.t === 'stairs') {
     for (let i = 0; i < 10; i++) {
       const h = (i + 1) * 0.3, z = -s / 2 + 0.15 + i * 0.3;
-      k.box(1.4, h, 0.3, g === 1 ? k.c(WOOD) : k.c(STONE), 0, h / 2, z, { stone: g === 2 ? 1 : 0 });
+      k.box(1.4, h - 0.01, 0.3, g === 1 ? k.c(WOOD) : k.c(STONE), 0, h / 2 + 0.005, z, { stone: g === 2 ? 1 : 0 });
     }
   } else if (p.t === 'roof') {
-    const L = Math.hypot(s, B.RH), a = Math.atan2(B.RH, s), n = 5;
-    for (let i = 0; i < n; i++) {
-      const f = (i + 0.5) / n - 0.5, y = B.RH / 2 + f * B.RH + 0.08, z = f * s;
-      const col = g === 1 ? k.c(WOOD) : k.c(STONE);
-      k.box(s + 0.2, 0.12, L / n + 0.1, col, 0, y, z, { rx: -a, stone: g === 2 ? 1 : 0 });
-    }
+    // Доски внахлёст снизу вверх, как черепица: каждая чуть приподнята нижним краем. Раньше они лежали друг на друге
+    // в одной плоскости и мигали; ширина — ровно клетка, чтобы не наползать на соседний скат
+    const L = Math.hypot(s, B.RH), a = Math.atan2(B.RH, s), n = 6, col = () => g === 1 ? k.c(WOOD) : k.c(STONE), stone = g === 2 ? 1 : 0;
+    const on = (f, up) => [B.RH / 2 + f * B.RH + up * Math.cos(a), f * s - up * Math.sin(a)];   // точка на скате: доля длины и высота над ним
+    k.box(s - 0.04, 0.06, L, g === 1 ? WOOD_D : MORTAR, 0, ...on(0, 0.03), { rx: -a, stone });
+    for (let i = 0; i < n; i++) k.box(s, 0.05, L / n + 0.05, col(), 0, ...on((i + 0.5) / n - 0.5, 0.085), { rx: -a + 0.07, stone });
     // фронтон — треугольник по бокам (с обеих сторон), чтобы под скатом дом не светился насквозь
     for (const x of [-s / 2 + 0.02, s / 2 - 0.02]) for (const v of [[0, 0, -s / 2, 0, 0, s / 2, 0, B.RH, s / 2], [0, 0, -s / 2, 0, B.RH, s / 2, 0, 0, s / 2]]) {
       const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
