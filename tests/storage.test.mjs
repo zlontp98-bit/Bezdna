@@ -223,3 +223,27 @@ test('Гость топит печь хозяина: у обоих внутри 
   assert.equal(inBox(host.camp.mine[0], 'log'), 5);
   assert.ok(host.camp.mine[0].lit > 0 && guest.camp.objects[0].lit === host.camp.mine[0].lit);
 });
+
+test('Печь плавит железную руду в металл, пока горит дерево; в костёр руда не лезет', () => {
+  const h = hearth('furnace', { log: 10, iron_ore: 6 });
+  h.camp.fire(h.obj, true);
+  h.wait(8000);
+  h.camp.burn(h.obj);
+  assert.deepEqual(['log', 'coal', 'iron_ore', 'metal'].map((id) => inBox(h.obj, id)), [6, 4, 2, 4]);
+  h.wait(600000);
+  h.camp.burn(h.obj);
+  assert.deepEqual(['log', 'coal', 'iron_ore', 'metal', 'x'].map((id) => inBox(h.obj, id)), [0, 10, 0, 6, 0]);
+  const c = hearth('campfire', { log: 3, iron_ore: 2 });
+  assert.equal(inBox(c.obj, 'iron_ore'), 0);
+  assert.equal(c.inv.count('iron_ore'), 2);
+});
+
+test('Печь без места для металла гаснет, руда и дерево не пропадают', () => {
+  const h = hearth('furnace', {}), S = h.obj.slots;
+  S[0] = { id: 'log', n: 50 }; S[1] = { id: 'iron_ore', n: 50 }; S[2] = { id: 'coal', n: 1 };
+  for (let i = 3; i < 6; i++) S[i] = { id: 'log', n: 900 };
+  h.camp.fire(h.obj, true);
+  h.wait(10000);
+  h.camp.burn(h.obj);
+  assert.deepEqual([h.obj.lit, inBox(h.obj, 'iron_ore'), inBox(h.obj, 'log')], [0, 50, 2750]);
+});

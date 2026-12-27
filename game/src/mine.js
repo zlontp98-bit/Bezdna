@@ -1,9 +1,9 @@
-import { durability } from './inventory.js';
+import { durability, ITEMS } from './inventory.js';
 import * as THREE from '../vendor/three.min.js';
 import { propMaterial } from './flora.js';
 import { SWING } from './player.js';
 import { sfx } from './sound.js';
-import { objId, RULES } from './world.js';
+import { objId, rockRule } from './world.js';
 
 // Добыча камня. С киркой в руке у большого валуна — пять ударов: валун вздрагивает,
 // на последнем рассыпается, камни подлетают и летят в руки. Через 3–4 минуты по часам
@@ -37,7 +37,7 @@ export class Miner {
   }
   register(list) {
     for (const b of list) {
-      b.id = objId('rock', b.x, b.z); b.hp = RULES.boulder.hits(b.s); b.state = 'idle'; b.t = 0;
+      b.id = objId(b.ore || 'rock', b.x, b.z); b.hp = rockRule(b.id).hits(b.s); b.state = 'idle'; b.t = 0;
       this.byId.set(b.id, b);
       const k = Math.floor(b.x / CELL) + ',' + Math.floor(b.z / CELL);
       (this.cells.get(k) || this.cells.set(k, []).get(k)).push(b);
@@ -96,7 +96,7 @@ export class Miner {
       if ((b.state === 'idle' || b.state === 'shake') && this.inv.strikePick(pick, this.toast)) {
         b.state = 'shake'; b.t = 0; sfx('mine');
         if (!this.busy.includes(b)) this.busy.push(b);
-        if (--b.hp <= 0) { b.hp = RULES.boulder.hits(b.s); this.world.send({ type: 'mine', id: b.id, s: b.s }); }
+        if (--b.hp <= 0) { b.hp = rockRule(b.id).hits(b.s); this.world.send({ type: 'mine', id: b.id, s: b.s }); }
       }
     }
     if (want && this.target && this.cd <= 0 && this.inv.held && durability(this.inv.held)) {
@@ -119,11 +119,11 @@ export class Miner {
         this.place(b, 1 - k * k);
         if (k === 1) { b.state = 'gone'; this.place(b, 0); this.drop(b); }
       } else if (b.state === 'gone') {
-        if (now - b.at > RULES.boulder.respawnMs(b.id) && Math.hypot(b.x - pl.pos.x, b.z - pl.pos.z) > b.s + 1.5) { b.state = 'grow'; b.t = 0; }
+        if (now - b.at > rockRule(b.id).respawnMs(b.id) && Math.hypot(b.x - pl.pos.x, b.z - pl.pos.z) > b.s + 1.5) { b.state = 'grow'; b.t = 0; }
       } else if (b.state === 'grow') {
         const k = Math.min(1, b.t / GROW), e = 1 - (1 - k) ** 3;
         this.place(b, e);
-        if (k === 1) { b.state = 'idle'; b.hp = RULES.boulder.hits(b.s); b.solid.off = false; this.place(b, 1); this.busy.splice(n, 1); }
+        if (k === 1) { b.state = 'idle'; b.hp = rockRule(b.id).hits(b.s); b.solid.off = false; this.place(b, 1); this.busy.splice(n, 1); }
       }
     }
     if (this.flying.length || this.shown) {
@@ -146,13 +146,16 @@ export class Miner {
   drop(b) {
     const r = b.reward; b.reward = null;
     if (!r) return; // разбивал не я
-    const n = r.stone || 0, left = this.inv.add('stone', n);
-    this.toast(left === 0 ? `+${n} 🪨 Камень` : left < n ? `+${n - left} 🪨 — инвентарь полон` : 'Инвентарь полон');
+    const [[id, n]] = Object.entries(r), left = this.inv.add(id, n), { icon, name } = ITEMS[id];
+    this.toast(left === 0 ? `+${n} ${icon} ${name}` : left < n ? `+${n - left} ${icon} — инвентарь полон` : 'Инвентарь полон');
+    for (let i = 0; i < this.chips.count; i++) this.chips.setColorAt(i, _c.setHex(b.ore ? 0xc4703c : 0x878582)); // серые, как сам камень, или рыжие
+    this.chips.instanceColor.needsUpdate = true;
     for (let i = 0; i < Math.min(n, CHIPS * 2); i++) {
       const a = i * 1.7 + b.x;
       this.flying.push({ t: -i * 0.06, x: b.x, y: b.y + b.s * 0.4, z: b.z, vx: Math.cos(a) * 1.2, vz: Math.sin(a) * 1.2, rot: a });
     }
   }
 }
+const _c = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
