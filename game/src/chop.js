@@ -186,7 +186,7 @@ export class Woodcutter {
         if (k === 1) { t.state = 'gone'; this.place(t, 0, 0); this.drop(t); }
       } else if (t.state === 'gone') {
         // вырастает по общим часам мира — у всех игроков в один момент; не прямо на герое
-        if (this.world.now() - t.cutAt > RULES.tree.regrowMs(t.id) && Math.hypot(t.x - pl.pos.x, t.z - pl.pos.z) > 2.5) { t.state = 'grow'; t.t = 0; }
+        if (this.world.now() - t.cutAt > RULES.tree.regrowMs(t.id) && Math.hypot(t.x - pl.pos.x, t.z - pl.pos.z) > 2.5 && !this.covered?.(t)) { t.state = 'grow'; t.t = 0; }
       } else if (t.state === 'grow') {
         // саженец вытягивается из пенька с лёгким «пружинящим» перелётом
         const k = Math.min(1, t.t / GROW);

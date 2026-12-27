@@ -279,7 +279,7 @@ function cracks(k, n, w, y0, h, th, x = 0) {
 export function pieceParts(p, ground, all = []) {
   const k = new Kit(mat4(p.x, p.y, p.z, p.r), String(p.id || 'g')), g = p.g, s = B.S;
   if (p.t === 'fnd' || p.t === 'tfnd') {
-    const depth = p.y - (ground ? B.groundRange(p, ground).min : p.y - 2) + 0.4;
+    const G = ground ? B.groundRange(p, ground) : { min: p.y - 2 }, depth = G.hang ? Math.min(1.2, p.y - G.min + 0.15) : p.y - G.min + 0.4;
     // между соседними фундаментами боковину не видно
     const open = (x, z) => { const [dx, dz] = B.rot(x, z, p.r); return !all.some((q) => q.id !== p.id && B.isFnd(q.t) && Math.abs(q.y - p.y) < 0.02 && Math.abs(q.x - p.x) < 4 && Math.abs(q.z - p.z) < 4 && B.edgeOf(q, p.x + dx, p.z + dz)); };
     // столбик на общем углу фундаментов тоже один
