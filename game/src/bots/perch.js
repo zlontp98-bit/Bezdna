@@ -2,6 +2,7 @@
 // На дерево бот поднимается по коре (bark.js), дальше идёт по ветке ко входу; вниз — так же.
 import * as B from '../build/engine.js';
 import { uwGround } from '../underworld.js';
+import { solidObjectAt } from '../solids.js';
 import { footAt } from '../build/zones.js';
 import { hillSite, treeSite, rests, lane } from './sites.js';
 import { layout } from './house.js';
@@ -44,7 +45,11 @@ export const Perches = {
   land(H, x, z) {
     if (H?.lane) { const y = footAt(x, H.spot.y, z); return y > H.spot.y - 2.5 ? y : null; }
     const y = uwGround(x, z);
-    return y === null || this.nav.height(this.nav.cell(x, z)) > 1e8 ? null : y;
+    if (y === null) return null;
+    const N = this.nav, free = (i, j) => Math.abs(N.height(N.cell(x + i, z + j)) - y) < 1.6;
+    if (N.height(N.cell(x, z)) < 1e8) return y;
+    // метровая клетка задевает фундамент, а в самой точке пусто и рядом можно стоять
+    return !solidObjectAt(x, y + 0.5, z, 0, true) && !solidObjectAt(x, y + 1.2, z, 0, true) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some((q) => free(...q)) ? y : null;
   },
   // Стоит на своей ветке: у дома, в нём или на дорожке к нему
   aloft(b, p = b.av.pos) {

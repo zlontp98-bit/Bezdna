@@ -46,7 +46,7 @@ world.on((ev) => {
 });
 // игру закрыли на шесть часов: у всех готовые дома
 store.set('bezdna.bots', JSON.stringify({ v: 2, at: clock.t - 6 * 3600e3, list: {}, bases: {} }));
-const bots = new Bots({ world, store, player, trees, rocks, iron, cast: SERVERS[2].cast, rnd: seeded(5) });
+const bots = new Bots({ world, store, player, trees, rocks, iron, giants: grove.trees, cast: SERVERS[2].cast, rnd: seeded(5) });
 bots.pace = 1e9; bots.hero.dead = () => true; bots.seen = () => true;
 for (const c of bots.list) bots.quit(c, bots.wait(1e9));
 const run = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
@@ -71,7 +71,7 @@ test('До каждого дерева долины есть дорога, да�
 });
 
 test('Долинная дорога не идёт сквозь дома', () => {
-  for (const H of bots.bases) for (const q of world.auth.base.pieces) if (q.t === 'fnd' && q.by === H.id) assert.ok(bots.nav.height(bots.nav.cell(q.x, q.z)) > 1e8, H.name);
+  for (const H of bots.bases) if (!H.lane) for (const q of world.auth.base.pieces) if (q.t === 'fnd' && q.by === H.id) assert.ok(bots.nav.height(bots.nav.cell(q.x, q.z)) > 1e8, H.name);
 });
 
 test('Дома на бота напали снаружи: выходит через дверь, а не лезет в стену', () => {
@@ -118,5 +118,18 @@ test('Вдали от игрока бот тоже не проходит скв�
     bots.place(b, ...room);
     const q = far(b, bots.walk(b, x, z, 6), 60);
     assert.ok(q.done && !q.crossed && !bots.within(b), `${H.house}: из дома ${JSON.stringify(q)}`);
+  }
+});
+
+test('Скалолаз залезает к своему дому на ветке, заходит, выходит и слезает на землю', () => {
+  const b = bots.list.find((q) => q.trait === 'climber'), H = b.home, t = grove.trees[H.spot.tree], [x, , z] = bots.porch(b);
+  assert.ok(H.lane && bots.indoors(b).ok);
+  for (const near of [true, false]) {
+    const at = () => (near ? b.av.pos : { x: UW.CX, y: UW.Y0 + 300, z: UW.CZ });
+    bots.place(b, t.x + 16, uwGround(t.x + 16, t.z), t.z);
+    assert.ok(live(b, bots.walk(b, x, z, 2), 200, at).done && bots.aloft(b), 'залез');
+    let inside = false;
+    assert.ok(live(b, bots.inside(b, function* () { inside = bots.within(b); }), 60, at).done && inside && !bots.within(b), 'зашёл и вышел');
+    assert.ok(live(b, bots.dismount(b), 120, at).done && b.av.pos.y < t.y + 3, 'слез');
   }
 });
