@@ -240,9 +240,7 @@
 }
 @media (max-width: 735px) {
   #hud #stBar {
-    top: max(71px, calc(env(safe-area-inset-top) + 61px)) !important;
-    right: 20px !important;
-    width: 130px;
+    width: 110px;
   }
   #hud #bInfo {
     max-width: calc(100vw - 226px);
