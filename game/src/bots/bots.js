@@ -43,18 +43,18 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // clumsy — как часто ошибается: срывается, хватает не тот инструмент, ставит не ту стену. nosy — чужих не сторонится и сам нападает,
 // brave — смелость: 0 — всегда убегает, 1 — дерётся до конца. raid — водит ли в рейды и как часто, spear — делает себе копьё (остальные дерутся топором)
 export const TRAITS = {
-  builder: { name: 'строитель', houses: ['hall', 'manor', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.12, trip: 0.01, stock: 300, clumsy: 0.4, brave: 0.55 },
-  gatherer: { name: 'собиратель', houses: ['quad', 'hall', 'post'], tier: 2, lock: true, carry: 24, roam: 0.14, trip: 0.035, stock: 500, clumsy: 0.6, brave: 0.45 },
-  raider: { name: 'задира', houses: ['fort', 'quad'], tier: 2, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 300, clumsy: 1, nosy: true, brave: 1, raid: 1, spear: true, bow: true },
-  loner: { name: 'одиночка', houses: ['bunker', 'nook', 'den'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7, raid: 0.5, spear: true, bow: true },
-  coward: { name: 'трусишка', houses: ['bunker', 'fort'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.08, trip: 0.01, stock: 250, clumsy: 0.9, brave: 0 },
-  climber: { name: 'скалолаз', houses: ['den', 'nook', 'post'], tier: 1, lock: true, carry: 12, roam: 0.4, trip: 0.07, stock: 200, clumsy: 0.4, brave: 0.5, spear: true },
-  tower: { name: 'башенник', houses: ['post', 'keep'], tier: 2, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4, spear: true },
+  builder: { name: 'строитель', houses: ['hall', 'manor', 'keep', 'villa'], tier: 3, bars: true, lock: true, carry: 18, roam: 0.12, trip: 0.01, stock: 300, clumsy: 0.4, brave: 0.55 },
+  gatherer: { name: 'собиратель', houses: ['quad', 'hall', 'post', 'cottage'], tier: 2, lock: true, carry: 24, roam: 0.14, trip: 0.035, stock: 500, clumsy: 0.6, brave: 0.45 },
+  raider: { name: 'задира', houses: ['fort', 'quad', 'star'], tier: 2, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 300, clumsy: 1, nosy: true, brave: 1, raid: 1, spear: true, bow: true },
+  loner: { name: 'одиночка', houses: ['bunker', 'nook', 'den', 'star'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7, raid: 0.5, spear: true, bow: true },
+  coward: { name: 'трусишка', houses: ['bunker', 'fort', 'star'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.08, trip: 0.01, stock: 250, clumsy: 0.9, brave: 0 },
+  climber: { name: 'скалолаз', houses: ['den', 'nook', 'post', 'cottage'], tier: 1, lock: true, carry: 12, roam: 0.4, trip: 0.07, stock: 200, clumsy: 0.4, brave: 0.5, spear: true },
+  tower: { name: 'башенник', houses: ['post', 'keep'], tier: 3, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4, spear: true },
 };
-const TEAM_HOUSES = { 2: ['hall', 'post', 'fort'], 3: ['manor', 'keep', 'fort'] };
+const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep', 'fort', 'villa'] };
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
-const RESERVE = [0, 20, 40, 60], PORTION = 90;
+const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
 const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
@@ -174,7 +174,7 @@ export class Bots {
   }
   // верх фундаментов: как у стоящих, а у нового дома — по самой высокой земле под ним
   floorOf(H) {
-    const { x, z, r } = H.spot, old = this.world.auth.base.pieces.find((p) => p.t === 'fnd' && p.by === H.id && dist(p, H.spot) < 14);
+    const { x, z, r } = H.spot, old = this.world.auth.base.pieces.find((p) => B.isFnd(p.t) && p.by === H.id && dist(p, H.spot) < 14);
     if (old) return old.y;
     let y = -1e9;
     const [w, d] = layout(H.house).half;
@@ -732,7 +732,7 @@ export class Bots {
     }
     if (s.stage && this.saving(b, s)) return;   // пока шёл, запас могли украсть или потратить
     yield* this.swing(b, 'hammer', t, s.g || s.what ? 2 : 1);
-    if (s.p && B.isWall(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log >= stepCost(s).log * 2) yield* this.blunder(b, s);
+    if (s.p && ['wall', 'doorway', 'window'].includes(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log >= stepCost(s).log * 2) yield* this.blunder(b, s);
     if (!this.apply(b, s)) { if (++b.home.denials > 4) this.settle(b); yield* this.wait(3); } else b.home.denials = 0;
   }
   // Поставил не ту деталь: посмотрел, сломал, поставит как надо

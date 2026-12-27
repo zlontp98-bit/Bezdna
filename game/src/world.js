@@ -63,6 +63,8 @@ export const RULES = {
     campfire: { name:'Костёр', cat:'camp', cost:{ log:5, stone:3 } },
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
+    lock: { name:'Замок', cat:'build', cost: B.ADDONS.lock.cost },
+    heart: { name:'Сердце лагеря', cat:'build', cost: B.cost('heart') },
     axe: { name:'Топор', cat:'tool', cost:{ stone:3 } },
     gear:    { name: 'Шестерёнка', cat: 'parts', cost: { glub: 6, metal: 3 } },
     ration:  { name: 'Походный паёк', cat: 'food', cost: { berry: 2, shroom: 1 } },
@@ -388,8 +390,9 @@ class LocalAuthority {
       if (why) return deny(why);
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
+      if (p.t === 'hatch') p.door = { open: true };   // крышка люка
       all.push(p);
-      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t) });
+      return done({ type: 'bPlaced', piece: B.pack(p), cost: ev.item && RULES.recipes[p.t] ? { [p.t]: 1 } : B.cost(p.t) });
     }
     const p = find(ev.id);
     if (!p) return deny('Детали уже нет');
@@ -432,7 +435,7 @@ class LocalAuthority {
     }
     if (ev.type === 'bUpgrade') {
       const g = ev.g | 0;
-      if (p.t === 'heart' || g <= p.g || g > 2) return;
+      if (p.t === 'heart' || g <= p.g || !B.TIERS[g]) return;
       p.g = g;
       if (p.hp) delete p.hp.body; // новая ступень — новая стена
       if (p.hp && !Object.keys(p.hp).length) delete p.hp;
@@ -440,9 +443,7 @@ class LocalAuthority {
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
       const A = B.ADDONS[ev.what];
-      if (ev.what === 'door' && (p.t !== 'doorway' || p.door)) return deny('Сюда дверь не встанет');
-      if (ev.what === 'bars' && (p.t !== 'window' || p.bars)) return deny('Сюда решётка не встанет');
-      if (ev.what === 'lock' && (!p.door || p.door.lock)) return deny('Замок ставится на дверь');
+      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
       if (ev.what === 'door') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }

@@ -26,6 +26,7 @@ const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false, why: 'с�
 export function barrier(w, who) {
   if (!w) return 0;
   const blows = (part) => { const d = B.hitDamage(w, part, TOOL); return d ? Math.ceil(B.partHp(w, part) / d) : Infinity; };
+  if (w.t === 'arch') return 0;
   if (w.t === 'doorway') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
   return (w.bars ? blows('bars') : 0) + blows('body');
 }
@@ -40,8 +41,8 @@ export function charges(w, who) {
 // have — сколько зарядов у отряда: не хватает на всю дорогу — ищем ту, где справится топор.
 // ground(x, z) — земля снаружи, null — туда не подойти
 export function breach(all, box, who, ground, have = 0) {
-  const cells = all.filter((p) => p.t === 'fnd' && flat(p, box) < 30), walls = all.filter((p) => B.isWall(p.t));
-  const inside = (c, p) => { const [x, z] = B.rot(p.x - c.x, p.z - c.z, -c.r); return Math.abs(x) <= B.S / 2 && Math.abs(z) <= B.S / 2 && Math.abs(p.y - c.y) < 0.6; };
+  const cells = all.filter((p) => B.isFnd(p.t) && flat(p, box) < 30), walls = all.filter((p) => B.isWall(p.t));
+  const inside = (c, p) => B.inCell(c, p.x, p.z) && Math.abs(p.y - c.y) < 0.6;
   const goal = cells.find((c) => inside(c, box));
   if (!goal) return null;
   // от сундука наружу: ближайшая клетка, пока не выйдем из дома
@@ -52,11 +53,11 @@ export function breach(all, box, who, ground, have = 0) {
     for (const [q, v] of cost) if (!done.has(q) && v < Infinity && (!c || v < cost.get(c))) c = q;
     if (!c || (best && cost.get(c) >= best.hits)) break;
     done.add(c);
-    const mess = all.some((p) => (p.t === 'heart' || p.t === 'stairs') && inside(c, p)) ? 80 : 0;   // мебель на дороге
+    const mess = all.some((p) => (p.t === 'heart' || B.isStairs(p.t)) && inside(c, p)) ? 80 : 0;   // мебель на дороге
     for (const e of B.edges(c)) {
       const far = { x: e.x * 2 - c.x, z: e.z * 2 - c.z }, w = walls.find((q) => Math.abs(q.y - c.y) < 0.3 && flat(q, e) < 0.3), cut = barrier(w, who), n0 = have && cut ? charges(w, who) : 0;
       const boom = n0 > 0 && n0 <= have && n0 * BANG < cut ? n0 : 0, v = cost.get(c) + mess + 1 + (boom ? boom * BANG : cut);
-      const n = cells.find((q) => flat(q, far) < 0.4 && Math.abs(q.y - c.y) < 0.4), at = [e.x, c.y, e.z];
+      const n = cells.find((q) => q !== c && Math.abs(q.y - c.y) < 0.4 && B.edgeOf(q, e.x, e.z)), at = [e.x, c.y, e.z];
       if (n) { if (v < (cost.get(n) ?? Infinity)) { cost.set(n, v); next.set(n, { at, to: c, boom }); } continue; }
       if (cells.some((q) => Math.hypot(q.x - far.x, q.z - far.z) < 1.6) || !(v < (best?.hits ?? Infinity))) continue;
       const x = e.x + (e.x - c.x) * 1.15, z = e.z + (e.z - c.z) * 1.15, y = ground(x, z);
@@ -95,7 +96,7 @@ export const Raids = {
     for (const o of this.world.auth.camp.objects) {
       if (o.kind !== 'stash' || o.by !== id || !uwInside(o.x, o.z, o.y + 1) || !this.wealth(o)) continue;
       let P = breach(all, o, b.home.id, ground, have);
-      if (!P) { const y = ground(o.x + 1.2, o.z); if (all.some((p) => p.t === 'fnd' && flat(p, o) < 2.2) || y === null || Math.abs(y - o.y) > 1) continue; P = { hits: 0, out: [o.x + 1.2, y, o.z], steps: [] }; }
+      if (!P) { const y = ground(o.x + 1.2, o.z); if (all.some((p) => B.isFnd(p.t) && flat(p, o) < 2.2) || y === null || Math.abs(y - o.y) > 1) continue; P = { hits: 0, out: [o.x + 1.2, y, o.z], steps: [] }; }
       const gain = Math.min(300, this.wealth(o)) / (P.hits / 2 + 60);
       if (P.hits < HARD && (!best || gain > best.gain)) best = { ...P, box: o, gain, loot: this.wealth(o) };
     }
