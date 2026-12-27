@@ -33,6 +33,7 @@ export class Nav {
     if (g > y + 0.6) return FAR;
     for (const [a, b] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]])
       if (solidObjectAt(x + a, y + 0.9, z + b, 0, true)) return FAR;
+    if (solidObjectAt(x, y + 1.35, z, 0, true)) return FAR;   // под корнем или аркой не хватает высоты
     const kx = (x / 8) | 0, kz = (z / 8) | 0;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
       for (const c of this.cells.get(kx + i + ',' + (kz + j)) || []) {
