@@ -336,3 +336,27 @@ test('Герой бегает и прыгает по храму наугад и 
     }
   }
 });
+
+// Подойти к стене, схватиться и лезть вверх. Возвращает высоту над полом храма.
+function climbUp(x, z, yaw, seconds) {
+  reset(UW.CX + x, groundAt(UW.CX + x, UW.CZ + z, floor), UW.CZ + z);
+  for (let i = 0; i < 20; i++) tick({ my: 1 }, yaw);
+  let top = -9;
+  for (let i = 0; i < seconds * 30; i++) {
+    player.hp = player.st = 100;
+    tick({ my: 1, grab: !player.climbing && !player.mantle && i % 10 === 0 }, yaw);
+    top = Math.max(top, p.y - floor);
+  }
+  return top;
+}
+test('По стене храма можно залезть снаружи на третий этаж, а сквозь потолок изнутри нельзя', () => {
+  assert.ok(climbUp(-30.6, -34, Math.PI, 14) > 14, 'снаружи ' + (p.y - floor));
+  // Изнутри: глухая стена под целым перекрытием и стена запертой тайной комнаты.
+  for (const [x, z, yaw] of [
+    [-30, -12, Math.PI / 2],
+    [22.5, 27, -Math.PI / 2],
+  ]) {
+    const top = climbUp(x, z, yaw, 6);
+    assert.ok(top > 4 && top < 6.4, 'сквозь потолок ' + JSON.stringify([x, z, top]));
+  }
+});
