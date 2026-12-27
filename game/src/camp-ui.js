@@ -4,6 +4,7 @@ import { bindDrag } from './drag.js';
 import { CATS } from './craft.js';
 import { RULES } from './world.js';
 import { DEPLOY, remaining } from './survival.js';
+import { SWING } from './player.js';
 import { FIRE } from './storage.js';
 import { UW } from './underworld.js';
 
@@ -44,6 +45,11 @@ export class CampUI {
     survival.onAnswer = (out) => this.changed(out);
     survival.world.on((ev) => {
       if (ev.type === 'camp' && ev.by !== survival.world.me) this.changed(ev);
+      if (ev.type !== 'camp' || ev.op !== 'hit' || !ev.obj) return;
+      const p = view.player.pos, mine = ev.by === survival.world.me;
+      if (Math.hypot(ev.obj.x - p.x, ev.obj.y - p.y, ev.obj.z - p.z) < 25 && !ev.why) sfx(ev.gone ? 'barrelBreak' : 'chop', mine ? 0.8 : 0.4);
+      if (mine) { if (ev.gone || ev.why) toast(ev.why ? '⛔ ' + ev.why : '💥 Спальник сломан' + (ev.obj.who ? ': ' + ev.obj.who + ' больше не возродится дома' : '')); }
+      else if (ev.gone && survival.isMine(ev.obj)) toast('⚠️ Твой спальник сломали!');
     });
     const cell = (b) => ({ bag: b.dataset.put === 'true', i: +b.dataset.i });
     bindDrag({
@@ -212,6 +218,15 @@ export class CampUI {
     sfx('page');
     this.recipes(this.inv.wornPick >= 0 ? 'repair' : this.selected);
   }
+  // Чужой спальник ломают: кнопку держат или нажимают
+  strike(dt, want) {
+    const t = this.view.target, pl = this.view.player;
+    this.cd = (this.cd || 0) - dt;
+    if (!want || this.cd > 0 || t?.kind !== 'bedroll' || t === this.view.spot || this.survival.isMine(t) || this.survival.waiting) return;
+    this.cd = SWING + 0.1; pl.swingT = SWING;
+    pl.facing = Math.atan2(t.x - pl.pos.x, t.z - pl.pos.z);
+    this.survival.ask({ op: 'hit', id: t.id, tool: this.inv.held?.id });
+  }
   interact() {
     const t = this.view.target;
     if (!t) return;
@@ -220,7 +235,6 @@ export class CampUI {
       this.survival.place(t, t.kind);
     } else if (t.kind === 'bedroll') {
       if (this.survival.isMine(t)) this.rename(t);
-      else this.toast('Чужой спальник. Возродиться на нём может только хозяин');
     }
     else if (t.kind === 'bench') this.workbench(t);
     else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
