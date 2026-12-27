@@ -67,6 +67,9 @@ export const RULES = {
     pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 2 } },
     charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 }, study: true },
     spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 2, stone: 1 } },
+    // арбалет: дерево, металл и хлопок на тетиву; n — сколько штук выходит за раз
+    crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 } },
+    bolt:    { name: 'Болты', cat: 'weapon', cost: { log: 1, stone: 1 }, n: 3 },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
