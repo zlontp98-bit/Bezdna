@@ -124,7 +124,7 @@ test('Яйца собираются по одному, при полном рю�
 });
 
 test('Синее яйцо съедобно, а рисунок лежит на месте', () => {
-  assert.ok(FOOD.blue_egg.hp > 0);
+  assert.ok(FOOD.blue_egg.fx[0] > 1);
   assert.ok(existsSync(new URL('../game/assets/items/blue_egg.svg', import.meta.url)));
   assert.match(withIcons(ITEMS.blue_egg.icon), /blue_egg\.svg/);
 });

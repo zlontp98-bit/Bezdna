@@ -9,7 +9,7 @@ const costLine = (cost, inv) => Object.entries(cost).map(([id,n]) =>
 const nodeName = (id) => ITEMS[id].name;
 const HUB = [50, 50];
 // кольца паутины — только рисунок, порядок изучения задают ветки
-const RINGS = [['spear', 'hammer', 'stash', 'furnace', 'bedroll', 'campfire', 'axe'], ['crossbow', 'hammer', 'bars', 'backpack', 'gear', 'bedroll', 'molotov', 'pickaxe']];
+const RINGS = [['rod', 'crossbow', 'molotov', 'charge', 'backpack', 'spyglass']];
 const thread = (a, b, cls) => {
   // нить чуть провисает к центру
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, k = cls === 'ring' ? 0.14 : 0;
@@ -112,13 +112,13 @@ export class Workshop {
       for (const p of WEB[q].from) lines.push(thread(at(p), at(q), opened(p, known) ? state(q) : 'shut'));
     }
     const node = (q) => `<button data-node="${q}" class="node ${state(q)}" aria-pressed="${q === id}" style="left:${at(q)[0]}%;top:${at(q)[1]}%"><i>${iconHtml(q)}</i><span>${nodeName(q)}</span></button>`;
-    const done = opened(id, known), near = inv.free || reachable(id, known), poor = s && !inv.canPay(s.cost);
-    const label = !s ? 'Открыто сразу' : done ? '✓ Изучено' : !near ? 'Сначала: ' + nodeName(WEB[id].from[0]).toLowerCase() : s.level > level ? 'Нужен зал гильдии' : poor ? 'Не хватает Глуба' : 'Изучить';
+    const done = opened(id, known), near = inv.free || reachable(id, known), poor = !inv.canPay(s.cost);
+    const label = done ? '✓ Изучено' : !near ? 'Сначала: ' + nodeName(WEB[id].from[0]).toLowerCase() : s.level > level ? 'Нужен зал гильдии' : poor ? 'Не хватает Глуба' : 'Изучить';
     this.list.innerHTML = `<div class="threads"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.join('')}</svg>
       <div class="hub">${iconHtml('bench')}</div>${ids.map(node).join('')}</div>
       <article><div class="seal">${iconHtml(id)}</div><div><b>${nodeName(id)}</b><p>${ITEMS[id].tip}</p>
-      <div class="price">${s && !done ? (inv.free ? 'Бесплатно' : costLine(s.cost, inv)) : ''}</div></div>
-      <button data-id="${id}" ${s && !done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
-    dialog.querySelector('footer').textContent = message || 'Сложные вещи сперва изучи, простые уже есть в крафте. Платишь один раз, Глубом.';
+      <div class="price">${!done ? (inv.free ? 'Бесплатно' : costLine(s.cost, inv)) : ''}</div></div>
+      <button data-id="${id}" ${!done && near && s.level <= level && !poor ? '' : 'disabled'}>${label}</button></article>`;
+    dialog.querySelector('footer').textContent = message || 'Здесь только сложные вещи, остальные уже есть в крафте. Платишь один раз, Глубом.';
   }
 }

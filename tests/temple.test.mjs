@@ -138,6 +138,7 @@ test('Тайная комната: без ключа закрыта, ключ т
   const all = secretLoot(() => 0),
     poor = secretLoot(() => 0.99);
   assert.ok(all.charge && poor.glub && !poor.charge);
+  assert.ok(all.crossbow && all.bolt && all.firebolt && !poor.crossbow && !poor.bolt);
 });
 test('Луч смертелен на любой высоте, а добыча, печати и двери от него в стороне', () => {
   const dot = (x, y, z) => ({ x: UW.CX + x, y: floor + y, z: UW.CZ + z });
