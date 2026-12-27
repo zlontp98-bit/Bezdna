@@ -189,36 +189,6 @@
 #hud #depthBox {
   min-width: 120px;
 }
-#hud:has(#bUi.on) #trail {
-  left: max(14px, env(safe-area-inset-left));
-  right: auto;
-  top: max(155px, calc(env(safe-area-inset-top) + 145px));
-  width: 44px;
-  padding: 5px;
-  transform: none;
-}
-#hud:has(#bUi.on) #trail svg {
-  display: block;
-}
-#hud:has(#bUi.on) #trail span {
-  display: none;
-}
-#hud:has(#bUi.on):has(#lift.show) #trail {
-  top: max(205px, calc(env(safe-area-inset-top) + 195px));
-}
-@media (min-width: 1021px) {
-  #hud:has(#bUi.on) #trail {
-    left: auto;
-    right: 110px;
-    top: 24px;
-  }
-}
-#hud #bInfo {
-  max-width: min(420px, 55vw);
-}
-#hud #bBar button {
-  touch-action: pan-x;
-}
 @media (max-width: 1020px) {
   #hud #hpBox {
     left: max(14px, env(safe-area-inset-left)) !important;
@@ -242,36 +212,8 @@
   #hud #stBar {
     width: 110px;
   }
-  #hud #bInfo {
-    max-width: calc(100vw - 226px);
-    width: 340px;
-    left: 55%;
-    font-size: 12px;
-    padding: 5px;
-  }
-  #hud #bBar {
-    max-width: calc(100vw - 310px);
-    left: 42%;
-  }
-  #hud #bBar button {
-    width: 50px;
-  }
 }
 @media (max-width: 580px) {
-  #hud #bBar {
-    left: 16px;
-    bottom: 104px;
-    max-width: calc(100vw - 202px);
-    transform: none;
-  }
-  #hud #bInfo {
-    left: auto;
-    right: 72px;
-    width: calc(100vw - 218px);
-    max-width: initial;
-    transform: none;
-    font-size: 11px;
-  }
   #hud #bRot {
     top: 29%;
     right: 20px;

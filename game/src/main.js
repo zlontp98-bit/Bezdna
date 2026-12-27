@@ -1548,6 +1548,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyJ' && !expedition.badge.hidden && $('panel').hidden) expedition.open();
   if (e.code === 'KeyV') $('view').click();
   if (e.code === 'KeyM' && gameMap) gameMap.toggle();
+  if (e.code === 'KeyQ' && !e.repeat && base?.on) base.menu.show(!base.menu.open);
   if (e.code === 'KeyR' && !e.repeat && bow?.up && bow.both) bow.swap();
   if (e.code === 'KeyC' && craft) toggleCraft();
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); $('bagBtn').click(); }
