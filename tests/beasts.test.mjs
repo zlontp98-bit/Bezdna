@@ -50,7 +50,7 @@ test('Добыча: мясо, кожа и кости с каждого звер�
   assert.equal(g.inv.count('meat'), 12);
 });
 
-test('Мясо жарится на костре, жареное лечит лучше сырого', () => {
+test('Мясо жарится на костре, жареное помогает лучше сырого', () => {
   assert.equal(cooks('meat'), 'fried_meat');
   assert.ok(FOOD.fried_meat.fx[0] * FOOD.fried_meat.fx[1] > FOOD.meat.fx[0] * FOOD.meat.fx[1]);
 });

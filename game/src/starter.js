@@ -8,6 +8,7 @@ import { groundAt, rockAt, climbRockAt, addCyl, addBox, removeSolid } from './so
 import { TUNNELS, tunC, LAKE } from './terrain.js';
 import { caveProgress } from './cave.js';
 import { ITEMS, RETIRED } from './inventory.js';
+import { FINDS, findBow } from './finds.js';
 import { ST } from './player.js';
 import { U, GLOW_N } from './shaders.js';
 import { loadGLB } from './glb.js';
@@ -375,7 +376,7 @@ export class Starter {
   }
   // что лежит в рюкзаке: записываем при первом открытии, до того как вещи попадут в инвентарь
   roll(id) {
-    if (id === 'lake') return { ration: 1, berry: 4, metal: 3 };
+    if (id === 'lake') return { potion: 1, ration: 1, berry: 4, metal: 3 };
     const pick = (list) => {
       let r = Math.random() * list.reduce((sum, [w]) => sum + w, 0);
       return list.find(([w]) => (r -= w) < 0) || list[0];
@@ -383,7 +384,8 @@ export class Starter {
     const a = pick(PACK), out = { ...a[1], metal: 2 + Math.floor(Math.random() * 4) }; // куски металла есть у каждых костей
     if (Math.random() < SECOND) Object.assign(out, pick(PACK.filter((x) => x !== a))[1]);
     if (id.startsWith('valley-')) out.glub = (out.glub || 0) + 2;
-    return out;
+    if (Math.random() < FINDS.potion) out.potion = 1;
+    return Object.assign(out, findBow(FINDS.bones));
   }
   refreshPack(r, now) {
     const st = this.S.rem[r.id];
