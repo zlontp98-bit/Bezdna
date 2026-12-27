@@ -75,11 +75,17 @@
 }
 
 /* окно после обновления (updated.js) */
-#updatedDialog { width:min(380px,90vw); border-radius:19px; padding:22px; text-align:center; color:#fff2cf; border:1px solid #efc890;
+#updatedDialog { width:min(460px,90vw); border-radius:19px; padding:22px; text-align:center; color:#fff2cf; border:1px solid #efc890;
   background:linear-gradient(145deg,#453657,#211e39); box-shadow:0 12px 40px #1b112cc9; font:16px/1.4 system-ui,sans-serif; }
+#updatedDialog[open] { display:flex; flex-direction:column; max-height:92vh; }
 #updatedDialog::backdrop { background:#15102895; }
 #updatedDialog h2 { margin:0; font:700 27px Georgia,serif; }
 #updatedDialog p { margin:10px 0 6px; }
+#updatedDialog .updNews { outline:none; min-height:0; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; margin:8px 0 10px; text-align:left; }
+#updatedDialog .updNews[hidden] { display:none; }
+#updatedDialog h3 { margin:0 0 6px; font-size:13px; letter-spacing:.1em; text-transform:uppercase; opacity:.8; }
+#updatedDialog ul { margin:0; padding-left:20px; display:grid; gap:6px; }
+#updatedDialog li::marker { color:#ffda83; }
 #updatedDialog small { font-size:13px; opacity:.65; }
-#updatedDialog button { display:block; width:100%; height:48px; margin-top:16px; border-radius:10px; font-size:17px; font-weight:700; color:#452419;
+#updatedDialog button { flex:none; width:100%; height:48px; margin-top:16px; border-radius:10px; font-size:17px; font-weight:700; color:#452419;
   background:linear-gradient(176deg,#fff1b1,#ffda83 42%,#eda547); }
