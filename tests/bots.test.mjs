@@ -290,6 +290,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   a.raidAt = 1e15; bots.raids = true;
   // рейд, пока хозяин не мешает
   bots.siege = () => {}; v.home.pause = 1e15;
+  bots.quit(v, (function* () { for (;;) yield; })());   // хозяин стоит: идя домой, он сам открыл бы двери грабителям
   const before = sum(), P = bots.prize(a, v.home.id);
   assert.ok(P.loot > 20);
   bots.place(a, ...P.out); bots.quit(a, (function* () {})());
@@ -303,6 +304,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   const doors = () => bots.near(v).filter((p) => p.by === v.home.id && p.t === 'doorway' && p.door).length, broken = doors();
   assert.ok(broken < v.home.entry.way.length);
   // хозяин ставит двери обратно и чинит побитое
+  bots.quit(v, (function* () {})());
   bots.siege = siege; v.home.pause = 0; v.inv.log += 60; v.inv.stone += 60;
   const w = bots.near(v).find((p) => p.by === v.home.id && p.t === 'wall'); w.hp = { body: 9 }; w.hitAt = now() - 1e6;
   g.live(bots, 300);
