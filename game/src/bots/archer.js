@@ -130,7 +130,7 @@ export const Archers = {
   loose(b, foe) {
     const p = b.av.pos, q = foe.av.pos, hero = foe === this.hero, o = { x: p.x, y: p.y + 1.15, z: p.z };
     const T = Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) / BOW.speed, u = hero ? this.player.vel : foe.av.vel, lead = T * this.rnd();   // упреждение берёт на глаз
-    const v = { x: q.x + (u?.x || 0) * lead - o.x, y: q.y + (hero && this.player.sneaking ? 0.55 : 0.8) + BOW.g * T * T / 2 - o.y, z: q.z + (u?.z || 0) * lead - o.z };
+    const v = { x: q.x + (u?.x || 0) * lead - o.x, y: q.y + (foe.beast?.K.aim ?? (hero && this.player.sneaking ? 0.55 : 0.8)) + BOW.g * T * T / 2 - o.y, z: q.z + (u?.z || 0) * lead - o.z };
     const l = Math.hypot(v.x, v.y, v.z) || 1, miss = l * (0.008 + 0.014 * b.T.clumsy), off = () => (this.rnd() + this.rnd() - 1) * 2 * miss;
     v.x += off(); v.y += off() * 0.6; v.z += off();
     for (const k in v) v[k] *= BOW.speed / l;
@@ -150,6 +150,7 @@ export const Archers = {
       if (!this.hero.dead()) add(this.hero, this.player.sneaking ? 1 : MAN.y1);
       const web = b.war?.foe;   // паук ниже человека, целятся чуть выше спины
       if (web?.spider && web.hp > 0) list.push({ x: web.av.pos.x, y: web.av.pos.y, z: web.av.pos.z, y0: -0.4, y1: 0.95, r: 0.65, head: 9, c: web });
+      if (web?.beast && web.hp > 0) list.push(...web.marks().map((m) => ({ ...m, c: web })));
       const hit = fly(s.o, s.v, DT, blocked, list);
       if (!hit) return (s.t += DT) < BOW.far / BOW.speed;
       if (hit.stop) return false;
