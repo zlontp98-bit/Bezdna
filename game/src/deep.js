@@ -10,6 +10,7 @@ import { SWING } from './player.js';
 import { sfx } from './sound.js';
 import { objId, RULES } from './world.js';
 import { stoneTint } from './flora.js';
+import { planIronCave } from './iron.js';
 import { PLAN2 } from './minegen/cave2.js';
 const NO_TRIS = new Float32Array(0); // верх отдельно не передаём: всё тело — в full
 
@@ -375,7 +376,7 @@ export function planDeep(boulders = [], cave = null) {
   // фиолетовых и жёлтых в шахте нет (23.12): они растут только в пещерах — см. planCave
   if (cave) planCave(cave, out, colliders, mulberry32(SEED + 77));
   for (const k of BIGCRYSTAL) for (const o of out[k]) colliders.push({ x: o.x, z: o.z, r: 0.22 * o.s, y0: o.y - 0.4, y1: o.y + 1.1 * o.s });
-  return { lists: out, rocks, colliders, cave: planCave.stats || null };
+  return { lists: out, rocks, colliders, iron: planCave.iron || [], cave: planCave.stats || null };
 }
 
 // ---------- кристаллы в большой пещере (cave2.js) ----------
@@ -499,7 +500,8 @@ function planCave(W, out, colliders, rnd) {
     out.gcrystal.push({ x: q.x, y: q.t - 0.03, z: q.z, s: 0.45 + rnd() * 0.15, rot: rnd() * TAU, tilt: (rnd() - 0.5) * 0.3, hue: rnd(), kk: 1, where: 'top', h: q.h });
     topN++;
   }
-  planCave.stats = { clusters: nCl, ceil: ceilN, top: topN };
+  planCave.iron = planIronCave({ F, floor, flatAt, free, used, inPit, inBox, spots, slick: W.slickNear });
+  planCave.stats = { iron: planCave.iron.length, clusters: nCl, ceil: ceilN, top: topN };
 }
 
 // ---------- цвета ----------

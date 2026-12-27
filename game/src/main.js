@@ -21,6 +21,7 @@ import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
 import { Workshop } from './workshop-ui.js';
 import { Salvage } from './salvage.js';
+import { buildIron, ironGeo, planIronHills } from './iron.js';
 import { Survival } from './survival.js';
 import { CampView } from './camp-view.js';
 import { CampUI } from './camp-ui.js';
@@ -224,6 +225,12 @@ async function build() {
   { const t0 = performance.now(); deepPlan = planDeep(flora.boulders, buildMines.world);   // + кристаллы в большой пещере (по её полю)
     console.log('> глубина', Math.round(performance.now() - t0), 'мс', JSON.stringify(Object.fromEntries(Object.entries(deepPlan.lists).map(([k, l]) => [k, l.length]))), JSON.stringify(deepPlan.cave)); }
   flora.boulders.push(...deepRocks(scene, deepPlan, flora.rockGeo, propMaterial()));   // серые камни глубины — обычные валуны под кирку
+  // железная руда: в пещерах и на нижних склонах гор (в долине её ставит plantValley)
+  { flora.geos.iron = ironGeo(flora.rockGeo);
+    const cave = buildIron(scene, deepPlan.iron, flora.geos.iron, flora.rockGeo, propMaterial());
+    const hills = buildIron(scene, planIronHills(flora.trees), flora.geos.iron, flora.rockGeo, propMaterial(), 400);
+    underObjs.push(...cave.meshes);
+    flora.boulders.push(...cave.records, ...hills.records); }
   await loadStep(60, 'Разбиваем лагерь…');
   const camp = buildCamp(scene, flora.spawn);
   await loadStep(66, 'Раскладываем тени…');
@@ -375,7 +382,7 @@ function updateHud(dt) {
   setCls('chop', 'show', !!act);
   setCls('chop', 'bad', (act === 'build' && !!base.why) || (act === 'raid' && !base.raid.dmg) || (act === 'camp' && !!campView.target.why));
   const loot = salvage.target?.stage === 'loot';
-  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'fight' ? duel.hint : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
+  const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'fight' ? duel.hint : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
   if (el('contextHint').hidden !== !hint) el('contextHint').hidden = !hint;
   setText('contextHint', hint);
@@ -1041,9 +1048,9 @@ async function openBots() {
     hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp }, say: toast,
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
-    world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter(low),
+    world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
     giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), crack: (i) => salvage.shake(i),
-    up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20) },
+    up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20 && !t.ore) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
   duel = new Duel({ player, bots });

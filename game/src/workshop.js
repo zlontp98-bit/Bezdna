@@ -63,7 +63,7 @@ export const RESPAWN_MS = 240000;
 export const openedSites = (salvage) => Object.values(salvage.sites).filter((s) => !s.bot).length;
 export function salvageLoot(index, roll) {
   const kind = SITES[index][2];
-  const loot = { glub: 5 + kind * 2 };
+  const loot = { glub: 5 + kind * 2, metal: 2 + kind };
   if (kind === 2) loot[roll < 0.5 ? 'gear' : 'ration'] = 1;
   else if (roll < 0.35) loot.berry = 3;
   else if (roll < 0.75) loot[kind ? 'shroom' : 'log'] = 2;

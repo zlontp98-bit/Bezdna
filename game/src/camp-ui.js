@@ -4,7 +4,7 @@ import { bindDrag } from './drag.js';
 import { CATS } from './craft.js';
 import { RULES } from './world.js';
 import { DEPLOY, remaining } from './survival.js';
-import { FIRE } from './storage.js';
+import { FIRE, holds } from './storage.js';
 import { UW } from './underworld.js';
 
 const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик', bench: 'Верстак', furnace: 'Печь', campfire: 'Костёр' };
@@ -317,10 +317,10 @@ export class CampUI {
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (fire ? 'Перетащи сюда брёвна и подожги. Из каждого бревна выйдет уголь.' : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
+      message || (fire ? (fire.smelt ? 'Положи брёвна и подожги: выйдет уголь. Добавь железную руду, и она переплавится в металл.' : 'Перетащи сюда брёвна и подожги. Из каждого бревна выйдет уголь.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
-        d.querySelector('.note').textContent = put ? (fire && !['log', 'coal'].includes(this.inv.slots[i]?.id) ? 'Сюда кладут только дерево' : 'Здесь нет места') : 'Освободи место в рюкзаке';
+        d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут только дерево') : 'Здесь нет места') : 'Освободи место в рюкзаке';
       } else this.moved(obj);
     };
     for (const b of d.querySelectorAll('[data-i]')) {

@@ -39,8 +39,15 @@ export const RULES = {
   boulder: {
     size: (s) => Math.min(1, Math.max(0, (s - 0.6) / 2.2)),
     hits: (s) => 3 + Math.round(3 * RULES.boulder.size(s)),
-    stones: (s) => 2 + Math.round(4 * RULES.boulder.size(s)),
+    reward: (s) => ({ stone: 2 + Math.round(4 * RULES.boulder.size(s)) }),
     respawnMs: (id) => 180000 + idRand(id) * 60000,
+  },
+  // железная руда (iron.js): 3–6 кусков за 4–6 ударов, новая глыба через 5–7 минут
+  iron: {
+    size: (s) => Math.min(1, Math.max(0, (s - 0.8) / 0.75)),
+    hits: (s) => 4 + Math.round(2 * RULES.iron.size(s)),
+    reward: (s) => ({ iron_ore: 3 + Math.round(3 * RULES.iron.size(s)) }),
+    respawnMs: (id) => 300000 + idRand(id) * 120000,
   },
   // камушки на лугу: подобрал — через пару минут на том же месте лежит новый
   pebble: { stones: 1, respawnMs: (id) => 120000 + idRand(id) * 60000 },
@@ -71,7 +78,7 @@ export const RULES = {
   trade: { logPrice: 1, price: { log: 1, berry: 1 } },
   // старый ящик на островках: стоит на случайном острове, внутри — кирка;
   // открыли — через 3–5 минут появляется новый, на другом острове
-  chest: { loot: { gear: 1, pickaxe: 1 }, islands: 7, respawnMs: () => 180000 + Math.random() * 120000 },
+  chest: { loot: { gear: 1, pickaxe: 1, metal: 6 }, islands: 7, respawnMs: () => 180000 + Math.random() * 120000 },
   // ягодные кусты: собрал — через 2.5–4 минуты ягоды снова висят; ягоды не на каждом кусте
   bush: { berries: 3, share: 0.4, respawnMs: (id) => 150000 + idRand(id) * 90000 },
   // глубина (deep.js): синие кристаллы (маленькие и большие) — киркой, большие грибы — топором, маленькие — рукой
@@ -96,6 +103,9 @@ export const RULES = {
   // near — остальному в круге r м; hurt — живым в круге hurtR м
   bomb: { fuseMs: 6000, main: 275, near: 40, r: 3, hurt: 90, hurtR: 5.5, max: 30 },
 };
+
+// что за глыба, видно по её номеру: у железной он начинается с iron
+export const rockRule = (id) => (String(id).startsWith('iron:') ? RULES.iron : RULES.boulder);
 
 const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
 
@@ -145,7 +155,7 @@ class LocalAuthority {
   snapshot(now) {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
-    for (const id in this.mined) if (now - this.mined[id] > RULES.boulder.respawnMs(id) + 60000) delete this.mined[id];
+    for (const id in this.mined) if (now - this.mined[id] > rockRule(id).respawnMs(id) + 60000) delete this.mined[id];
     for (const id in this.picked) if (now - this.picked[id] > (id.startsWith('bush:') ? RULES.bush : RULES.pebble).respawnMs(id) + 60000) delete this.picked[id];
     for (const id in this.dug) { const r = RULES.deep[id.split(':')[0] === 'bigshroom' ? 'big' : id.split(':')[0]]; if (!r || now - this.dug[id] > r.respawnMs(id) + 60000) delete this.dug[id]; }
     for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
@@ -257,10 +267,10 @@ class LocalAuthority {
     }
     if (ev.type === 'mine') {
       const at = this.mined[ev.id];
-      if (at !== undefined && now - at < RULES.boulder.respawnMs(ev.id)) return; // уже разбит
+      if (at !== undefined && now - at < rockRule(ev.id).respawnMs(ev.id)) return; // уже разбит
       this.mined[ev.id] = now;
       this.save();
-      emit({ type: 'mined', id: ev.id, at: now, by: this.me, reward: { stone: RULES.boulder.stones(ev.s) } }); // размер сервер возьмёт из своей копии мира
+      emit({ type: 'mined', id: ev.id, at: now, by: this.me, reward: rockRule(ev.id).reward(ev.s) }); // размер сервер возьмёт из своей копии мира
     }
     if (ev.type === 'harvest' && RULES.deep[ev.kind]) {
       const rule = RULES.deep[ev.kind], at = this.dug[ev.id];

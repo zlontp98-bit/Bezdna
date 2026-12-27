@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.min.js';
+import { IRON, buildIron } from './iron.js';
 import { mulberry32 } from './noise.js';
 import { propMaterial, rockSolid, stoneTint, T } from './flora.js';
 import { UW, VALLEY_LAYER, uwGround, uwSpace, meadow, onRamp, stampShade, commitShade } from './underworld.js';
@@ -21,7 +22,7 @@ const RINGS = [
 // Одинаковая расстановка у всех игроков: только место, без сеток. busy — занятые точки [x, z, радиус].
 export function planValley(grove, busy = []) {
   const rnd = mulberry32(9127);
-  const out = { leaf: [], pine: [], bush: [], rock: [] };
+  const out = { leaf: [], pine: [], bush: [], rock: [], iron: [] };
   const taken = [...busy];
   function put(kind, x, z, s, room) {
     const y = uwGround(x, z);
@@ -69,6 +70,14 @@ export function planValley(grove, busy = []) {
     if (road) continue;
     if ((uwGround(x, z) ?? -1e9) - UW.Y0 > 48 + rnd() * 30 && put('pine', x, z, 1.1 + rnd() * 0.9, 2.4)) n++;
   }
+  // Железная руда: немного, только на скалах, в стороне от дорог
+  for (let tries = 0; out.iron.length < IRON.valley && tries < 6000; tries++) {
+    const a = rnd() * TAU, r = 150 + rnd() * 270, x = UW.CX + r * cos(a), z = UW.CZ + r * sin(a), s = 0.95 + rnd() * 0.6;
+    if ((uwGround(x, z) ?? -1e9) - UW.Y0 < 14 || (r > 385 && Math.abs(z - UW.CZ) < 40 && x < UW.CX)) continue;
+    let near = out.iron.some((o) => hypot(o.x - x, o.z - z) < 32);
+    roadsNear(x - UW.CX, z - UW.CZ, (q, { half }) => { if (hypot(q[0] - x + UW.CX, q[2] - z + UW.CZ) < half + 2.5) near = true; });
+    if (!near) put('iron', x, z, s, s + 0.8);
+  }
   return out;
 }
 
@@ -82,7 +91,7 @@ export function shadeValley(grove, plan) {
     }
   }
   for (const { x, z, s } of [...plan.leaf, ...plan.pine]) stampShade(x, z, 3.7 * s, 2.5 * s, 0.6);
-  for (const { x, z, s } of [...plan.rock, ...plan.bush]) stampShade(x, z, 1.7 * s, 0, 0.45);
+  for (const { x, z, s } of [...plan.rock, ...plan.bush, ...plan.iron]) stampShade(x, z, 1.7 * s, 0, 0.45);
   commitShade();
 }
 
@@ -92,7 +101,7 @@ export function plantValley({ scene, geos, grove, player, wood, mine, busy }) {
   const col = new THREE.Color();
   const meshes = {};
   for (const [kind, list] of Object.entries(plan)) {
-    if (!list.length) continue;
+    if (!list.length || kind === 'iron') continue;
     const mesh = (meshes[kind] = new THREE.InstancedMesh(geos[kind], propMaterial(), list.length));
     list.forEach((o, i) => {
       const rock = kind === 'rock';
@@ -127,5 +136,8 @@ export function plantValley({ scene, geos, grove, player, wood, mine, busy }) {
     })),
     VALLEY_LAYER
   );
+  const iron = buildIron(scene, plan.iron, geos.iron, geos.rock, propMaterial(), 160);
+  for (const mesh of iron.meshes) mesh.layers.set(VALLEY_LAYER);
+  mine.add(iron.records, VALLEY_LAYER);
   return plan;
 }

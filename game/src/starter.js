@@ -370,12 +370,12 @@ export class Starter {
   }
   // что лежит в рюкзаке: записываем при первом открытии, до того как вещи попадут в инвентарь
   roll(id) {
-    if (id === 'lake') return { ration: 1, berry: 4 };
+    if (id === 'lake') return { ration: 1, berry: 4, metal: 3 };
     const pick = (list) => {
       let r = Math.random() * list.reduce((sum, [w]) => sum + w, 0);
       return list.find(([w]) => (r -= w) < 0) || list[0];
     };
-    const a = pick(PACK), out = { ...a[1] };
+    const a = pick(PACK), out = { ...a[1], metal: 2 + Math.floor(Math.random() * 4) }; // куски металла есть у каждых костей
     if (Math.random() < SECOND) Object.assign(out, pick(PACK.filter((x) => x !== a))[1]);
     if (id.startsWith('valley-')) out.glub = (out.glub || 0) + 2;
     return out;
