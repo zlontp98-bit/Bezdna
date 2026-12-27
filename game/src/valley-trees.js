@@ -3,7 +3,7 @@ import { COTTON } from './cotton.js';
 import { IRON, buildIron } from './iron.js';
 import { mulberry32 } from './noise.js';
 import { propMaterial, rockSolid, stoneTint, T } from './flora.js';
-import { UW, VALLEY_LAYER, uwGround, uwSpace, meadow, onRamp, stampShade, commitShade } from './underworld.js';
+import { UW, VALLEY_LAYER, uwGround, uwSpace, meadow, nearLake, onRamp, stampShade, commitShade } from './underworld.js';
 import { solidObjectAt } from './solids.js';
 import { branchPoint } from './grove.js';
 import { roadsNear } from './valley-alps.js';
@@ -27,7 +27,7 @@ export function planValley(grove, busy = []) {
   const taken = [...busy];
   function put(kind, x, z, s, room) {
     const y = uwGround(x, z);
-    if (y == null || meadow(x, z) || uwSpace(x, z, y + 3) == null || onRamp(x, z, room + 3)) return false;
+    if (y == null || meadow(x, z) || nearLake(x, z, room + 2) || uwSpace(x, z, y + 3) == null || onRamp(x, z, room + 3)) return false;
     for (const [i, j] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]])
       if (Math.abs((uwGround(x + i, z + j) ?? 1e9) - y) > 0.55) return false;
     if (grove.trees.some((t) => hypot(t.x - x, t.z - z) < 15 + room)) return false;
