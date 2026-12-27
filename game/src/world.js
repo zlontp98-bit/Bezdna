@@ -79,7 +79,7 @@ export const RULES = {
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 30, gear: 2, dust: 20 } },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
-    rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, cotton: 5 } },
+    rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, web: 4 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
@@ -96,7 +96,7 @@ export const RULES = {
   bush: { berries: 3, share: 0.4, respawnMs: (id) => 150000 + idRand(id) * 90000 },
   // хлопок: один куст — 10, как конопля в Rust; через 4–6 минут вырастает снова
   cotton: { n: 10, respawnMs: (id) => 240000 + idRand(id) * 120000 },
-  // комок паутины в пещере: 4 штуки, через 6–9 минут пауки сплетут новый
+  // комок паутины в пещере: 4 нитки (web), через 6–9 минут пауки сплетут новый
   web: { n: 4, respawnMs: (id) => 360000 + idRand(id) * 180000 },
   // глубина (deep.js): синие кристаллы (маленькие и большие) — киркой, большие грибы — топором, маленькие — рукой
   deep: {
@@ -112,7 +112,7 @@ export const RULES = {
   // мобы: медуза в озере — 4 удара рукой или инструментом, копьём 2; даёт 1–2 желе, через 3–4 минуты в озере новая
   mob: {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
-    // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше паутины
+    // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше ниток
     spider: { reward: (id) => ({ web: 2 + Math.floor(Math.random() * 3) + (id.endsWith(':0') ? 3 : 0), dust: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
   },
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },

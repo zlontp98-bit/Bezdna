@@ -152,13 +152,18 @@ export const Fights = {
     const W = weapon(b.arms), p = b.av.pos, hero = foe === this.hero;
     b.war = { foe, run: false }; b.busy = true; b.av.held = b.arms;
     b.doing = 'дерётся: ' + foe.name;
-    let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0;
+    let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0, dodge = null;
     while (b.hp > 0 && !this.over(foe)) {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
       const hot = this.blaze(p, 0.3);
       if (hot && (yield* this.dodge(b, { x: hot.x, y: p.y, z: hot.z }, 'огня', 0.1))) b.doing = 'дерётся: ' + foe.name;
       const q = foe.av.pos, d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
+      // паук замахнулся: ловкий бот успевает отскочить от укуса, неуклюжий чаще терпит
+      if (foe.lunging) {
+        if (dodge === null) dodge = this.rnd() > 0.2 + b.T.clumsy * 0.3;
+        if (dodge && d < 3.2) { yield* this.toward(b, q, true, true); continue; }
+      } else dodge = null;
       const bow = this.ranged(b);
       if (d > (bow ? SHOT.far : 34) || bored > 20 || dy > (bow ? SHOT.high : 9)) break;   // убежал или не достать
       if (bow && d > SHOT.near) {

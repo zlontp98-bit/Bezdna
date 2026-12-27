@@ -12,6 +12,8 @@ import { ROUTES } from './routes.js';
 const ANGLERS = new Set(['gatherer', 'coward', 'climber', 'builder']);   // кто любит рыбачить
 const HUNGRY = 70, BREAK = 480000;   // ниже этого здоровья ест; столько отдыхает от рыбалки, мс
 const DAYS = 260;                    // докуда от луча ищем берег, м
+// Комки паутины у самых дорог по пещере: в гнёзда боты не ходят. Места и номера ставит spiders.js, здесь копия для похода вдали от игрока
+export const SILK = [{ id: 'web:430:-2572', x: 42.97, y: -230.65, z: -257.2 }, { id: 'web:995:-1404', x: 99.45, y: -200.84, z: -140.4 }];
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const RAW = Object.keys(FISH).map(rawId), FRIED = Object.keys(FISH).map(friedId);
 export const KEEP_FISH = { rod: 1, ...Object.fromEntries(FRIED.map((id) => [id, 2])) };   // не складывает в сундук
@@ -40,8 +42,12 @@ export const Fishers = {
     if (yield* this.fry(b)) return true;
     const cost = RULES.recipes.rod.cost;
     if (!b.inv.rod) {
-      if (this.total(b, 'cotton') >= cost.cotton) return yield* this.produce(b, 'rod');
-      return this.cotton().length > 0 && this.rnd() < 0.12 && (yield* this.pluck(b));
+      if (this.total(b, 'web') >= cost.web) return yield* this.produce(b, 'rod');
+      if (b.silkAt > this.world.now() || b.hp < 90 || this.rnd() > 0.05 || !this.silk().length) return false;
+      b.silkAt = this.world.now() + BREAK * (1 + this.rnd());
+      b.busy = true;
+      yield* this.journey(b, 'silk');
+      return true;
     }
     const now = this.world.now(), list = this.shores();
     if (!list.length || b.fishAt > now) return false;
@@ -51,6 +57,19 @@ export const Fishers = {
     b.busy = true; b.doing = 'идёт рыбачить'; b.av.held = 'rod';
     if (yield* this.go(b, spot.x, spot.z, 1)) yield* this.angle(b, spot.at);
     return true;
+  },
+  // какие комки паутины сейчас можно собрать
+  silk() { return SILK.filter((q) => { const at = this.world.auth.picked[q.id]; return !this.taken.has(q.id) && flat(q, this.player.pos) > 8 && (at === undefined || this.world.now() - at > RULES.web.respawnMs(q.id) + 3000); }); },
+  // нужны ли боту нитки
+  wantsSilk(b) { return ANGLERS.has(b.trait) && !b.inv.rod && this.total(b, 'web') < RULES.recipes.rod.cost.web; },
+  // Дошёл до комка: снял с него нитки
+  *unwind(b, o) {
+    this.taken.set(o.id, b.id);
+    try {
+      this.face(b, o); b.doing = 'собирает нитки'; b.av.held = null;
+      yield* this.wait(0.8, 'собирает нитки');
+      if (b.hp > 0) this.act(b, { type: 'pick', id: o.id });
+    } finally { this.taken.delete(o.id); }
   },
   // Стоит у воды и ловит несколько рыб
   *angle(b, at) {
