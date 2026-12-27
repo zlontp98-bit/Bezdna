@@ -6,7 +6,7 @@ globalThis.Image = class {};
 const { UW, uwSpace, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { Player } = await import('../game/src/player.js');
-const { World } = await import('../game/src/world.js');
+const { World, RULES } = await import('../game/src/world.js');
 const { Inventory } = await import('../game/src/inventory.js');
 const { Bots } = await import('../game/src/bots/bots.js');
 const { FISH, friedId, rawId } = await import('../game/src/fish.js');
@@ -49,4 +49,14 @@ test('Раненый бот ест только жареную рыбу и ле�
   run(b, bots.dine(b)); live(9);
   assert.equal(b.inv[friedId('yado')], 0);
   assert.ok(b.hp > 55, 'здоровье ' + b.hp);
+});
+
+test('Рыбак без удочки сам приносит нитки из пещеры и делает удочку', () => {
+  const { bots, live } = setup(), b = bots.list.find((q) => q.trait === 'gatherer');
+  b.inv.log = 2; b.inv.web = 0;
+  run(b, bots.journey(b, 'silk'));
+  for (let i = 0; i < 1500 && !b.inv.web; i++) live(1);
+  assert.ok(b.inv.web >= RULES.recipes.rod.cost.web, `ниток ${b.inv.web}, ${b.doing}`);
+  run(b, bots.produce(b, 'rod')); live(8);
+  assert.equal(b.inv.rod, 1);
 });

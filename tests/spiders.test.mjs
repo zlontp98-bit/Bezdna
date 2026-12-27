@@ -8,6 +8,8 @@ const { Inventory, ITEMS, RETIRED } = await import('../game/src/inventory.js');
 const { World, RULES } = await import('../game/src/world.js');
 const { buildCave2 } = await import('../game/src/minegen/cave2.js');
 const { planDeep } = await import('../game/src/deep.js');
+const { SILK } = await import('../game/src/bots/fisher.js');
+const { ROUTES } = await import('../game/src/bots/routes.js');
 const { Fights } = await import('../game/src/bots/fight.js');
 
 const make = () => {
@@ -17,7 +19,7 @@ const make = () => {
   return Object.assign(s, { inv, world });
 };
 
-test('Паутина: ком собирается один раз, потом вырастает снова', () => {
+test('Нитки: ком собирается один раз, потом вырастает снова', () => {
   const g = make(), got = [];
   g.world.on((ev) => ev.type === 'picked' && got.push(ev.reward));
   g.world.send({ type: 'pick', id: 'web:1:1' }); g.world.send({ type: 'pick', id: 'web:1:1' });
@@ -33,7 +35,7 @@ test('Паук: убит один раз, добыча из настоящих �
   g.world.send({ type: 'hunt', id, kind: 'spider' }); g.world.send({ type: 'hunt', id, kind: 'spider' });
   assert.equal(evs.length, 1);
   for (const k of Object.keys(evs[0].reward)) assert.ok(ITEMS[k] && !RETIRED.has(k), k);
-  assert.ok(evs[0].reward.web >= 5, 'с крупного паука паутины больше');
+  assert.ok(evs[0].reward.web >= 5, 'с крупного паука ниток больше');
   g.now += RULES.mob.spider.respawnMs(id) + 1;
   g.world.send({ type: 'hunt', id, kind: 'spider', bot: true });
   assert.equal(evs.length, 2);
@@ -61,4 +63,17 @@ test('Боты: от паука не бегут, пока есть силы, и 
   assert.ok(!Fights.brave(bot, { hp: 50 }), 'от людей робкий бот убегает');
   Fights.wound(foe, 20, bot);
   assert.deepEqual([foe.hp, foe.by], [30, bot]);
+});
+
+test('Удочка из ниток: хватает одного комка паутины и двух брёвен', () => {
+  const cost = RULES.recipes.rod.cost, { inv } = make();
+  assert.deepEqual(cost, { log: 2, web: RULES.web.n });
+  for (const id in cost) inv.add(id, cost[id]);
+  assert.ok(inv.craft('rod', cost));
+  assert.deepEqual([inv.count('rod'), inv.count('web')], [1, 0]);
+});
+
+test('Боты: комки паутины, за которыми они ходят, лежат у самой дороги', () => {
+  const line = ['well>mouth', 'mouth>lake'].flatMap((k) => ROUTES[k]);
+  for (const q of SILK) assert.ok(line.some((p) => Math.abs(p[1] - q.y) < 1.5 && Math.hypot(p[0] - q.x, p[2] - q.z) < 2.5), q.id);
 });
