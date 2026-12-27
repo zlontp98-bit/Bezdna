@@ -88,6 +88,8 @@ export const RULES = {
   bush: { berries: 3, share: 0.4, respawnMs: (id) => 150000 + idRand(id) * 90000 },
   // хлопок: один куст — 10, как конопля в Rust; через 4–6 минут вырастает снова
   cotton: { n: 10, respawnMs: (id) => 240000 + idRand(id) * 120000 },
+  // комок паутины в пещере: 4 штуки, через 6–9 минут пауки сплетут новый
+  web: { n: 4, respawnMs: (id) => 360000 + idRand(id) * 180000 },
   // глубина (deep.js): синие кристаллы (маленькие и большие) — киркой, большие грибы — топором, маленькие — рукой
   deep: {
     crystal: { tool: 'pickaxe', hits: 3, reward: (id) => ({ dust: 2 + (idRand(id) < 0.4 ? 1 : 0) }), respawnMs: (id) => 300000 + idRand(id) * 120000 },
@@ -102,6 +104,8 @@ export const RULES = {
   // мобы: медуза в озере — 4 удара рукой или инструментом, копьём 2; даёт 1–2 желе, через 3–4 минуты в озере новая
   mob: {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
+    // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше паутины
+    spider: { reward: (id) => ({ web: 2 + Math.floor(Math.random() * 3) + (id.endsWith(':0') ? 3 : 0), dust: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
   },
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },
   // стройка как в Rust (build/engine.js): цены деталей, улучшение до дерева и камня, снос с возвратом 50%
@@ -114,7 +118,7 @@ export const RULES = {
 // что за глыба, видно по её номеру: у железной он начинается с iron
 export const rockRule = (id) => (String(id).startsWith('iron:') ? RULES.iron : RULES.boulder);
 // что подбирают рукой — тоже по началу номера
-const pickRule = (id) => (id.startsWith('bush:') ? RULES.bush : id.startsWith('cotton:') ? RULES.cotton : RULES.pebble);
+const pickRule = (id) => (id.startsWith('bush:') ? RULES.bush : id.startsWith('cotton:') ? RULES.cotton : id.startsWith('web:') ? RULES.web : RULES.pebble);
 
 const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
 
@@ -167,7 +171,7 @@ class LocalAuthority {
     for (const id in this.mined) if (now - this.mined[id] > rockRule(id).respawnMs(id) + 60000) delete this.mined[id];
     for (const id in this.picked) if (now - this.picked[id] > pickRule(id).respawnMs(id) + 60000) delete this.picked[id];
     for (const id in this.dug) { const r = RULES.deep[id.split(':')[0] === 'bigshroom' ? 'big' : id.split(':')[0]]; if (!r || now - this.dug[id] > r.respawnMs(id) + 60000) delete this.dug[id]; }
-    for (const id in this.killed) if (now - this.killed[id] > RULES.mob.jelly.respawnMs(id) + 60000) delete this.killed[id];
+    for (const id in this.killed) if (now - this.killed[id] > (RULES.mob[id.split(':')[0]] || RULES.mob.jelly).respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
     this.save();
     return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, camp: JSON.parse(JSON.stringify(this.camp)), base: this.base.pieces.map(B.pack) };
@@ -300,7 +304,7 @@ class LocalAuthority {
       if (at !== undefined && now - at < rule.respawnMs(ev.id)) return; // уже убита
       this.killed[ev.id] = now;
       this.save();
-      emit({ type: 'hunted', id: ev.id, kind: ev.kind, at: now, by: this.me, reward: rule.reward(ev.id) });
+      emit({ type: 'hunted', id: ev.id, kind: ev.kind, at: now, by: this.me, bot: !!ev.bot, reward: rule.reward(ev.id) });
     }
     // подобрать с земли или с куста: камень, ягоды, хлопок
     if (ev.type === 'pick') {
@@ -309,7 +313,7 @@ class LocalAuthority {
       if (at !== undefined && now - at < rule.respawnMs(ev.id)) return; // уже собрано
       this.picked[ev.id] = now;
       this.save();
-      emit({ type: 'picked', id: ev.id, at: now, by: this.me, reward: rule === RULES.bush ? { berry: rule.berries } : rule === RULES.cotton ? { cotton: rule.n } : { stone: rule.stones } });
+      emit({ type: 'picked', id: ev.id, at: now, by: this.me, reward: rule === RULES.bush ? { berry: rule.berries } : rule === RULES.cotton ? { cotton: rule.n } : rule === RULES.web ? { web: rule.n } : { stone: rule.stones } });
     }
     // Чертежи, изучение, крафт. Игра сама проверяет инвентарь; сервер потом будет проверять его у себя
     if (ev.type === 'buyBlueprint' && RULES.blueprints[ev.what]) {

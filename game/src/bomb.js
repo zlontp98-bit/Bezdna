@@ -12,8 +12,8 @@ const flat = (hex) => new T.MeshBasicMaterial({ color: new T.Color(hex).convertS
 const FIRE = ['hot', 'fire', 'red'];
 
 export class Bombs {
-  constructor({ scene, player, inv, world, toast, hurt, bots }) {
-    Object.assign(this, { scene, player, inv, world, toast, hurt, bots, spot: null, wait: 0, live: new Map(), booms: [] });
+  constructor({ scene, player, inv, world, toast, hurt, bots, spiders }) {
+    Object.assign(this, { scene, player, inv, world, toast, hurt, bots, spiders, spot: null, wait: 0, live: new Map(), booms: [] });
     this.mats = { bag: flat(0x9a5d34), strap: flat(0x493037), gem: flat(0xb46bff), dust: flat(0x6b625c), hot: flat(0xffe27a), fire: flat(0xff9326), red: flat(0xe8481c), smoke: flat(0x4d4544) };
     world.on((ev) => this.onEvent(ev));
   }
@@ -60,6 +60,7 @@ export class Bombs {
       const by = ev.by === this.world.me ? B.hero : B.list.find((b) => b.id === ev.by);
       for (const b of by ? [...B.list] : []) if (b !== by) { const dmg = this.harm(ev, b.av.pos); if (dmg > 0) B.wound(b, dmg, by); }
     }
+    if (ev.by === this.world.me) this.spiders?.blast((q) => this.harm(ev, q));
     if (far > 140) return;
     // непрозрачные клубы: раздулись и сжались. Огонь гаснет быстро, дым поднимается дольше
     const g = new T.Group(), puffs = [], bits = [];

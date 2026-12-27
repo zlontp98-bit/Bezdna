@@ -143,6 +143,8 @@ export const Archers = {
       const { b } = s, list = [], add = (c, y1 = MAN.y1) => list.push({ ...MAN, y1, x: c.av.pos.x, y: c.av.pos.y, z: c.av.pos.z, c });
       for (const c of this.list) if (c !== b && c.hp > 0 && !c.gone && !c.hidden && !this.friends(b, c)) add(c);
       if (!this.hero.dead()) add(this.hero, this.player.sneaking ? 1 : MAN.y1);
+      const web = b.war?.foe;   // паук ниже человека, целятся чуть выше спины
+      if (web?.spider && web.hp > 0) list.push({ x: web.av.pos.x, y: web.av.pos.y, z: web.av.pos.z, y0: -0.4, y1: 0.95, r: 0.65, head: 9, c: web });
       const hit = fly(s.o, s.v, DT, blocked, list);
       if (!hit) return (s.t += DT) < BOW.far / BOW.speed;
       if (hit.stop) return false;

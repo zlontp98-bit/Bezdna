@@ -384,7 +384,7 @@ export function planDeep(boulders = [], cave = null) {
 // Кристаллы растут кучками по полу ходов, залов и спусков; фиолетовых тем больше, чем глубже.
 // Жёлтые: на низком потолке (висят вниз, достать — встав под ними) и на верхушках высоких глыб.
 function planCave(W, out, colliders, rnd) {
-  const F = W.field, P = W.plan, b = W.bounds;
+  const F = W.before || W.field, P = W.plan, b = W.bounds;   // места — по пещере без паучьих гнёзд: сохранённые номера кристаллов не меняются
   const pit = P.pit;
   const inPit = (x, y, z) => y < pit.c[1] + 6 && Math.hypot((x - pit.c[0]) / (pit.r[0] + 4), (z - pit.c[2]) / (pit.r[2] + 4)) < 1;
   const inBox = (x, y, z) => x > b.x[0] + 2 && x < b.x[1] - 2 && z > b.z[0] + 2 && z < b.z[1] - 2 && y > b.y[0] + 2 && y < b.y[1] - 2;
@@ -501,6 +501,11 @@ function planCave(W, out, colliders, rnd) {
     topN++;
   }
   planCave.iron = planIronCave({ F, floor, flatAt, free, used, inPit, inBox, spots, slick: W.slickNear });
+  if (W.before) {   // где лаз в гнездо забрал опору — кристалла и руды нет
+    const firm = (o) => W.field(o.x, o.y + (o.hang ? 0.5 : -0.5), o.z) < 0;
+    for (const k in out) out[k] = out[k].filter((o) => o.y > W.bounds.y[1] || firm(o));
+    planCave.iron = planCave.iron.filter(firm);
+  }
   planCave.stats = { iron: planCave.iron.length, clusters: nCl, ceil: ceilN, top: topN };
 }
 
