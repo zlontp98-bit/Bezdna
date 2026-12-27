@@ -231,7 +231,7 @@ export class Settlement {
     } else if (this.state === 'building') text = `Строю, не отвлекай! Осталось ${this.left()} с.`;
     else if (this.hall === 'building') text = `Зал гильдии строим! Осталось ${this.hallLeft()} с. Леса не трогай.`;
     else if (this.hall === 'built') text = 'В зале слева от входа переработчик, справа стол исследований. Теперь за разбор деталей получишь больше Глуба.';
-    else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучить взрывчатку. На дальней стене задание на постройку зала гильдии.';
+    else text = 'В доме подойди к столу справа. Там можно разбирать находки и изучить взрывчатку и рюкзак. На дальней стене задание на постройку зала гильдии.';
     if (!this.salvage.paid) {
       const n = Math.min(3, openedSites(this.salvage));
       const full = n === 3 && !this.inv.planExchange({}, CONTRACT).slots;

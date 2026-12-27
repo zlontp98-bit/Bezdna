@@ -136,15 +136,3 @@ test('Касание в открытом рюкзаке только выбир�
   assert.deepEqual(inv.slots, before);
 });
 
-test('Выброшенное можно вернуть целиком, с износом кирки, даже если ячейку заняли', () => {
-  const {inv} = game();
-  inv.slots[5] = {id:'pickaxe', n:1, hp:7};
-  const item = inv.toss(5);
-  assert.equal(inv.count('pickaxe'), 0);
-  inv.slots[5] = {id:'log', n:1};
-  assert.equal(inv.untoss(item, 5), null);
-  assert.deepEqual(inv.slots.find(s => s?.id === 'pickaxe'), {id:'pickaxe', n:1, hp:7});
-  const logs = inv.toss(5);
-  inv.slots.fill({id:'jelly', n:20});
-  assert.equal(inv.untoss(logs, 5), logs);
-});

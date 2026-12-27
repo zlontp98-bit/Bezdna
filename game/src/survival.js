@@ -1,8 +1,8 @@
 // Спальники, сундуки и рюкзаки с места гибели стоят в общем мире (world.js, storage.js):
 // их видят и могут открыть все игроки. Здесь — действия своего героя: просим мир, а вещи
 // убираем и кладём в свой рюкзак. Только ящик подъёмника хранится вместе с инвентарём.
-import { BAG, HOT, ITEMS, moveStack, moveCell } from './inventory.js';
-import { stow, canFold, holds, burn } from './storage.js';
+import { BAG, EXTRA, HOT, ITEMS, moveStack, moveCell } from './inventory.js';
+import { DROP, SACK, stow, canFold, holds, burn } from './storage.js';
 
 export const BED_CD = 60_000;
 export const DEPLOY = ['bedroll', 'stash', 'bench', 'furnace', 'campfire'];
@@ -81,12 +81,13 @@ export class Survival {
     this.asked = 0;
     this.reply = out;
     const inv = this.inv, rest = [];
-    if (out.op === 'place' && out.obj && out.obj.kind !== 'lostpack') {
+    if (out.op === 'place' && out.obj && out.obj.kind !== 'lostpack' && out.obj.kind !== DROP) {
       const i = inv.held?.id === out.obj.kind ? inv.active : inv.slots.findIndex((s) => s?.id === out.obj.kind);
       if (i >= 0 && !--inv.slots[i].n) inv.slots[i] = null;
     }
     const keep = (item, to) => { const left = stow(inv.slots, { ...item }, to); if (left) rest.push(left); };
     for (const g of out.got || []) {
+      if (g.item.id === SACK && inv.wear()) continue; // рюкзак сразу за спину, вещи лягут уже в новые ячейки
       keep(g.item, g.to);
       if (out.obj.kind === 'lostpack' && this.isMine(out.obj) && g.i === out.obj.active && inv.slots[g.i]) inv.active = g.i;
     }
@@ -99,6 +100,14 @@ export class Survival {
   }
   drop(slots, { x, y, z }, active, area, yaw) {
     return this.ask({ op: 'place', obj: { kind: 'lostpack', x, y, z, yaw, area, slots, active, who: this.who } });
+  }
+  // выбросить на землю: у хозяина мира ляжет сразу, у гостя — после ответа
+  toss(item, { x, y, z }, yaw) {
+    this.ask({ op: 'place', obj: { kind: DROP, x, y, z, yaw, item } });
+  }
+  fits(obj) {
+    const id = obj.slots[0]?.id;
+    return !!id && ((id === SACK && !this.inv.pack) || !!this.inv.planExchange({}, { [id]: 1 }).slots);
   }
   place({ x, y, z, yaw }, kind) {
     if (!DEPLOY.includes(kind) || this.inv.held?.id !== kind || this.state.death || this.waiting) return;
@@ -130,7 +139,7 @@ export class Survival {
   }
   die(at, area, yaw) {
     if (this.state.death) return;
-    const inv = this.inv, slots = inv.slots, had = slots.some(Boolean);
+    const inv = this.inv, slots = inv.pack ? [...inv.slots, { id: SACK, n: 1 }] : inv.slots, had = slots.some(Boolean);
     if (had) inv.slots = Array(HOT + BAG).fill(null);
     this.state.death = { pack: had, area, y: at.y };
     this.save();
@@ -163,8 +172,14 @@ export class Survival {
     }
     // считаем, что поместится, на копии рюкзака
     const slots = inv.slots.map((s) => s && { ...s }), list = [];
+    // рюкзак надевается первым, и остальное ложится уже с ним
+    const sack = inv.pack || this.local(obj) ? -1 : obj.slots.findIndex((s, i) => s?.id === SACK && (index === 'all' || i === index));
+    if (sack >= 0) {
+      list.push({ i: sack, item: SACK, n: 1, to: -1 });
+      slots.push(...Array(EXTRA).fill(null));
+    }
     obj.slots.forEach((s, i) => {
-      if (!s || (index !== 'all' && i !== index)) return;
+      if (!s || i === sack || (index !== 'all' && i !== index)) return;
       const to = pack ? i : -1, n = s.n - (stow(slots, { ...s }, to)?.n || 0);
       if (n > 0) list.push({ i, item: s.id, n, to });
     });

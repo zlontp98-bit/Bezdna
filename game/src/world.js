@@ -10,7 +10,7 @@
 import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, reachable, salvageLoot, workshopLevel, yieldFor } from './workshop.js';
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
-import { BENCH, campRule, applyCamp } from './storage.js';
+import { BENCH, campRule, applyCamp, sweep } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -70,6 +70,7 @@ export const RULES = {
     // арбалет: дерево, металл и хлопок на тетиву; n — сколько штук выходит за раз
     crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 } },
     bolt:    { name: 'Болты', cat: 'weapon', cost: { log: 1, stone: 1 }, n: 3 },
+    backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
@@ -264,6 +265,11 @@ class LocalAuthority {
       emit({ type: 'bombSet', ...b, cost: { charge: 1 } });
     }
     // время от времени игра спрашивает «что нового»: тут мир, например, ставит новый ящик
+    if (ev.type === 'tick') {
+      const old = sweep(this.camp, now);
+      if (old.length) this.save();
+      for (const obj of old) emit({ type: 'camp', op: 'gone', obj, gone: true });
+    }
     if (ev.type === 'tick' && this.ensureChest(now)) emit({ type: 'chestSpawned', chest: { ...this.chest } });
     if (ev.type === 'openChest' && this.chest && this.chest.id === ev.id && !this.chest.opened) {
       const { got, left } = this.inv.collect(this.chest.left || RULES.chest.loot);
@@ -318,7 +324,7 @@ class LocalAuthority {
       k.push(ev.what); this.save();
       emit({ type: 'learned', what: ev.what, by: this.me, known: k.slice() });
     }
-    // Взрывчатка закрыта до исследования.
+    // Взрывчатка и рюкзак закрыты до исследования.
     if (ev.type === 'craft' && RULES.recipes[ev.what]) {
       if (RULES.recipes[ev.what].study && !this.known[this.me]?.includes(ev.what)) return;
       emit({ type: 'crafted', what: ev.what, by: this.me, cost: { ...RULES.recipes[ev.what].cost } });

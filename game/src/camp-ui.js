@@ -78,7 +78,12 @@ export class CampUI {
   changed(out) {
     const { survival, box } = this, me = out.by === survival.world.me, obj = out.obj;
     if (me && out.why) this.toast(out.why);
-    if (me && out.op === 'place' && obj && obj.kind !== 'lostpack') {
+    if (me && out.op === 'take' && obj?.kind === 'drop' && out.got) {
+      const { id, n } = out.got[0].item;
+      sfx('bag', 0.7);
+      this.toast(`+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+    }
+    if (me && out.op === 'place' && obj && obj.kind !== 'lostpack' && obj.kind !== 'drop') {
       sfx('build', 0.73);
       if (obj.kind === 'bedroll') this.rename(obj);
       else this.toast(PLACED[obj.kind]);
@@ -236,6 +241,7 @@ export class CampUI {
     } else if (t.kind === 'bedroll') {
       if (this.survival.isMine(t)) this.rename(t);
     }
+    else if (t.kind === 'drop') this.survival.transfer(t, 'all');
     else if (t.kind === 'bench') this.workbench(t);
     else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
   }
@@ -249,7 +255,7 @@ export class CampUI {
       'Дом у луча',
       this.survival.isMine(obj) ? label.bench : 'Чужой верстак' + (obj.who ? ' · ' + obj.who : ''),
       iconHtml('bench'),
-      `<p>Здесь за Глуб изучают взрывчатку. Остальные рецепты открыты сразу.</p>
+      `<p>Здесь за Глуб изучают взрывчатку и рюкзак. Остальные рецепты открыты сразу.</p>
       <p class="note" role="status"></p>
       <footer>${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
       <button class="make">Крафт</button><button class="gold study">Изучение</button></footer>`
@@ -304,12 +310,12 @@ export class CampUI {
     const pack = obj.kind === 'lostpack',
       d = this.dialog;
     const cells = (slots, deposit) =>
-      `<div class="slots ${deposit ? 'carry' : 'box'}">${slots
+      `<div class="slots ${deposit ? 'carry' : 'box'}${slots.length > HOT + BAG ? ' many' : ''}">${slots
         .map(
           (
             s,
             i
-          ) => `<button data-i="${i}" data-put="${deposit}" ${s ? 'aria-label="' + ITEMS[s.id].name + '"' : 'disabled'}>
+          ) => !deposit && !s && slots.length > HOT + BAG ? '' : `<button data-i="${i}" data-put="${deposit}" ${s ? 'aria-label="' + ITEMS[s.id].name + '"' : 'disabled'}>
         ${s ? iconHtml(s.id) + '<b>' + (s.id === 'pickaxe' ? durability(s) : s.n > 1 ? s.n : '') + '</b>' : ''}
       </button>`
         )
