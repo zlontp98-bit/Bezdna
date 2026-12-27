@@ -289,7 +289,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   a.raidAt = 0; bots.raids = false; assert.equal(bots.mayScout(a), false);
   a.raidAt = 1e15; bots.raids = true;
   // рейд, пока хозяин не мешает
-  bots.siege = () => {};
+  bots.siege = () => {}; v.home.pause = 1e15;
   const before = sum(), P = bots.prize(a, v.home.id);
   assert.ok(P.loot > 20);
   bots.place(a, ...P.out); bots.quit(a, (function* () {})());
@@ -351,7 +351,7 @@ test('Взрывчатка: бот делает заряд из накоплен
   pal.inv.charge = 1;
   const slow = bots.prize(a, v.home.id, 0), P = bots.prize(a, v.home.id, 3);
   assert.ok(P.hits < slow.hits && P.steps.some((s) => s.boom));
-  bots.siege = () => {};
+  bots.siege = () => {}; v.home.pause = 1e15;
   for (const b of [a, pal]) { bots.quit(b, (function* () {})()); bots.place(b, ...P.out); b.hp = 100; b.gone = b.hidden = b.indoor = false; }
   const R = bots.muster(a, { id: v.home.id, name: v.home.name });
   let near = 1e9;   // ближе всего к заряду в момент взрыва
