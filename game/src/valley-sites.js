@@ -1,8 +1,14 @@
 import { UW, uwGround, uwSpace } from './underworld.js';
 import { TEMPLE_FLOOR } from './valley-plan.js';
+import { ruinSpot } from './ruins-plan.js';
 
 // На скалах ищем ровную опору вокруг метки, не переносим добычу на соседний ярус.
-export function valleySite([dx, dz, kind, floor]) {
+// ruin — номер мини-данжа: бочка стоит в нём.
+export function valleySite([dx, dz, kind, floor, ruin]) {
+  if (ruin !== undefined) {
+    const spot = ruinSpot(ruin, 'barrel');
+    return spot && { x: spot.x, y: spot.y, z: spot.z, kind };
+  }
   const cx = UW.CX + dx,
     cz = UW.CZ + dz;
   if (floor !== undefined) return { x: cx, z: cz, y: UW.Y0 + TEMPLE_FLOOR + floor, kind };

@@ -41,6 +41,7 @@ import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
 import { plantValley } from './valley-trees.js';
 import { BARRELS, CAMPS, TEMPLE_FLOOR } from './valley-plan.js';
+import { ruinSites } from './ruins-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
@@ -328,6 +329,7 @@ async function build() {
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
     ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
     ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
+    ...ruinSites().map((s) => [s.x, s.z, 13]),
     ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
     ] });

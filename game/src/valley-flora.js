@@ -4,6 +4,7 @@ import { part, merge, propMaterial, T } from './flora.js';
 import { UW, uwGround, uwSpace } from './underworld.js';
 import { BARRELS, CAMPS, ridgePoint, RIDGES } from './valley-plan.js';
 import { solidObjectAt } from './solids.js';
+import { ruinSites } from './ruins-plan.js';
 
 const tau = Math.PI * 2;
 function patch(id) {
@@ -121,12 +122,13 @@ export function valleyFlora(exp) {
     }
   }
   const reserved = [...BARRELS, ...CAMPS];
+  const atRuin = (x, z) => ruinSites().some((s) => Math.hypot(s.x - UW.CX - x, s.z - UW.CZ - z) < 13);
   for (let i = 0; i < 165; i++) {
     const a = rng() * tau,
       r = 157 + rng() * 224,
       x = r * Math.cos(a),
       z = r * Math.sin(a);
-    if (reserved.some(([u, v]) => Math.hypot(u - x, v - z) < 6)) continue;
+    if (atRuin(x, z) || reserved.some(([u, v]) => Math.hypot(u - x, v - z) < 6)) continue;
     place(i % 2 ? 'shroom' : 'pollen', x, z, 0.8 + rng() * 0.94);
     if (i % 3) place('stone', x + 1.7, z + 0.5, 1.1);
   }
