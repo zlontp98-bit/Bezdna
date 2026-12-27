@@ -10,7 +10,7 @@ import * as B from '../build/engine.js';
 import { RULES, rockRule } from '../world.js';
 import { UW, uwGround, uwInside, meadow, uwCanBuild, nearLake } from '../underworld.js';
 import { caveBounds } from '../cave.js';
-import { groundAt } from '../solids.js';
+import { groundAt, wallBetween } from '../solids.js';
 import { limbPoint } from '../mother-tree.js';
 import { SITES } from '../workshop.js';
 import { valleySite } from '../valley-sites.js';
@@ -326,12 +326,30 @@ export class Bots {
   glide(b, q) {
     const a = b.av, p = a.pos, dx = q[0] - p.x, dy = q[1] - p.y, dz = q[2] - p.z, h = Math.hypot(dx, dz);
     const move = Math.min(1, DT / Math.max(1e-4, h / WALK + (dy > 0.8 ? dy / CLIMB : 0)));
-    p.set(p.x + dx * move, p.y + dy * move, p.z + dz * move);
+    const x = p.x + dx * move, y = p.y + dy * move, z = p.z + dz * move;
     if (h > 0.01) a.facing = Math.atan2(dx, dz);
+    // стены домов держат и того, кто идёт без физики: b.wall — сколько секунд он в неё упирается
+    // (через перила и низкие стенки перелезает, Сердце и печка ему не помеха)
+    const w = wallBetween(p.x, p.y, p.z, x, y, z);
+    if (w?.base && Math.min(w.hx, w.hz) < 0.2 && w.top > p.y + 1.3) { b.wall = (b.wall || 0) + DT; b.wallAt = w; return false; }
+    b.wall = 0;
+    p.set(x, y, z);
     b.mile += h * move;
     const done = move >= 0.999 || h < 0.05;
     if (done && !b.near && Math.abs(dy) > 2.2 && this.rnd() < 0.04 * b.T.clumsy) b.slip = true;
     return done;
+  }
+  // Упёрся в стену b.wallAt. Закрытую дверь открывает, а запертую в чужом доме рубит, чтобы выйти. true — путь свободен
+  *unblock(b) {
+    const w = b.wallAt, find = () => this.pieces().find((q) => q.door && !q.door.open && dist(q, w) < 0.3 && Math.abs(q.y - w.bottom) < 0.5), q = find();
+    b.wall = 0;
+    if (!q) { this.diary.note('stuck', b, b.av.pos, 'стена'); return false; }
+    if (B.canOpen(b.home.id, q)) { this.act(b, { type: 'bDoor', id: q.id }); yield* this.wait(0.35); return !find(); }
+    if (!this.roof(b) || this.within(b)) return false;
+    const held = b.av.held;
+    for (let n = 0; n < 60 && b.hp > 0 && find(); n++) yield* this.swing(b, 'axe', q, 1, () => { if (b.hp > 0 && find()) this.act(b, { type: 'bHit', id: q.id, tool: 'axe' }); });
+    b.av.held = held;
+    return b.hp > 0 && !find();
   }
   // Сорвался, пока игрок не видел: ушибся, иногда насмерть
   *tumble(b) {
@@ -362,7 +380,7 @@ export class Bots {
   // Пройти по готовой дороге из точек (пещеры, шахта, станция). false — погиб по пути
   *trek(b, line, soft = false) {
     const a = b.av, p = a.pos, bad = new Map();
-    let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0, shy = 0;
+    let r = line, i = 0, idle = 0, best = -1e9, again = 0, ghost = 0, shy = 0, walls = 0;
     while (i < r.length) {
       if (b.hp <= 0) return false;
       let q = r[i];
@@ -372,6 +390,14 @@ export class Bots {
         idle = 0; best = -1e9;
         yield null;
         if (b.slip) yield* this.tumble(b);
+        if (b.wall > 1 && !(yield* this.unblock(b))) {   // на пути стена: обходит её или бросает затею
+          if (b.hp <= 0) return false;
+          const k = deepKey(q[0], q[2], q[1]), to = Math.min(r.length - 1, i + 6);
+          bad.set(k, (bad.get(k) || 0) + 30);
+          const way = ++walls > 3 ? null : yield* this.think(b, deepPath(a.cells, [p.x, p.y, p.z], r[to], { limit: 5000, bad }));
+          if (!way) return false;
+          r = [...way, ...r.slice(to + 1)]; i = 0;
+        }
         continue;
       }
       for (let k = Math.min(r.length - 1, i + 4); k > i; k--) {
@@ -459,6 +485,11 @@ export class Bots {
         yield null;
         if (b.slip) yield* this.tumble(b);
         if (b.hp <= 0) return false;
+        if (b.wall > 1 && !(yield* this.unblock(b))) {   // упёрся в стену дома: ищет дорогу вокруг
+          if (b.hp <= 0 || ++again > 6) return false;
+          for (let k = Math.max(0, i - 1); k <= i + 1 && k < r.length; k++) bad.set(r[k], (bad.get(r[k]) || 0) + 30);
+          r = yield* this.search(b, x, z, reach, bad); i = join();
+        }
         continue;
       }
       for (let k = Math.min(r.length - 1, i + 4); k > i; k--) {
@@ -1040,6 +1071,7 @@ export class Bots {
         const last = i === way.length - 1, q = W.point(way[i]);
         if (!b.near) {   // вдали — той же дорогой, только без физики
           if (this.glide(b, q)) i++;
+          if (b.wall > 1) { b.wall = 0; W.kind[way[i]] = 0; break; }
           a.facing = Math.atan2(t.x - p.x, t.z - p.z);
           if (i < way.length) { yield null; continue; }
           for (const y = groundAt(p.x, p.z, p.y + 0.6); p.y > y; yield null) p.y = Math.max(y, p.y - CLIMB * 2 * DT);
