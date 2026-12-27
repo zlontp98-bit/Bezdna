@@ -44,3 +44,5 @@ export const CAMPS = [
   [-28, -20, 0, 14],
   ...RIDGES.flatMap((_, i) => [ridgePoint(i, 277, 10), ridgePoint(i, 339, -18), ridgePoint(i, 394, 6)]),
 ];
+// Бочки мини-данжей: места у них нет, его находит ruins-plan.js на готовых горах. Последнее число — номер данжа.
+export const RUIN_BARRELS = Array.from({ length: 8 }, (_, i) => [0, 0, i % 2 ? 2 : 1, undefined, i]);

@@ -3,10 +3,12 @@
 //   игра → { type: 'camp', op: 'place' | 'put' | 'take' | 'move' | 'bed' | 'fire' | 'fold', … }
 //   мир  → { type: 'camp', op, by, obj, gone?, got?, back?, why? }
 // got и back кладёт к себе тот, кто просил (survival.js): рюкзак у каждого свой.
-import { BAG, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
+import { BAG, EXTRA, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
 import { privileged, heartAt } from './build/engine.js';
 
-export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal';
+export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal', DROP = 'drop', SACK = 'backpack';
+// Выброшенное лежит на земле, взять может любой. Через DROP_MS пропадает; у одного игрока лежит не больше MAX_DROPS
+export const DROP_MS = 5 * 60000, MAX_DROPS = 40;
 // Где горит дерево: сколько ячеек и за сколько мс сгорает одно бревно
 export const FIRE = { furnace: { cells: 6, ms: 2000, smelt: true }, campfire: { cells: 6, ms: 6000 } };
 export const MAX_OWN = 60; // вещей лагеря на игрока
@@ -78,24 +80,49 @@ export function canFold(obj, me, pieces, now) {
   return obj.by === me || !!heartAt(obj.x, obj.z, pieces)?.auth?.includes(me);
 }
 
+// Выбросить вещь: рядом с такой же ложится в одну кучку
+function dropRule(camp, q, base, now) {
+  const item = cleanItem(q.item), all = camp.objects;
+  if (!item || ![q.x, q.y, q.z, q.yaw].every(Number.isFinite)) return null;
+  const pile = all.find((o) => o.kind === DROP && o.until > now && o.slots[0]?.id === item.id && o.slots[0].n + item.n <= ITEMS[item.id].max
+    && Math.hypot(o.x - q.x, o.y - q.y, o.z - q.z) < 1.3);
+  if (pile) {
+    pile.slots[0].n += item.n;
+    pile.until = now + DROP_MS;
+    return { ...base, obj: pile };
+  }
+  const own = all.filter((o) => o.kind === DROP && o.by === base.by);
+  if (own.length >= MAX_DROPS) own.reduce((a, b) => (b.until < a.until ? b : a)).until = 0; // самое старое уйдёт
+  const obj = { id: camp.next++, kind: DROP, x: q.x, y: q.y, z: q.z, yaw: q.yaw, by: base.by, slots: [item], until: now + DROP_MS };
+  all.push(obj);
+  return { ...base, obj };
+}
+// Пролежавшее своё пропадает. Возвращает то, что убрали
+export function sweep(camp, now) {
+  const old = camp.objects.filter((o) => o.kind === DROP && !(o.until > now));
+  if (old.length) camp.objects = camp.objects.filter((o) => !old.includes(o));
+  return old;
+}
+
 // Решение мира. camp — { next, objects }, ctx — { me, now, pieces, online: в игре ли хозяин }. Возвращает ответ или null
 export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
   const all = camp.objects, base = { type: 'camp', op: ev.op, by: me, ref: ev.ref };
   if (ev.op === 'place') {
     const q = ev.obj;
+    if (q?.kind === DROP) return dropRule(camp, q, base, now);
     if (!q || !KINDS.includes(q.kind) || ![q.x, q.y, q.z, q.yaw].every(Number.isFinite)) return null;
     const obj = { id: 0, kind: q.kind, x: q.x, y: q.y, z: q.z, yaw: q.yaw, by: me };
     if (q.who) obj.who = String(q.who).slice(0, 16);
     if (q.kind === PACK) {
       if (!Array.isArray(q.slots)) return null;
-      obj.slots = Array.from({ length: HOT + BAG }, (_, i) => cleanItem(q.slots[i]));
+      obj.slots = Array.from({ length: Math.min(HOT + BAG + EXTRA + 1, Math.max(HOT + BAG, q.slots.length)) }, (_, i) => cleanItem(q.slots[i]));
       if (!obj.slots.some(Boolean)) return null;
       obj.active = q.active | 0;
       obj.area = String(q.area || '').slice(0, 40);
     } else {
       const deny = (why) => ({ ...base, why, kind: q.kind });
       if (!privileged(me, q.x, q.z, pieces)) return deny('Это чужой лагерь');
-      if (all.filter((o) => o.by === me && o.kind !== PACK).length >= MAX_OWN) return deny('Слишком много вещей в лагере');
+      if (all.filter((o) => o.by === me && o.kind !== PACK && o.kind !== DROP).length >= MAX_OWN) return deny('Слишком много вещей в лагере');
       if (q.kind === BOX || FIRE[q.kind]) obj.slots = Array(FIRE[q.kind]?.cells || BAG).fill(null);
       if (FIRE[q.kind]) obj.lit = 0;
     }
@@ -129,7 +156,7 @@ export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
       if (!s.n) obj.slots[t.i] = null;
     }
     if (!got.length) return { ...base, obj, why: 'Вещь уже забрали' };
-    const gone = obj.kind === PACK && !obj.slots.some(Boolean);
+    const gone = (obj.kind === PACK || obj.kind === DROP) && !obj.slots.some(Boolean);
     if (gone) all.splice(all.indexOf(obj), 1);
     return { ...base, obj, got, all: !!ev.all, gone };
   }

@@ -12,14 +12,14 @@ const CELL = 8;
 const KINDS = {
   pebble: { rule: () => RULES.pebble, reach: () => 1.6, toast: (n) => `+${n} 🪨 Камень`, item: 'stone' },
   bush: { rule: () => RULES.bush, reach: (p) => p.s * 0.95 + 1.0, toast: (n) => `+${n} 🫐 Ягоды`, item: 'berry' },
-  cotton: { rule: () => RULES.cotton, reach: () => 1.7, toast: (n) => `+${n} ☁️ Хлопок`, item: 'cotton', tall: true },
+  cotton: { rule: () => RULES.cotton, reach: () => 1.7, toast: (n) => `+${n} ☁️ Хлопок`, item: 'cotton', tall: true, pluck: true },
   web: { rule: () => RULES.web, reach: () => 1.9, toast: (n) => `+${n} 🕸️ Паутина`, item: 'web', mat: webMaterial },
 };
 
 export class Pickups {
   constructor(scene, kind, items, geo, player, inv, world, toast) {
     this.K = KINDS[kind]; this.player = player; this.inv = inv; this.world = world;
-    this.items = items; this.target = null; this.cells = new Map(); this.byId = new Map();
+    this.items = items; this.target = null; this.falling = []; this.cells = new Map(); this.byId = new Map();
     const col = new THREE.Color();
     this.mesh = new THREE.InstancedMesh(geo, this.K.mat ? this.K.mat() : propMaterial(), items.length);
     items.forEach((p, i) => {
@@ -40,7 +40,8 @@ export class Pickups {
       if (ev.type !== 'picked') return;
       const p = this.byId.get(ev.id);
       if (!p) return;
-      p.gone = ev.at; this.show(p, false);
+      p.gone = ev.at;
+      if (this.K.pluck && ev.by === world.me) this.falling.push({ p, at: performance.now() }); else this.show(p, false);
       if (ev.by === world.me) sfx('pick');
       if (ev.by === world.me) {
         const n = ev.reward[this.K.item] || 0, left = inv.add(this.K.item, n);
@@ -52,7 +53,19 @@ export class Pickups {
     this.mesh.setMatrixAt(p.i, on ? p.m : ZERO);
     this.mesh.instanceMatrix.needsUpdate = true;
   }
+  // Обобранный куст не исчезает вмиг, а быстро приседает к земле
+  sink() {
+    this.falling = this.falling.filter(({ p, at }) => {
+      const k = 1 - (performance.now() - at) / 220;
+      if (p.gone === undefined) return false;
+      this.show(p, false);
+      if (k <= 0) return false;
+      this.mesh.setMatrixAt(p.i, _m.copy(p.m).scale(_s.set(0.6 + 0.4 * k, k, 0.6 + 0.4 * k)));
+      return true;
+    });
+  }
   update(want) {
+    if (this.falling.length) this.sink();
     const pl = this.player, pp = pl.pos, cx = Math.floor(pp.x / CELL), cz = Math.floor(pp.z / CELL);
     let best = null, bd = 1e9;
     const now = this.world.now(), rule = this.K.rule();
@@ -68,7 +81,11 @@ export class Pickups {
       }
     }
     this.target = pl.grounded && !pl.climbing && !pl.swimming ? best : null;
-    if (want && this.target) this.world.send({ type: 'pick', id: this.target.id });
+    if (!want || !this.target) return;
+    const p = this.target, pick = () => { if (p.gone === undefined) this.world.send({ type: 'pick', id: p.id }); };
+    // хлопок рвут рукой: собран в тот миг, когда пальцы сорвали коробочку (player.pluckStep)
+    if (!this.K.pluck) pick();
+    else if (!pl.pluck) pl.pluck = { t: 0, x: p.x, y: p.y + 0.95 * p.s, z: p.z, pick };
   }
 }
-const UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);

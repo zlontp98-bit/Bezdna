@@ -92,7 +92,8 @@ export class Bots {
     // игрок глазами ботов: hurt(урон), dead(), hp()
     this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
-    this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined);
+    // мини-данжи (последнее число в записи) боты не обирают: они для игрока
+    this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined && SITES[q.i][4] === undefined);
     this.nav = new Nav(player.cells);
     this.diary = new Diary(store, () => world.now());
     this.sore = new Map();        // клетка → надбавка: тут уже застревали, обходим

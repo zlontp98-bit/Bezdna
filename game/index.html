@@ -150,13 +150,19 @@
   #bag.show { display: block; }
   #bag h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .75; font-weight: 700; }
   #bagCells { display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
+  #bag .cell[hidden] { display: none; }
+  /* надет рюкзак: ячеек вдвое больше, подсказка уступает им место */
+  #bag.big #bagCells { grid-template-columns: repeat(6, 44px); }
+  #bag.big .cell { width: 44px; height: 44px; }
+  #bag.big .cell .ic img { width: 34px; height: 34px; }
+  #bag.big .tip { display: none; }
+  @media (max-height: 470px) { #hud #bag.big #bagCells { grid-template-columns: repeat(8, 44px); } }
   #bag .tip { margin-top: 8px; font-size: 11px; opacity: .7; max-width: 230px; }
   /* выбранный предмет в рюкзаке: название и кнопки встают на место заголовка, рюкзак не меняет размер */
   #bag h3 { height: 32px; display: flex; align-items: center; }
   #bag.picked h3 { visibility: hidden; }
-  #bagAct, #bagUndo { display: none; position: absolute; left: 12px; right: 12px; top: 12px; height: 32px; gap: 6px; align-items: center; }
-  #bagAct.show, #bagUndo.show { display: flex; }
-  #bagUndo { justify-content: space-between; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  #bagAct { display: none; position: absolute; left: 12px; right: 12px; top: 12px; height: 32px; gap: 6px; align-items: center; }
+  #bagAct.show { display: flex; }
   /* предмет под пальцем */
   .dragItem { position: fixed; z-index: 60; width: 54px; height: 54px; margin: -27px 0 0 -27px; pointer-events: none !important; display: grid; place-items: center; border-radius: 10px; }
   .dragItem img { width: 50px; height: 50px; object-fit: contain; filter: drop-shadow(0 5px 5px rgba(0,0,0,.55)); }
@@ -170,14 +176,13 @@
   #bagAct .sel b { display: block; font-size: 15px; color: #ffdfa0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #bagAct .sel span { display: none; }
   #bagAct .btns { display: flex; gap: 6px; flex: none; }
-  #bagAct button, #bagUndo button { height: 32px; padding: 0 10px; border-radius: 9px; border: 2px solid rgba(255,255,255,.22); background: rgba(255,255,255,.1); color: #fff;
+  #bagAct button { height: 32px; padding: 0 10px; border-radius: 9px; border: 2px solid rgba(255,255,255,.22); background: rgba(255,255,255,.1); color: #fff;
     font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   #bagAct button[hidden] { display: none; }
   #bagAct .eatOne { border-color: #7fbf5a; background: rgba(110,180,80,.32); }
-  #bagAct .dropAll { border-color: #c9573f; background: rgba(201,87,63,.28); min-width: 96px; justify-content: center; } /* ширина не меняется на «Точно?»: второе касание попадает туда же */
-  #bagAct .dropAll.armed { background: #d8452c; border-color: #ffb199; }
-  /* узкий рюкзак (4 столбца): у «Выбросить» остаётся только значок корзины, пока не спросит «Точно?» */
-  @media (min-height: 471px) { #bagAct .dropAll { min-width: 40px; } #bagAct .dropAll:not(.armed) span { display: none; } #bagAct .sel { min-width: 64px; } #bagAct button { padding: 0 8px; } }
+  #bagAct .dropAll { border-color: #c9573f; background: rgba(201,87,63,.28); min-width: 96px; justify-content: center; }
+  /* узкий рюкзак (4 столбца): у «Выбросить» остаётся только значок корзины */
+  @media (min-height: 471px) { #bagAct .dropAll { min-width: 40px; } #bagAct .dropAll span { display: none; } #bagAct .sel { min-width: 64px; } #bagAct button { padding: 0 8px; } }
   #bagAct svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   @media (max-height: 470px) { .cell { width: 44px; height: 44px; } .cell .ic { font-size: 22px; } .cell .ic img { width: 34px; height: 34px; } #bagCells { grid-template-columns: repeat(6, 44px); } #bagBtn { height: 44px; } #bag { bottom: max(92px, calc(env(safe-area-inset-bottom) + 88px)); } }
   #toast { position: absolute; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 108px)); transform: translate(-50%, 8px); padding: 6px 14px; border-radius: 12px;
@@ -211,6 +216,16 @@
   #stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; opacity: 0;
     transition: opacity .15s; pointer-events: none; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.35); }
   #stick.on { opacity: 1; }
+  /* закрепить бег: замок над джойстиком, дотянул и отпустил — герой бежит сам */
+  #runLock { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; display: grid; place-items: center;
+    transform: translateY(var(--lock, -120px)); opacity: 0; transition: opacity .15s; background: #17363de0; border: 2px solid rgba(255,255,255,.6); color: #fff; }
+  #stick.far #runLock, #stick.auto #runLock { opacity: 1; }
+  #stick.armed #runLock, #stick.auto #runLock { background: var(--accent); color: #3a2500; border-color: #ffe3a1; }
+  #runLock svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #runLock .shut, #stick.armed #runLock .open, #stick.auto #runLock .open { display: none; }
+  #stick.armed #runLock .shut, #stick.auto #runLock .shut { display: inline; }
+  #stick.auto { opacity: .85; }
+  #stick.auto #knob { transform: translateY(-56px); }
   #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%;
     background: rgba(255,255,255,.75); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
   .pad { position: absolute; display: none; border-radius: 50%; place-items: center; font-weight: 800; }
@@ -343,10 +358,10 @@
   <div id="bag" class="glass">
     <h3>Инвентарь</h3>
     <div id="bagCells"></div>
-    <div class="tip">Перетащи предмет в другую ячейку. Вытащи за рюкзак — выбросишь. Коснись — узнаешь, что это. Инструмент от касания сразу в руке</div>
+    <div class="tip">Перетащи предмет в другую ячейку. Вытащи за рюкзак — ляжет на землю. Коснись — узнаешь, что это. Инструмент от касания сразу в руке</div>
   </div>
   <div id="msg" class="glass">Глубже пока не пройти — этот слой ещё не открыт</div>
-  <div id="stick"><div id="knob"></div></div>
+  <div id="stick"><div id="knob"></div><div id="runLock"><svg viewBox="0 0 24 24"><path class="open" d="M8 11V7a4 4 0 017.6-1.7"/><path class="shut" d="M8 11V7a4 4 0 018 0v4"/><rect x="5" y="11" width="14" height="9" rx="2"/></svg></div></div>
   <button id="run" class="pad glass" aria-label="Бег"><svg viewBox="0 0 24 24"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
   <button id="crouch" class="pad glass" aria-label="Красться"><svg viewBox="0 0 24 24"><path d="M5 6l7 7 7-7M6 19h12"/></svg></button>
   <button id="grab" class="pad glass" aria-label="Хват"><svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 013 0v5m0-1V4.5a1.5 1.5 0 013 0V11m0-4.5a1.5 1.5 0 013 0V14c0 4-2.5 7-6.5 7S5 18.5 4.5 16l-1-3.5a1.4 1.4 0 012.6-1L8 14"/></svg></button>

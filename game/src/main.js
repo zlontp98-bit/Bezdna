@@ -14,7 +14,8 @@ import { Player, SKIN_COLORS } from './player.js';
 import { buildHands } from './fphands.js';
 import { Input } from './input.js';
 import { Inventory, bindInventoryUI, HOT, durability, withIcons, ITEMS, onTap } from './inventory.js';
-import { groundAt, solidAt } from './solids.js';
+import { clearWay, groundAt, solidAt } from './solids.js';
+import { DROP_MS } from './storage.js';
 import { Woodcutter } from './chop.js';
 import { Bombs } from './bomb.js';
 import { Rivals } from './pvp.js';
@@ -43,6 +44,7 @@ import { startDepths } from './depths.js';
 import { Expedition } from './expedition.js';
 import { plantValley } from './valley-trees.js';
 import { BARRELS, CAMPS, TEMPLE_FLOOR } from './valley-plan.js';
+import { ruinSites } from './ruins-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
@@ -273,7 +275,7 @@ async function build() {
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
   inv = new Inventory(store);
   vitals = new Vitals(store, player);
-  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot) });
+  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot), drop: tossItem });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
   if (guestWelcome) coop.attachGuest(world, guestWelcome); // гость: мир хозяина вместо своего
@@ -335,7 +337,8 @@ async function build() {
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
     ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
     ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
-    ...survival.objects.map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
+    ...ruinSites().map((s) => [s.x, s.z, 13]),
+    ...survival.objects.filter((o) => o.kind !== 'drop').map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
     ] });
     const field = new Pickups(scene, 'cotton', plan.cotton, cottonShape, player, inv, world, toast);
@@ -372,7 +375,7 @@ function travel(point, direction, tilt) {
   yaw=direction; pitch=tilt; player.facing=direction-Math.PI;
   camSmDt=-1; camCur=camHold=camDist;
   camHoldT=camLift=camLiftGoal=camLiftT=0;
-  input.keys.clear();
+  input.release();
   expedition.update(0);
 }
 
@@ -418,10 +421,10 @@ function updateHud(dt) {
   const loot = salvage.target?.stage === 'loot';
   const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'cotton' ? 'Собрать хлопок' : act === 'silk' ? 'Собрать паутину' : act === 'web' || act === 'spider' ? spiders.hint : act === 'fight' ? duel.hint : act === 'shoot' ? bow.hint : act === 'look' ? scope.hint : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
-  const text = !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint;
+  const text = !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : '');
   if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
   setText('contextHint', text);
-  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🕸️', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: '🏹', look: '🔭' }[act]);
+  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🕸️', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: '🏹', look: '🔭' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
   $('packGuide').hidden = !pack || creative.on;
@@ -518,7 +521,7 @@ function showDeath() {
   inv.open = false;
   inv.pick = -1;
   inv.onChange();
-  input.keys.clear();
+  input.release();
   input.chop = actHeld = false;
   hold.cancel(); drawHold(null);
   mine.pending = deep.pending = wood.pending = null;
@@ -530,16 +533,35 @@ function outOfBeam(p) {
   const a = Math.atan2(p.z - UW.CZ, p.x - UW.CX), x = UW.CX + (BEAM_R + 5) * Math.cos(a), z = UW.CZ + (BEAM_R + 5) * Math.sin(a);
   return { x, y: groundAt(x, z, UW.Y0 + TEMPLE_FLOOR + 1), z };
 }
-function die() {
+// Куда лягут вещи героя. Если он в воздухе, они падают на опору или всплывают.
+// Над пропастью без дна оставляем на последнем доступном уступе.
+function restSpot() {
   const p = player.pos;
-  input.setCrouch(false);
-  // Если смерть застала в воздухе, сумка падает на опору или всплывает.
-  // Над пропастью без дна оставляем на последнем доступном уступе.
   const floor = Math.max(groundAt(p.x,p.z,p.y), waterAt(p.x,p.z,p.y));
   const spot = player.grounded ? p : floor <= p.y+1.35 && floor > p.y-24 ?
     {x:p.x,y:floor,z:p.z} : player.safe;
-  // Из луча рюкзак выбрасывает на пол двора: иначе за вещами пришлось бы идти в луч.
-  const drop = outOfBeam(spot);
+  // Из луча вещи выбрасывает на пол двора: иначе за ними пришлось бы идти в луч.
+  return outOfBeam(spot);
+}
+// Выбросить вещь из рюкзака: ложится на землю перед героем
+function tossItem(item) {
+  if (vitals.dead || falling || player.ride || lift.riding || lift.inCart) { toast('Сейчас не выбросить'); return false; }
+  const p = player.pos;
+  let at = restSpot();
+  if (player.grounded) for (const far of [1.6, 1.1, 0.5]) {
+    const a = yaw + (Math.random() - 0.5) * 1.3, x = p.x - Math.sin(a) * far, z = p.z - Math.cos(a) * far, y = groundAt(x, z, p.y);
+    if (!(y < p.y + 0.6 && y > p.y - 2.5) || solidAt(x, y + 0.35, z) || !clearWay(p, { x, y, z }) || inBeam({ x, y, z })) continue;
+    at = { x, y, z };
+    break;
+  }
+  survival.toss(item, at, yaw + Math.random() * 6);
+  toast(`${ITEMS[item.id].icon}${item.n > 1 ? ' ×' + item.n : ''} на земле · пропадёт через ${DROP_MS / 60000} минут`);
+  return true;
+}
+
+function die() {
+  input.setCrouch(false); input.release();
+  const drop = restSpot();
   const area = inRift(drop) ? 'Каменный разлом' : LIFT.stationFloor(drop.x, drop.z, drop.y + 0.3) !== undefined ? 'Станция' : uwInside(drop.x,drop.z,drop.y) ? 'Долина луча' :
     drop.y < -175 ? 'Глубины' : drop.y < -15 ? 'Шахта' : 'Верхнее плато';
   survival.die(drop,area,yaw);
@@ -985,7 +1007,7 @@ function frame(now) {
     botsView.update(dt, bots.peers, camera, player.pos, expedition.inside);
     savePlace(dt);
   }
-  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
+  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.setAuto(false); input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
     const [along, side] = tunLocal(t,p.x,p.z);
@@ -1004,6 +1026,7 @@ function frame(now) {
   const inp = input.poll();
   inp.lookX /= scope.zoom; inp.lookY /= scope.zoom;   // в трубу поворачиваемся плавнее во столько же раз
   player.held = inv.held ? inv.held.id : null;
+  player.sack = inv.pack;
   if (creative.on || falling) { hold.cancel(); drawHold(null); }
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
@@ -1011,7 +1034,8 @@ function frame(now) {
     lift.before(dt, inp);
     spiders.before(dt, inp);
     player.update(dt, inp, yaw);
-    if (player.climbing || player.swimming || player.ride || player.down) input.setCrouch(false);
+    if (player.climbing || player.swimming || player.ride || player.down || player.web) input.setCrouch(false);
+    if (player.climbing || player.ride || player.down || player.web) input.setAuto(false);   // бежал сам и упёрся — дальше решает игрок
     lift.after();
     rivals?.update(dt);
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок

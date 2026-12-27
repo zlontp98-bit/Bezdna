@@ -229,6 +229,19 @@ const BUILD = {
   crossbow: (m) => crossbow(m, true), crossbow_empty: (m) => crossbow(m, false),
   bolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) bolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
   bolt_fly: (m) => bolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
+  // рюкзак как на значке: коричневый мешок с клапаном, пряжками и бирюзовой скаткой сверху; лицом в сторону +z
+  backpack(m) {
+    const hide = (k) => (y, i) => mix(rgb(0x7a3d22), rgb(0xc67637), k + 0.2 * hash(i));
+    m.add(new THREE.SphereGeometry(1, 16, 12), M4(0, 0.056, 0, 0.052, 0.058, 0.036), hide(0.25));
+    m.add(new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, PI / 2), M4(0, 0.076, 0.002, 0.054, 0.044, 0.041), hide(0.7));
+    m.add(new THREE.SphereGeometry(1, 12, 9), M4(0, 0.036, 0.031, 0.034, 0.024, 0.017), hide(0.5));
+    for (const s of [-1, 1]) {
+      box(m, s * 0.024, 0.066, 0.0375, 0.007, 0.034, 0.006, rgb(0x392532));
+      box(m, s * 0.024, 0.058, 0.041, 0.011, 0.009, 0.005, rgb(0xffc266), 0.8);
+    }
+    m.add(new THREE.CylinderGeometry(0.019, 0.019, 0.104, 14), M4(0, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x20898b));
+    for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.01, 14), M4(s * 0.032, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x934626));
+  },
   // три колена, большое стекло вверху (+y), глазок внизу
   spyglass(m) {
     const gold = rgb(0xd99a3a), hi = rgb(0xf7cf72), hide = [rgb(0x6b3b2a), rgb(0xa8623c)];

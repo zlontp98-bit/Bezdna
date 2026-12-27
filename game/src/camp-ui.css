@@ -109,3 +109,15 @@
   #campPanel .slots img,#campPanel .slots.box img {height:5vh}
   #campPanel .slots.box button {aspect-ratio:auto}
 }
+/* рюкзак за спиной: ячеек много, поэтому ряды длиннее, а кнопки внизу всегда видны */
+#campPanel .slots.many button {aspect-ratio:1;height:auto}
+#campPanel .slots.many img {height:auto;max-height:100%}
+#campPanel .slots.many {grid-template-columns:repeat(10,minmax(0,1fr))}
+#campPanel .slots.carry.many {grid-template-columns:repeat(14,minmax(0,1fr));gap:2px}
+#campPanel[data-page=storage]:has(.many) footer {position:sticky;bottom:0;padding:6px 0 8px;margin-bottom:-8px;background:#142836;border-radius:9px}
+@media (min-width:640px) { #campPanel[data-page=storage]:has(.many) {width:min(560px,95vw)} }
+@media (max-width:530px) and (orientation:portrait) {
+  #campPanel .slots.many {grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:auto}
+  #campPanel .slots.carry.many {grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  #campPanel .slots.many button {max-height:none}
+}
