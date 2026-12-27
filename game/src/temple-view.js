@@ -73,13 +73,14 @@ export function buildTemple(scene, seals) {
   function solid(x, base, z, w, h, d, roof = false, ry = 0) {
     const a = addBox(UW.CX + x, UW.CZ + z, w / 2, d / 2, ry, Y + base + h, Y + base);
     a.roof = roof;
+    a.climb = true; // по камню храма можно лезть
     return a;
   }
   function wall(c, x, base, z, w, h, d, roof, ry = 0) {
     box(c, x, base, z, w, h, d, ry);
     return solid(x, base, z, w, h, d, roof, ry);
   }
-  const drum = (x, base, z, r, h, climb = false) => addCyl(UW.CX + x, UW.CZ + z, r, Y + base + h, Y + base, climb);
+  const drum = (x, base, z, r, h) => addCyl(UW.CX + x, UW.CZ + z, r, Y + base + h, Y + base, true);
   const pick = (...list) => list[Math.floor(rng() * list.length)];
 
   // ---- зелень и обломки ----
@@ -178,7 +179,7 @@ export function buildTemple(scene, seals) {
   }
   // Круглая колонна от пола до потолка или обломок.
   function column(x, z, y, h, r = 0.95, whole = true) {
-    drum(x, y, z, r, h, !whole);
+    drum(x, y, z, r, h);
     wall(slate, x, y, z, r * 2.7, 0.4, r * 2.7);
     drum(x, y, z, r * 1.17, 0.8);
     draw(cone, jade, x, y + 0.6, z, r * 1.22, 0.4, r * 1.22);

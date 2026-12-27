@@ -189,10 +189,30 @@ export function groundAt(x, z, y, forCamera = false) {
 // верх объекта в точке (−1e9 — точка вне его): для карт высот и для цилиндров
 export const fieldTop = (s, x, z, y) => {
   if (s.field) return fieldAt(s, x, z);
-  if (s.box) return -1e9;
+  if (s.box) return s.climb && inBox(s, x, z) ? s.top : -1e9;   // по коробкам лазают только там, где это разрешено (climb)
   if (s.col) return colIn(s, x, z, y ?? s.bodyTop - 1) ? s.top : -1e9;
   return (x - s.x) ** 2 + (z - s.z) ** 2 <= s.r * s.r ? s.top : -1e9;
 };
+const inBox = (s, x, z) => { const dx = x - s.x, dz = z - s.z; return Math.abs(dx * s.c - dz * s.s) <= s.hx && Math.abs(dx * s.s + dz * s.c) <= s.hz; };
+// Нормаль грани коробки у точки рядом с ней (точно, а не на ощупь: у окна или края тонкой стены иначе заносило за угол)
+export function boxNormal(s, x, z, out) {
+  const dx = x - s.x, dz = z - s.z, u = dx * s.c - dz * s.s, w = dx * s.s + dz * s.c;
+  if (Math.abs(u) - s.hx > Math.abs(w) - s.hz) { const k = Math.sign(u) || 1; out.x = s.c * k; out.z = -s.s * k; }
+  else { const k = Math.sign(w) || 1; out.x = s.s * k; out.z = s.c * k; }
+  return true;
+}
+// Верх стены, сложенной из нескольких деталей друг на друге (фундамент, стена, стена, крыша): s — деталь в точке (x, z)
+export function stackTop(s, x, z) {
+  let top = s.field ? fieldAt(s, x, z) : s.top;
+  for (let i = 0; i < 24; i++) {
+    const r = rockAt(x, z, top + 0.06);
+    if (!r || !(r.base || r.box)) break;
+    const t = fieldTop(r, x, z);
+    if (t <= top) break;
+    top = t;
+  }
+  return top;
+}
 // Лазание по бокам скал (climb: true): есть ли в точке (x, y, z) сама скала — а не только её верх?
 export function rockAt(x, z, y) {
   const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
@@ -200,7 +220,7 @@ export function rockAt(x, z, y) {
   for (const s of list) {
     if (s.off || !s.climb) continue;
     const t = fieldTop(s, x, z, y);
-    if (t > -1e8 && y < t && y > (s.bf ? bottomAt(s, x, z) : s.bottom)) return s;
+    if (t > -1e8 && y < t && y >= (s.bf ? bottomAt(s, x, z) : s.bottom)) return s;
   }
   return null;
 }
@@ -238,10 +258,14 @@ export function rockFace(x, z, y, dx, dz, out, at = rockAt, top = fieldTop) {
   for (let d = 0; d <= 1.1; d += 0.1) {
     const s = at(x + dx * d, z + dz * d, y);
     if (!s) continue;
-    const bd = Math.max(0, d - 0.08), bx = x + dx * bd, bz = z + dz * bd;
-    if (!rockNormal(bx, bz, y, _rn, 0.55, at)) { _rn.x = -dx; _rn.z = -dz; }
+    let bd = Math.max(0, d - 0.08);
+    // стена дома тонкая — её край нужен точно, шага 10 см мало
+    if ((s.base || s.box) && d > 0) { let lo = d - 0.1, hi = d; for (let k = 0; k < 4; k++) { const m = (lo + hi) / 2; if (at(x + dx * m, z + dz * m, y)) hi = m; else lo = m; } bd = lo; }
+    const bx = x + dx * bd, bz = z + dz * bd;
+    if (!(s.box ? boxNormal(s, bx, bz, _rn) : rockNormal(bx, bz, y, _rn, 0.55, at))) { _rn.x = -dx; _rn.z = -dz; }
     out.s = s; out.bx = bx; out.bz = bz; out.nx = _rn.x; out.nz = _rn.z;
     out.top = Math.max(top(s, bx - _rn.x * 0.4, bz - _rn.z * 0.4, y), top(s, bx + dx * 0.4, bz + dz * 0.4, y));
+    if (s.base || s.box) out.top = stackTop(s, bx - _rn.x * 0.09, bz - _rn.z * 0.09);   // стена дома тонкая: 0.4 м внутрь — уже комната
     if (s.col) out.top = Math.max(out.top, s.top);   // в складке коры обе точки могут выйти наружу, а ствол здесь есть
     return true;
   }
