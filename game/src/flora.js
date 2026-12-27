@@ -72,10 +72,14 @@ export const T = (x, y, z, sx = 1, sy = sx, sz = sx, ry = 0, rz = 0) =>
     new THREE.Vector3(sx, sy, sz));
 
 // Один материал на деревья, камни, грибы, кристаллы и персонажа
-let _prop;
-export function propMaterial() {
-  if (_prop) return _prop;
-  _prop = mat({
+let _prop, _hero;
+export const propMaterial = () => _prop ||= buildProp();
+// Герой и другие исследователи: тот же материал, но свой свет, как у рук от первого лица (fphands.js).
+// Яркий сочный цвет и тёплая тень везде: и под лучом, и в доме, и в пещере.
+export const heroMaterial = () => _hero ||= buildProp({ HERO: '' });
+function buildProp(defines = {}) {
+  return mat({
+    defines,
     vertexColors: true,
     vertexShader: /* glsl */ `
       attribute vec3 aFx;
@@ -169,7 +173,15 @@ export function propMaterial() {
           float moss = smoothstep(0.5, 0.9, n.y) * smoothstep(0.53, 0.76, wear);
           alb = mix(alb, vec3(0.24,0.34,0.17) * (0.8 + 0.4*wear), moss*0.8);
         }
-        vec3 c = uwIn(vW) ? alb * uwLight(n, vW, vSh) : shade(alb, n, vSh);
+        vec3 c = uwIn(vW) ? alb * soft(uwLight(n, vW, vSh), 1.0, 1.1) : soft(shade(alb, n, vSh), 0.78, 3.2);
+        #ifdef HERO
+          vec3 hl = uwIn(vW) ? vec3(0.50, 0.78, -0.37) : normalize(uSun + vec3(0.0, 0.35, 0.0));
+          float w = smoothstep(0.10, 0.94, dot(n, hl) * 0.5 + 0.5);
+          // у цветного тень тёплая, у белого (глаза, металл) холодная: белое не розовеет
+          float hi = max(alb.r, max(alb.g, alb.b)), tinted = smoothstep(0.15, 0.5, 1.0 - min(alb.r, min(alb.g, alb.b)) / max(hi, 0.01));
+          c = alb * mix(mix(vec3(0.66, 0.68, 0.77), vec3(0.62, 0.46, 0.47), tinted), vec3(1.12, 1.10, 1.02), w) * mix(0.86, 1.0, vSh);
+          c *= mix(vec3(1.0), vec3(1.05, 0.98, 0.95), (1.0 - abs(w * 2.0 - 1.0)) * tinted);
+        #endif
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         c += uSunCol * rim * 0.16 * (0.4 + 0.6*vSh);
         c = mix(c, vC * (1.25 + 0.2*sin(uTime*1.7 + vW.x + vW.z)), vGlow);
@@ -180,7 +192,6 @@ export function propMaterial() {
         gl_FragColor = vec4(f, 1.0);
       }`,
   });
-  return _prop;
 }
 
 // ---------- модели ----------

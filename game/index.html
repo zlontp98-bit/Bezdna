@@ -46,6 +46,10 @@
   #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .5s; }
   #hud.show { opacity: 1; }
   #hud > * { pointer-events: auto; }
+  /* У каждой плашки и кнопки свой постоянный слой видеокарты. Иначе браузер склеивает их в один слой на весь экран
+     и собирает его заново при каждой подсказке, полоске сил или имени бота рядом, и на бегу кнопки могут мигнуть. */
+  #hud > :is(#depthBox, #hpBox, #craftBtn, #gear, #mapBtn, #trail, #compass, #hotbar, .pad) { will-change: transform; }
+  #hud > :is(#stBar, #toast, #stick) { will-change: opacity; }
   /* без backdrop-filter: размытие поверх 3D пересчитывается каждый кадр и дорого стоит на телефоне */
   .glass { background: var(--glass); border: 1px solid var(--line); }
   #depthBox { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
@@ -254,6 +258,8 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<!-- вспышка возврата закрывает только мир: кнопки (#hud ниже) остаются на экране -->
+<div id="fade"></div>
 
 <div id="hud">
   <div id="depthBox" class="glass">
@@ -321,7 +327,6 @@
   <button id="chop" class="pad glass" aria-label="Действие"><span id="actIcon">🪓</span><span class="key desk">F</span></button>
   <button id="jump" class="pad glass" aria-label="Прыжок"><svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7"/></svg></button>
 </div>
-<div id="fade"></div>
 <dialog id="campPanel" aria-labelledby="campTitle"></dialog>
 <dialog id="workshop" aria-label="Мастерская">
   <header><div><small></small><h2>Мастерская</h2></div>
