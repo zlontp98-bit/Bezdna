@@ -182,6 +182,7 @@
   #bagAct button { height: 32px; padding: 0 10px; border-radius: 9px; border: 2px solid rgba(255,255,255,.22); background: rgba(255,255,255,.1); color: #fff;
     font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   #bagAct button[hidden] { display: none; }
+  #bagAct .btns .eatOne.bad { border-color: #c8f04a; background: rgba(120,140,20,.4); }
   #bagAct .eatOne { border-color: #7fbf5a; background: rgba(110,180,80,.32); }
   #bagAct .dropAll { border-color: #c9573f; background: rgba(201,87,63,.28); min-width: 96px; justify-content: center; }
   /* узкий рюкзак (4 столбца): у «Выбросить» остаётся только значок корзины */
@@ -247,6 +248,9 @@
   /* прячем через видимость, а не display: так телефону не нужно пересчитывать раскладку */
   #chop { display: grid; }
   #chop:not(.show) { visibility: hidden; pointer-events: none; }
+  /* рыба клюнула: кнопка пульсирует */
+  #hud #chop.bite { animation: fishBite .22s infinite alternate; background: var(--accent); }
+  @keyframes fishBite { to { transform: scale(1.18); } }
   #chop .key { position: absolute; bottom: -18px; font-size: 11px; opacity: .85; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
   /* подзорная труба: круг стекла в латунном ободе, вокруг темно */
   #scope { position: absolute; inset: 0; pointer-events: none; visibility: hidden;
