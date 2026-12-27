@@ -1193,6 +1193,15 @@ export class Player {
     this.sliding = false; this.climbing = true; this.grounded = false; this.climbT0 = (this.climbT0 || 0) + 1; this.vel.set(0, 0, 0);
     return true;
   }
+  // Стик вперёд, а герой уже треть секунды стоит между двумя камнями: ухватиться не за что, поэтому он подпрыгивает сам.
+  notched(dt, mx, mz, ml) {
+    const p = this.pos, q = this.notch ||= { x: 0, z: 0, t: 0 };
+    if (!this.grounded || this.down || this.sliding || ml < 0.5 || !inValley(p.x, p.z, p.y) || Math.hypot(p.x - q.x, p.z - q.z) > 0.15) { q.x = p.x; q.z = p.z; q.t = 0; return false; }
+    if ((q.t += dt) < 0.35) return false;
+    q.t = 0;
+    const up = this.G(p.x + mx / ml * 0.75, p.z + mz / ml * 0.75) - p.y;
+    return !hitSolid && up > 0.5 && up < 5;
+  }
   footSlope() {
     const v = this.valleySlope();
     if (v !== null) return v;
@@ -1303,6 +1312,7 @@ export class Player {
       const a = ml > 0.3 ? Math.atan2(mx, mz) : this.facing;
       if (this.grabFace(Math.sin(a), Math.cos(a), 0.3)) { this.swimming = false; inp = { ...inp, grab: false }; } // это нажатие — «схватиться», а не «отпустить»
     }
+    if (this.notched(dt, mx, mz, ml)) this.jumpBuffer = 0.14;
     const wasClimb = this.climbing;
     if (this.ride) rideStep(this, dt, inp);
     else if (this.swimming) this.swimStep(dt, inp, mx, mz, wl);
