@@ -232,6 +232,7 @@ export function buildHands() {
     hammer: [V(.262, -.16, -.5), V(-.2, .93, -.31), V(-.66, -.05, -.75)],
     spear: [V(.262, -.175, -.45), V(-.27, .58, -.77), V(-.84, .1, -.5)],
     spyglass: [V(.25, -.17, -.46), V(-.3, .62, -.72), V(-.8, -.05, -.6)],
+    rod: [V(.25, -.2, -.44), V(-.2, .42, -.88), V(-.1, .9, .42)],
     crossbow: [V(.17, -.235, -.36), V(-.03, 1, 0), V(-.1, .035, -1)],
     flamer: [V(.18, -.24, -.38), V(-.03, 1, 0), V(-.12, .04, -1)],
     molotov: [V(.262, -.17, -.48), V(-.12, .97, -.2), V(-.66, -.02, -.75)],
@@ -250,6 +251,10 @@ export function buildHands() {
     // копьё — отвести и ткнуть
     spyglass: [[.2, V(.26, -.06, -.43), V(.1, .87, .48), V(-.38, .46, -.8)], [.42, V(.15, -.18, -.6), V(-.22, .56, -.8), V(-.24, -.8, -.54)],
       [.54, V(.16, -.155, -.58), V(-.22, .64, -.74), V(-.26, -.72, -.62)]],
+    // удочка: закинуть из-за плеча; подсечь — рвануть вверх на себя
+    rod: [[.2, V(.3, -.02, -.34), V(.12, .75, .65), V(-.1, .6, -.78)], [.42, V(.2, -.16, -.62), V(-.16, .16, -.97), V(-.1, .97, .16)],
+      [.6, V(.22, -.18, -.56), V(-.18, .26, -.94), V(-.1, .95, .25)]],
+    rodPull: [[.3, V(.24, -.05, -.36), V(-.1, .95, -.25), V(-.1, .25, .95)], [.6, V(.24, -.06, -.36), V(-.1, .97, -.15), V(-.1, .15, .97)]],
     // без болтов — толчок дугой
     crossbow: [[.2, V(.2, -.22, -.27), V(-.03, 1, 0), V(-.1, .1, -1)], [.42, V(.13, -.2, -.55), V(-.03, 1, .1), V(-.12, .05, -1)],
       [.55, V(.14, -.205, -.52), V(-.03, 1, .1), V(-.12, .05, -1)]],
@@ -268,6 +273,14 @@ export function buildHands() {
 
   return {
     hide() { on = false; },
+    // где в мире точка p инструмента (кончик удочки): считаем по свежей камере, чтобы леска не отставала. null — рук не видно
+    point(id, p, camera, out) {
+      const g = tools[id];
+      if (!on || !g?.visible) return null;
+      const hand = H[1].hand;
+      g.updateMatrix(); hand.updateMatrix();
+      return out.copy(p).applyMatrix4(g.matrix).applyMatrix4(hand.matrix).applyQuaternion(camera.quaternion).add(camera.position);
+    },
     // нарисовать руки поверх готового кадра
     render(renderer, camera) {
       if (!on) return;
@@ -357,7 +370,7 @@ export function buildHands() {
         const lift = -.012 * Math.cos(player.gait * 2) * sp + Math.sin(t * 1.7) * .004 - .035 * (player.landT || 0) + (player.grounded ? 0 : .03);
         if (REST[id]) {
           blendTo(REST[id], REST[id], 0);
-          const keys = SWINGS[id];
+          const keys = SWINGS[id === 'rod' && player.rodPull ? 'rodPull' : id];
           if (player.swingT > 0) {
             quick = true;
             const f = 1 - player.swingT / SWING;
@@ -376,6 +389,7 @@ export function buildHands() {
             cur[1].x += .07 * sw; cur[1].z -= .08 * sw;
           }
           if (id === 'crossbow' || id === 'flamer') bowPose(player, out, id === 'flamer');
+          if (id === 'rod' && player.rodBite) { cur[1].y += .035 * player.rodBite * Math.sin(t * 41) - .1 * player.rodBite; cur[0].y += .006 * player.rodBite * Math.sin(t * 37); }
           if (out < 1) {
             const back = 1 - out, a = Math.min(1, back * 2), b = Math.max(0, back * 2 - 1);
             for (let n = 0; n < 3; n++) cur[n].lerp(BACK[n], a).lerp(GONE[n], b);

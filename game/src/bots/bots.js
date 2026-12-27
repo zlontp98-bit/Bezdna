@@ -2,6 +2,8 @@
 // Рядом с игроком бот — настоящий герой (player.js: бежит, лезет, срывается), вдали — точка, которая
 // скользит по найденной дороге: так восемь ботов почти ничего не стоят телефону.
 import * as THREE from '../../vendor/three.min.js';
+import { Fishers, KEEP_FISH } from './fisher.js';
+import { stepFx } from '../fish.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import { RULES, rockRule } from '../world.js';
@@ -53,7 +55,7 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep',
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -520,7 +522,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -600,6 +602,7 @@ export class Bots {
       if (this.wantsBed(b) && (yield* this.nest(b))) continue;
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
       if (yield* this.arm(b)) continue;
+      if (yield* this.fish(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
@@ -619,7 +622,7 @@ export class Bots {
       }
       b.aim = lack ? 'копит ресурсы' : build ? STAGES[next.stage] : next ? 'помогает своим' : 'копит запас';
       if (build) { yield* this.work(b, next); continue; }
-      if (lack === 'metal') { if (!(yield* this.ore(b, 20))) yield* this.gather(b, 'log'); continue; }
+      if (lack === 'metal') { if (!(yield* this.ore(b, this.total(b, 'metal') + 20))) yield* this.gather(b, this.total(b, 'stone') < this.total(b, 'log') ? 'stone' : 'log'); continue; }
       const kind = lack || (this.total(b, 'log') <= this.total(b, 'stone') ? 'log' : 'stone');
       if (lack || (this.total(b, kind) < b.T.stock * H.mates.length && this.rnd() < 0.8)) yield* this.gather(b, kind);
       else yield* this[this.rnd() < 0.5 ? 'homey' : 'idle'](b);
@@ -704,7 +707,7 @@ export class Bots {
     for (const kind in cost) if ((b.inv[kind] || 0) < cost[kind]) {
       // копит сразу на несколько деталей, чтобы не бегать за каждым бревном
       const want = Math.max(cost[kind], kind === 'log' ? b.T.carry : 12);
-      if (kind === 'metal' && this.total(b, kind) < cost[kind]) { if (!(yield* this.ore(b, 20))) yield* this.gather(b, 'log'); return; }
+      if (kind === 'metal' && this.total(b, kind) < cost[kind]) { if (!(yield* this.ore(b, this.total(b, 'metal') + 20))) yield* this.gather(b, this.total(b, 'stone') < this.total(b, 'log') ? 'stone' : 'log'); return; }
       // сперва — со склада
       if (this.total(b, kind) >= cost[kind] && !(b.away > this.world.now())) { yield* this.fetch(b, { [kind]: Math.max(want, 24) }); if (b.hp <= 0) return; }
       for (let n = 0; n < 12 && (b.inv[kind] || 0) < want && kind !== 'metal' && b.hp > 0; n++) yield* this.gather(b, kind);
@@ -824,6 +827,7 @@ export class Bots {
     }
     b.far = at;
     if (at === 'station') yield* this.lootStation(b);
+    else if (at === 'lake' && b.inv.rod) yield* this.lakeside(b);
     else if (at !== 'top') yield* this.wait(5 + this.rnd() * 8);
     if (b.hp <= 0) return;
     b.doing = 'возвращается домой';
@@ -1036,7 +1040,7 @@ export class Bots {
   *fallen(b) {
     const { slain, killer } = b;
     if (!slain) this.diary.note('dead', b);
-    b.doing = slain ? 'убит: ' + slain : 'разбился'; b.deaths++; b.av.held = null; b.war = b.slain = b.killer = b.band = null;
+    b.doing = slain ? 'убит: ' + slain : 'разбился'; b.deaths++; b.av.held = b.fx = b.float = null; b.war = b.slain = b.killer = b.band = null;
     yield* this.wait(1, 'лежит');
     this.drop(b);   // рюкзак виден сразу: его может забрать победитель
     yield* this.wait(2.5, 'лежит');
@@ -1111,13 +1115,14 @@ export class Bots {
     b.lie = b.hp > 0 ? 0 : Math.min(1, (b.lie || 0) + DT * 3);
     if (b.lie || b.flinch) { a.m.rig.rotation.x -= b.lie * 1.5 + b.flinch * 1.6; a.m.rig.position.y += b.lie * 0.2; }
     if (b.hp > 0 && (b.rest += DT) > 10) b.hp = Math.min(100, b.hp + 2 * DT);
+    if (b.fx && b.hp > 0) { b.hp = stepFx(b.fx, b.hp, DT); if (b.fx.t <= 0) b.fx = null; }   // съел жареную рыбу
   }
   // Рядом с игроком: сколько стоит и почему. Хочет идти, а не сдвинулся — через секунду вырывается рывком в сторону
   watch(b, slow, inp) {
     const push = !!(inp.mx || inp.my), busy = b.av.swingT > 0;
     this.diary.tick(DT, slow && !busy ? (push ? 'упёрся' : b.why || 'ждёт') : '');
     b.idle = slow && !busy ? (b.idle || 0) + DT : 0;
-    if (b.idle > 12 && !b.told) { b.told = true; this.diary.note('still', b, b.av.pos, push ? 'упёрся' : b.why); }
+    if (b.idle > 12 && !b.told && !b.float) { b.told = true; this.diary.note('still', b, b.av.pos, push ? 'упёрся' : b.why); }
     if (!b.idle) b.told = false;
     b.frozen = slow && push && !(b.esc > 0) ? (b.frozen || 0) + DT : 0;
     if (b.frozen < 1) return;
@@ -1205,4 +1210,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers);

@@ -1,5 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { LITE } from './shaders.js';
+import { FISH, rawId, friedId } from './fish.js';
+import { buildFish } from './fish-models.js';
 
 // Вещи в руках: объёмные модели по значкам инвентаря. Каменные головки топора, кирки и копья
 // вылеплены прямо из рисунка значка (stoneHead), поэтому в руке та же вещь, что на панели. Одна геометрия на вид первого и третьего лица.
@@ -7,7 +9,8 @@ import { LITE } from './shaders.js';
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
 
-export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass', 'flamer', 'molotov'];
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass', 'flamer', 'molotov', 'rod'];
+export const ROD_TIP = 1.02;   // где кончик удочки вдоль рукояти, м: отсюда идёт леска
 const { sin, cos, PI, abs, min, max, floor, hypot, atan2 } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
 const rgb = (hex) => new THREE.Color(hex);
@@ -259,6 +262,27 @@ const BUILD = {
     m.add(new THREE.CylinderGeometry(0.019, 0.019, 0.104, 14), M4(0, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x20898b));
     for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.01, 14), M4(s * 0.032, 0.132, 0, 1, 1, 1, 0, 0, PI / 2), rgb(0x934626));
   },
+  // удочка: пробковая ручка, катушка и гибкий прут с кольцами
+  rod(m) {
+    const cork = [rgb(0xb98350), rgb(0xe8bd84)], pole = [rgb(0x5a2c18), rgb(0xa9562a)], brass = rgb(0xf0b542);
+    m.tube(-0.17, 0.085, 22, 18, (t) => 0.0205 + 0.0035 * Math.exp(-t * 9) + 0.0012 * sin(t * 40), (t, a) => mix(cork[0], cork[1], 0.55 + 0.45 * hash(floor(t * 22) * 7 + floor(a * 3))), { flat: 1 });
+    const lean = (t) => 0.05 * t * t;   // кончик чуть клонится вперёд
+    m.tube(0.08, ROD_TIP, 40, 10, (t) => 0.0125 * (1 - t) + 0.0042, (t) => (sin(t * 34) > 0.86 ? brass : mix(pole[1], pole[0], 0.5 + 0.5 * sin(t * 60))), { flat: 1, x: lean, gloss: 0.5 });
+    for (const t of [0.2, 0.45, 0.68, 0.87, 1]) m.add(new THREE.TorusGeometry(0.0125 - 0.005 * t, 0.0022, 6, 12), M4(lean(t) + 0.0225 - 0.009 * t, 0.08 + (ROD_TIP - 0.08) * t, 0, 1, 1, 1, PI / 2), brass, { gloss: 0.9 });
+    // катушка с леской и ручкой
+    m.tube(0.085, 0.105, 4, 16, () => 0.0225, () => brass, { flat: 1, gloss: 0.9 });
+    box(m, 0.026, 0.13, 0, 0.022, 0.03, 0.01, STEEL[0], 0.7);
+    m.add(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 18), M4(0.052, 0.13, 0, 1, 1, 1, PI / 2), rgb(0xf3ead2));
+    for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(0.034, 0.034, 0.006, 20), M4(0.052, 0.13, s * 0.018, 1, 1, 1, PI / 2), rgb(0x2f8f96), { gloss: 0.8 });
+    box(m, 0.063, 0.139, 0.027, 0.036, 0.008, 0.005, STEEL[2], 0.8);
+    m.add(new THREE.SphereGeometry(0.0085, 10, 8), M4(0.08, 0.15, 0.034), rgb(0xd8503a), { gloss: 0.6 });
+  },
+  // поплавок: красно-белый, у воды по пояс; y = 0 — уровень воды
+  float(m) {
+    m.add(new THREE.SphereGeometry(0.075, 16, 7, 0, TAU, 0, PI / 2), null, rgb(0xf0412c), { gloss: 0.8, glow: 0.25 });
+    m.add(new THREE.SphereGeometry(0.075, 16, 7, 0, TAU, PI / 2, PI / 2), null, rgb(0xffffff), { gloss: 0.8 });
+    m.add(new THREE.CylinderGeometry(0.009, 0.013, 0.16, 8), M4(0, 0.13, 0), rgb(0xffe07a), { glow: 0.3 });
+  },
   // три колена, большое стекло вверху (+y), глазок внизу
   spyglass(m) {
     const gold = rgb(0xd99a3a), hi = rgb(0xf7cf72), hide = [rgb(0x6b3b2a), rgb(0xa8623c)];
@@ -492,6 +516,8 @@ Model.prototype.merge = function (g) {
   const A = g.attributes;
   for (const [to, from] of [[this.pos, A.position], [this.nor, A.normal], [this.col, A.color], [this.fx, A.aFx], [this.gloss, A.aGloss]]) for (const v of from.array) to.push(v);
 };
+
+for (const k in FISH) { BUILD[rawId(k)] = (m) => buildFish(m, k, false); BUILD[friedId(k)] = (m) => buildFish(m, k, true); }
 
 const cache = {};
 export function heldGeometry(id) {

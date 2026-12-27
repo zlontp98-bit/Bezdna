@@ -79,6 +79,7 @@ export const RULES = {
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 30, gear: 2, dust: 20 } },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
+    rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, cotton: 5 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },

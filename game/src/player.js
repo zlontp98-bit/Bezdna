@@ -176,6 +176,7 @@ export function buildModel(look) {
     const b = heldMesh(id, M);
     b.position.set(-0.02, id === 'spear' ? 0.5 : 0.52, -0.36);
     b.rotation.set(0.08, 0, id === 'spear' ? -0.5 : -0.62);
+    if (id === 'rod') { t.position.y = -0.4; b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
     if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
     if (id === 'flamer') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
     b.visible = false;
@@ -1763,6 +1764,9 @@ export class Player {
       const kick = 0.35 * (this.shotT || 0);
       m.armR.rotation.x = -1.42 - kick; m.armR.rotation.z = -0.12;
       m.armL.rotation.x = -1.3 - kick; m.armL.rotation.z = 0.62;
+    } else if (this.drawn === 'rod' && this.angling) {
+      // ждёт поклёвку: удочка вперёд, при поклёвке дрожит
+      m.armR.rotation.x = -0.62 + 0.09 * (this.rodBite || 0) * Math.sin(performance.now() * 0.04); m.armR.rotation.z = -0.1;
     } else if (this.held in m.tools && this.grounded && !this.swimming) m.armR.rotation.x -= this.held === 'spear' ? 0.6 : 0.35;
 
     // левая рука тянется к кусту, дёргает и убирает коробочку к поясу

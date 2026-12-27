@@ -153,14 +153,15 @@ test('Новые детали в домах ботов: треугольные �
   assert.equal(houseSteps('quad', at, 1, { tier: 2 }).filter((s) => s.g === B.METAL).length, 0);
 });
 
-test('Бот сам добывает железо и обшивает им стены у Сердца', () => {
+for (const metal of [0, 20]) test(`Бот сам добывает железо и обшивает им стены у Сердца, в начале железа ${metal}`, () => {
   const g = game([{ id: 'bot:zed', name: 'Зед', color: 1, trait: 'builder' }]), bots = g.start(), b = bots.list[0], H = b.home;
   // дом уже готов, кроме железа
   for (const s of H.steps) if (s.stage < 5) { const p = s.p; if (p) assert.ok(bots.act(b, { type: 'bPlace', p }), p.t); else assert.ok(bots.apply(b, s), JSON.stringify(s)); }
-  b.inv = { log: 400, stone: 400 };
-  let done = 0;
-  for (let k = 0; k < 90 && !done; k++) { g.live(bots, 60); done = g.world.auth.base.pieces.filter((p) => p.g === B.METAL).length; assert.ok(!(b.inv.metal < 0)); }
+  b.inv = { log: 400, stone: 400, metal };
+  let done = 0, dug = 0;
+  for (let k = 0; k < 90 && !(done && dug); k++) { g.live(bots, 60); dug = Math.max(dug, bots.total(b, 'iron_ore')); done = g.world.auth.base.pieces.filter((p) => p.g === B.METAL).length; assert.ok(!(b.inv.metal < 0)); }
   assert.ok(done, `железа ${bots.total(b, 'metal')}, руды ${bots.total(b, 'iron_ore')}, ${b.doing}, ${b.aim}`);
+  assert.ok(dug, 'за рудой не ходил: железо только из бочек');
 });
 
 test('Команда живёт в одном доме, чужие дома далеко, на дом тратят, только когда есть запас', () => {
