@@ -358,8 +358,9 @@ async function build() {
     ...[...BARRELS, ...CAMPS].map(([dx, dz]) => [UW.CX + dx, UW.CZ + dz, 4]),
     ...ruinSites().map((s) => [s.x, s.z, 13]),
     ...survival.objects.filter((o) => o.kind !== 'drop').map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
-    ...[...base.pieces.values()].map((p) => [p.x, p.z, 4]),
-    ] });
+    ], covered: (o) => base.covers(o) });
+    wood.covered = mine.covered = (o) => base.covers(o);   // срубленное под домом не вырастает сквозь пол
+    base.reground();
     const field = new Pickups(scene, 'cotton', plan.cotton, cottonShape, player, inv, world, toast);
     field.mesh.layers.set(VALLEY_LAYER);
     cotton.push(field);

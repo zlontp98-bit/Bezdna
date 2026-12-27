@@ -219,7 +219,7 @@ export function rayBox(o, d, b) {
 // Кто держит деталь и с каким множителем
 function supports(p, all) {
   const out = [];
-  if (isFnd(p.t)) return out;
+  if (isFnd(p.t)) { if (p.hang) for (const q of all) if (props(q, p)) out.push([q, 0.9]); return out; }
   for (const q of all) {
     if (q === p || q.id === p.id || Math.abs(q.x - p.x) > S * 1.2 || Math.abs(q.z - p.z) > S * 1.2) continue;
     const onWall = bears(q.t) && near(q.y + heightOf(q.t), p.y);
@@ -244,14 +244,15 @@ const onRidge = (q, p) => { const [dx, dz] = rot(0, S, q.r); return samePos(q.x 
 export function inCell(c, x, z) {
   return edges(c).every((e) => (x - e.x) * e.nx + (z - e.z) * e.nz <= 1e-6);
 }
+const stands = (p) => isFnd(p.t) && !p.hang;   // у свисающего фундамента своей опоры нет
 // Прочность всех деталей: фундамент 100%, остальное — лучший путь к фундаменту
 export function stability(all) {
   const st = new Map(), sup = new Map();
-  for (const p of all) { st.set(p.id, isFnd(p.t) ? 1 : 0); if (!isFnd(p.t)) sup.set(p.id, supports(p, all)); }
+  for (const p of all) { st.set(p.id, stands(p) ? 1 : 0); if (!stands(p)) sup.set(p.id, supports(p, all)); }
   for (let it = 0; it < 64; it++) {
     let ch = false;
     for (const p of all) {
-      if (isFnd(p.t)) continue;
+      if (stands(p)) continue;
       let best = 0;
       for (const [q, k] of sup.get(p.id)) best = Math.max(best, st.get(q.id) * k);
       if (best > st.get(p.id) + 1e-9) { st.set(p.id, best); ch = true; }
@@ -354,26 +355,34 @@ export function check(p, all, st, env) {
   if (isFnd(p.t)) {
     const g = groundRange(p, env.ground);
     if (p.y < g.max - 0.6) return 'Фундамент уходит в землю';
-    if (p.y > g.min + FH + 2.2) return 'Слишком высоко над землёй';
+    if (leans(p, env.ground) && !all.some((q) => props(q, p))) return 'Нет опоры: нужна земля, скала, ветка или соседний фундамент';
   }
   if (!isFnd(p.t) && stabilityOf(p, all, st) < MIN_STAB) return 'Нет опоры';
   const b = env.blocked ? env.blocked(p) : '';
   if (b) return b;
   return '';
 }
-// земля под фундаментом: середина и углы (чуть внутрь)
+// Земля под фундаментом: середина и углы (чуть внутрь). ground(x, z, y) — опора у высоты y (земля, скала или ветка).
+// Сваи достают на POST вниз. Где не достают (край скалы, бок ветки), клетка висит: hang; near — сколько точек из девяти
+// стоит на опоре не ниже 2 м от верха
+export const POST = 5;
+const HOLD = 4;
 export function groundRange(p, ground) {
-  let min = 1e9, max = -1e9;
+  let min = 1e9, max = -1e9, low = 1e9, near = 0;
   for (const [lx, lz] of isTri(p.t) ? [[0, 0], [1.25, -0.7], [-1.25, -0.7], [0, 1.45], [0, -0.7], [0.62, 0.36], [-0.62, 0.36]]
     : [[0, 0], [1.35, 1.35], [-1.35, 1.35], [1.35, -1.35], [-1.35, -1.35], [1.35, 0], [-1.35, 0], [0, 1.35], [0, -1.35]]) {
     const [dx, dz] = rot(lx, lz, p.r), h = ground(p.x + dx, p.z + dz, p.y);
     min = Math.min(min, h); max = Math.max(max, h);
+    if (h > p.y - 2) { near++; low = Math.min(low, h); }
   }
-  return { min, max };
+  return min >= p.y - POST ? { min, max, near } : { min: near ? low : p.y - 0.6, max, near, hang: true };
 }
-// Свободный фундамент (не у соседнего): верх чуть выше самой высокой земли под ним
-export function freeFoundation(x, z, r, ground, t = 'fnd') {
-  const p = { t, x, y: 0, z, r };
+// фундамент без своей опоры: держится за соседний
+export function leans(p, ground) { const g = groundRange(p, ground); return !!g.hang && g.near < HOLD; }
+const props = (q, p) => isFnd(q.t) && !q.hang && q.id !== p.id && near(q.y, p.y, 0.05) && Math.abs(q.x - p.x) < S * 1.2 && Math.abs(q.z - p.z) < S * 1.2 && touch(p, q);
+// Свободный фундамент (не у соседнего): верх чуть выше самой высокой земли под ним. y — высота, у которой ищем опору
+export function freeFoundation(x, z, r, ground, t = 'fnd', y = 0) {
+  const p = { t, x, y, z, r };
   p.y = groundRange(p, ground).max + 0.45;
   return p;
 }
@@ -398,6 +407,7 @@ export function pack(p) {
   const o = { id: p.id, t: p.t, g: p.g, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3), r: +p.r.toFixed(4), by: p.by, at: p.at };
   if (p.door) o.door = { open: !!p.door.open, ...(p.door.lock ? { lock: { auth: p.door.lock.auth.slice() } } : {}) };
   if (p.bars) o.bars = 1;
+  if (p.hang) o.hang = 1;
   if (p.auth) o.auth = p.auth.slice();
   if (p.hp) { o.hp = { ...p.hp }; o.hitAt = p.hitAt; }
   return o;
