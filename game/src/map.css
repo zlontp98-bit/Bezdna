@@ -1,5 +1,5 @@
 /* карта как в Rust: кнопка, полоска-компас и окно карты (map.js) */
-#hud #mapBtn { position:absolute; top:max(70px, calc(env(safe-area-inset-top) + 56px)); right:max(14px, env(safe-area-inset-right));
+#hud #mapBtn { position:absolute; top:max(64px, calc(env(safe-area-inset-top) + 50px)); right:max(14px, env(safe-area-inset-right));
   width:44px; height:44px; border-radius:12px; font-size:22px; background:linear-gradient(145deg,#334653ee,#162b38ee); }
 #hud #mapBtn.on { background:#ffc247; }
 #hud #compass { position:absolute; top:max(10px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
@@ -60,7 +60,7 @@
   background:rgba(16,26,38,.9); border:1px solid #ffffff44; font-size:18px; }
 
 /* «Журнал» — не плашка с текстом посередине сверху, а круглая кнопка справа под картой */
-#hud #trail { left:auto; right:max(14px, env(safe-area-inset-right)); top:max(126px, calc(env(safe-area-inset-top) + 112px));
+#hud #trail { left:auto; right:max(14px, env(safe-area-inset-right)); top:max(114px, calc(env(safe-area-inset-top) + 100px));
   transform:none; width:44px; height:44px; min-height:0; padding:0; border-radius:12px; justify-content:center; max-width:none; overflow:hidden; }
 #hud #trail span { display:none; }
 #hud #trail svg { width:30px; height:30px; }
