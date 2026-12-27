@@ -23,8 +23,8 @@ export class Rivals {
     }
     return out;
   }
-  // наш удар дошёл до цели (вызывает Duel)
-  wound(b) { sfx('barrel', 0.8); this.coop.strike(b.id, this.player.held || ''); }
+  // наш удар или болт дошёл до цели (вызывают Duel и Crossbow); урон считает тот, в кого попали
+  wound(b, dmg, by, tool = this.player.held || '') { sfx('barrel', 0.8); this.coop.strike(b.id, tool); }
   // можно ли этому игроку ранить нас, хоть ударом, хоть взрывом
   foe(id) { return !this.coop.peers.has(id) || this.coop.pvp; }
   hit(p, W) {

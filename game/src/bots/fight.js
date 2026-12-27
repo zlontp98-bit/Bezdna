@@ -7,7 +7,9 @@ import { sfx } from '../sound.js';
 
 const DT = 1 / 30, HIT_AT = SWING * 0.42;
 // чем бьют: урон игрока по боту и докуда достаёт, м
-export const WEAPONS = { spear: { dmg: 22, reach: 2.9 }, axe: { dmg: 16, reach: 2.3 }, pickaxe: { dmg: 14, reach: 2.3 }, hammer: { dmg: 10, reach: 2.1 } };
+export const WEAPONS = { spear: { dmg: 22, reach: 2.9 }, axe: { dmg: 16, reach: 2.3 }, pickaxe: { dmg: 14, reach: 2.3 }, hammer: { dmg: 10, reach: 2.1 },
+  // болт арбалета (crossbow.js): range — докуда хозяин игры вместе засчитывает попадание
+  bolt: { dmg: 60, reach: 0, range: 150 }, boltHead: { dmg: 90, reach: 0, range: 150 } };
 export const FIST = { dmg: 7, reach: 1.9 };
 export const weapon = (id) => (Object.hasOwn(WEAPONS, id || '') ? WEAPONS[id] : FIST);
 const BOT_DMG = 0.65;         // бот бьёт слабее игрока тем же оружием

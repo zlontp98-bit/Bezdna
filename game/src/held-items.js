@@ -7,8 +7,8 @@ import { LITE } from './shaders.js';
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
 
-export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear'];
-const { sin, cos, PI, abs, min, max, floor, hypot } = Math, TAU = 2 * PI;
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow'];
+const { sin, cos, PI, abs, min, max, floor, hypot, atan2 } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
 const rgb = (hex) => new THREE.Color(hex);
 const mix = (a, b, t) => a.clone().lerp(b, max(0, min(1, t)));
@@ -225,6 +225,10 @@ const BUILD = {
     // обмотка под ладонью
     m.tube(-0.075, 0.075, 40, 18, (t) => 0.0205 + 0.0014 * sin(t * TAU * 7), (t) => mix(rgb(0x6b3b2a), rgb(0xa8623c), 0.5 + 0.5 * sin(t * TAU * 7)), { flat: 1 });
   },
+  // Арбалет держат за рукоять под ложей: рукоять вдоль +y, стреляет в сторону +x, дуга поперёк
+  crossbow: (m) => crossbow(m, true), crossbow_empty: (m) => crossbow(m, false),
+  bolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) bolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
+  bolt_fly: (m) => bolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
   charge(m) {
     m.add(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3), M4(0, 0.045, 0, 0.1, 0.08, 0.08), (y, i) => mix(rgb(0x8a4f2c), rgb(0xbd7a48), hash(i)), { flat: true, chip: 0.1 });
     m.add(new THREE.BoxGeometry(0.106, 0.02, 0.086), M4(0, 0.045, 0), rgb(0x493037));
@@ -344,6 +348,47 @@ const BUILD = {
     box(m, 0, 0.032, 0, 0.105, 0.062, 0.075, rgb(0xd9b98a)); box(m, 0, 0.033, 0, 0.018, 0.068, 0.081, rgb(0xb5483a)); box(m, 0, 0.033, 0, 0.111, 0.068, 0.016, rgb(0xb5483a));
   },
 };
+// болт остриём вверх: древко, каменный наконечник, два пера
+function bolt(m, at, L) {
+  const put = (geo, k, c, o) => m.add(geo, at.clone().multiply(k), c, o);
+  put(new THREE.CylinderGeometry(0.0052, 0.0052, L - 0.03, 7), M4(0, L / 2 - 0.01, 0), WOOD[2]);
+  put(new THREE.ConeGeometry(0.0125, 0.042, 4), M4(0, L - 0.018, 0), (y, i) => mix(STONE[1], STONE[2], hash(i)), { flat: true, gloss: 0.4 });
+  for (const a of [0, PI / 2]) put(new THREE.BoxGeometry(0.034, 0.05, 0.003), M4(0, 0.032, 0, 1, 1, 1, 0, a), rgb(0xd8503a));
+}
+// drawn — тетива натянута и болт лежит в жёлобе
+function crossbow(m, drawn) {
+  const Y = 0.078, along = -PI / 2;
+  handle(m, -0.085, 0.06, 0.019, 0);
+  // ложа: спереди тоньше, сзади приклад
+  const k = new Model();
+  k.tube(-0.27, 0.3, 30, 16, (t) => 0.0235 + 0.017 * max(0, 1 - t / 0.2) ** 0.6 - 0.004 * t, grain, { flat: 0.82 });
+  const g = k.done(); g.applyMatrix4(M4(0, Y, 0, 1, 1, 1, 0, 0, along)); m.merge(g);
+  box(m, -0.274, Y - 0.006, 0, 0.012, 0.088, 0.044, STEEL[0], 0.5);
+  // жёлоб, замок и спуск
+  box(m, 0.13, Y + 0.021, 0, 0.32, 0.008, 0.017, WOOD[0]);
+  m.add(new THREE.CylinderGeometry(0.0105, 0.0105, 0.028, 14), M4(-0.035, Y + 0.022, 0, 1, 1, 1, PI / 2), STEEL[1], { gloss: 0.8 });
+  box(m, 0.034, Y - 0.04, 0, 0.007, 0.04, 0.007, STEEL[0], 0.7);
+  for (const x of [-0.13, 0.215]) box(m, x, Y, 0, 0.022, 0.054, 0.052, STEEL[1], 0.8);
+  // стремя впереди
+  m.add(new THREE.TorusGeometry(0.031, 0.0055, 7, 18), M4(0.33, Y, 0, 1, 1, 1, PI / 2), STEEL[0], { gloss: 0.7 });
+  // дуга: от середины к концам тоньше и загнута назад
+  const W = 0.25, sag = drawn ? 0.105 : 0.062, X = (u) => 0.262 - sag * abs(u) ** 1.7;
+  const parts = 9;
+  for (const s of [-1, 1]) for (let i = 0; i < parts; i++) {
+    const a = s * i / parts, b = s * (i + 1) / parts, dx = X(b) - X(a), dz = (b - a) * W, l = hypot(dx, dz), q = 1 - 0.5 * (i / parts);
+    m.add(new THREE.BoxGeometry(0.02 * q + 0.004, 0.034 * q, l * 1.1), M4((X(a) + X(b)) / 2, Y + 0.012, (a + b) / 2 * W, 1, 1, 1, 0, atan2(dx, dz)), mix(STEEL[2], STEEL[1], i / parts), { gloss: 0.8 });
+  }
+  // обмотка дуги на ложе
+  for (const s of [-1, 1]) box(m, 0.258, Y + 0.012, s * 0.02, 0.034, 0.042, 0.009, rgb(0x8a4a34));
+  // тетива
+  const nock = drawn ? -0.028 : X(1) - 0.006, ty = Y + 0.03, tip = [X(1) - 0.004, W];
+  for (const s of [-1, 1]) {
+    const dx = tip[0] - nock, dz = s * tip[1], l = hypot(dx, dz);
+    m.add(new THREE.CylinderGeometry(0.0032, 0.0032, l, 6).rotateX(PI / 2), M4(nock + dx / 2, ty - 0.004, dz / 2, 1, 1, 1, 0, atan2(dx, dz)), rgb(0xf0e6cc));
+    m.add(new THREE.SphereGeometry(0.0085, 8, 6), M4(tip[0], Y + 0.02, s * W), STEEL[0], { gloss: 0.6 });
+  }
+  if (drawn) bolt(m, M4(-0.02, Y + 0.031, 0, 1, 1, 1, 0, 0, along), 0.34);
+}
 const box = (m, x, y, z, w, h, d, c, gloss = 0) => m.add(new THREE.BoxGeometry(w, h, d), M4(x, y, z), c, { gloss });
 function gem(m, [a, b, c]) {
   const C = [rgb(a), rgb(b), rgb(c)];

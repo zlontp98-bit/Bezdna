@@ -40,10 +40,10 @@ export class Miners {
     pl.swingT = this.cd = SWING;
     this.blow = { f, at: SWING * 0.42 };
   }
-  hit(f) {
+  hit(f, dmg = this.player.held === 'spear' ? 2 : 1) {
     if (f.hp <= 0) return;
     const p = this.player.pos, d = hypot(f.x - p.x, f.z - p.z) || 1;
-    f.hp -= this.player.held === 'spear' ? 2 : 1;
+    f.hp -= dmg;
     f.flinch = 0.32; f.state = 'chase'; sfx('barrel', 0.5);
     this.move(f, (f.x - p.x) / d * 0.35, (f.z - p.z) / d * 0.35);
     if (f.hp > 0) return;
