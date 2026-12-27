@@ -310,7 +310,9 @@ export class GameMap {
     add(CAMP.x, 1, CAMP.z, '🏕️', 'Лагерь');
     add(LIFT.X, LIFT.TOP, LIFT.Z, '⚙️', 'Подъёмник');
     if (this.expedition?.state.visited) add(LIFT.X, LIFT.BOT, LIFT.Z, '⚙️', 'Подъёмник');
-    for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart') add(p.x, p.y, p.z, '❤️', 'Сердце лагеря');
+    // только своё Сердце лагеря (поставил сам или вписан в него); чужие, в том числе ботов, на карте не видны
+    const me = this.base?.world?.me;
+    for (const p of this.base?.pieces?.values?.() || []) if (p.t === 'heart' && me && (p.by === me || (p.auth || []).includes(me))) add(p.x, p.y, p.z, '❤️', 'Моё Сердце');
     const objs = this.survival?.mine || [];
     for (const o of objs) if (o.kind === 'bedroll') add(o.x, o.y, o.z, '🛏️', o.name || 'Спальник');
     // рюкзаки после смерти: на карте только три последних; подобранный рюкзак пропадает сам
