@@ -183,6 +183,12 @@ float shadowAt3(vec3 w){
   float L = texture2D(uShadowH, w.xz/(2.0*uExt)+0.5).r * 320.0 - 220.0;
   return max(s, smoothstep(L + 0.3, L + 3.5, w.y));
 }
+// Мягкий потолок яркости без засветов. Все три канала сжимаются вместе, поэтому яркое остаётся
+// своего цвета: оранжевое не выгорает в жёлтое, а жёлтое в белое. Тёмное и среднее не меняется.
+vec3 soft(vec3 c, float knee, float k){
+  float p = max(c.r, max(c.g, c.b)), o = max(p - knee, 0.0);
+  return c * ((p - o + o / (1.0 + o*k)) / max(p, 0.001));
+}
 // ---- долина у луча: один свет на пол, скалы, траву и предметы ----
 bool uwIn(vec3 w){ return uUW.w > 0.5 && w.y < -300.0 && distance(w.xz, uUW.xy) < uUW.z; }
 float uwShade(vec2 p){ return texture2D(uVShade, (p - uUW.xy) / ${(2 * VALLEY_EXT).toFixed(1)} + 0.5).r; }
@@ -248,7 +254,9 @@ vec3 applyFog(vec3 c, vec3 w){
   // главная локация под пещерами: светло от луча, бирюзовая дымка (без тьмы пещеры)
   if (uUW.w > 0.5) {
     float ld0 = distance(w, uLure.xyz);
-    c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * 0.4;
+    // Фонарик виден в тени, а на светлом почти не прибавляет; саму голову героя под лампочкой он не слепит.
+    float ll0 = uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * mix(0.35, 1.0, smoothstep(0.5, 1.8, ld0));
+    c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * ll0 * 0.4 * (1.0 - 0.85*smoothstep(0.25, 0.75, max(c.r, max(c.g, c.b))));
     if(distance(w.xz,uUW.xy)<uUW.z){
       // Воздух светится там, где взгляд проходит рядом с лучом: ближайшая к лучу точка отрезка камера — предмет.
       vec2 a=cameraPosition.xz-uUW.xy, b=w.xz-cameraPosition.xz;
@@ -258,6 +266,7 @@ vec3 applyFog(vec3 c, vec3 w){
       haze=mix(haze,vec3(1.,.86,.60),glow*.8);
       float near=exp(-d*mix(.0024,.0056,smoothstep(-420.,-325.,w.y)));   // свод тонет в светлой дымке, как небо
       c=(c-.12)*1.06+.12;
+      c=soft(c,.78,3.2);
       return grade(mix(max(c,vec3(.018)), haze, 1.-near));
     }
     return grade(mix(c, vec3(0.31, 0.54, 0.52), 1.0 - exp(-d * 0.0021)));
@@ -289,6 +298,12 @@ vec3 applyFog(vec3 c, vec3 w){
   //  — свет лёгкий, «живой»: чуть дышит.
   float ld = distance(w, uLure.xyz);
   float ll = uLure.w / (1.0 + ld*ld*0.09) * smoothstep(9.0, 2.5, ld) * mix(0.35, 1.0, smoothstep(0.5, 1.8, ld));
+  // На светлом фонарика почти не видно, цвет не выгорает. В пещере так только у героя: камень там темнее, прожилки должны гореть.
+  float bright = 0.8 * smoothstep(0.45, 0.95, max(c.r, max(c.g, c.b)));
+#ifndef HERO
+  bright *= 1.0 - mineK;
+#endif
+  ll *= 1.0 - bright;
   ll *= 0.94 + 0.06*sin(uTime*7.3 + sin(uTime*2.1)*2.0);
   vec3 lit = c + (c*1.8 + 0.045) * vec3(1.0, 0.82, 0.55) * ll;
   // голубой свет кристаллов и грибов: пятна света на камне, траве и воде рядом с ними
