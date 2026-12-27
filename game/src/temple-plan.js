@@ -1,3 +1,4 @@
+import { FINDS, findBow } from './finds.js';
 // План заброшенного храма у луча. Местный ноль — ось луча на полу первого этажа, вход со стороны +X.
 // Храм стоит на сетке 8×8 клеток по 8 м, в середине двор 4×4 клетки: над ним нет крыши, сквозь него бьёт луч.
 export const HALF = 32,
@@ -40,7 +41,7 @@ export const SECRETS = [
   return { ...r, x, z, door: [x + r.side * 4, r.y, z], chest: [x - r.side * 1.6, r.y, z] };
 });
 
-// Добыча тайных комнат. Оружие, когда появится, добавляется сюда же: [предмет, сколько, шанс].
+// Добыча тайных комнат: [предмет, сколько, шанс]. Арбалет с болтами добавляет findBow.
 export const SECRET_LOOT = [
   ['glub', 30, 1],
   ['gear', 2, 1],
@@ -50,5 +51,5 @@ export const SECRET_LOOT = [
 export function secretLoot(random = Math.random) {
   const loot = {};
   for (const [id, n, chance] of SECRET_LOOT) if (random() < chance) loot[id] = n;
-  return loot;
+  return Object.assign(loot, findBow(FINDS.temple, random));
 }
