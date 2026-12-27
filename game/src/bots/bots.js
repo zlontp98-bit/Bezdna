@@ -1061,7 +1061,7 @@ export class Bots {
     b.barT = Math.max(0, (b.barT || 0) - DT); b.flinch = Math.max(0, (b.flinch || 0) - DT);
     // заметил игрока рядом: остановился и посмотрел
     b.lookCd -= DT; b.look -= DT;
-    if (d < 6 && b.lookCd <= 0 && b.hp > 0 && !b.war && a.grounded) { b.look = 1.4; b.lookCd = 45; }
+    if (d < 6 && b.lookCd <= 0 && b.hp > 0 && !b.war && a.grounded && (!this.player.sneaking || this.spots(b) < 6)) { b.look = 1.4; b.lookCd = 45; }
     if (b.look > 0 && a.grounded && b.near) { this.face(b, me); a.update(DT, still, 0); return; }
     let inp = b.esc > 0 ? this.escape(b) : b.mind.next().value;
     b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');

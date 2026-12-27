@@ -19,6 +19,7 @@ const _lp = new THREE.Vector3();
 // это будущие слоты брони и скинов. Цвет тела — параметр.
 export const SKIN_COLORS = [0xff7a52, 0xffc93a, 0xa3dc4c, 0x58d3ae, 0x6fb1ff, 0xb48bff, 0xff8fc0, 0xf1ece0];
 
+const LOOK_ARM = -2.5;   // рука у глаза, когда герой смотрит в подзорную трубу
 export function buildModel(look) {
   const M = heroMaterial();
   const skin = new THREE.Color(look.color);
@@ -164,6 +165,12 @@ export function buildModel(look) {
     t.visible = false;
     armR.add(t);
     if (id === 'crossbow') t.position.set(-0.06, -0.41, 0.05);
+    // труба опущена вниз вдоль руки, а с поднятой рукой (LOOK_ARM) смотрит ровно вперёд
+    if (id === 'spyglass') {
+      const ahead = new THREE.Vector3(0, Math.sin(LOOK_ARM), Math.cos(LOOK_ARM));
+      t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ahead);
+      t.position.addScaledVector(ahead, 0.18).add(new THREE.Vector3(0, -0.06, 0));   // держит за глазок, стекло перед глазом
+    }
     tools[id] = t;
     // тот же инструмент за спиной, пока руки заняты
     const b = heldMesh(id, M);
@@ -211,7 +218,7 @@ const HUG = 0.36;
 const built = (s) => s.base || s.box; // стена постройки: дома или храма
 const HOLDS = [0.35, 0.8, 1.2], HOLDS_HOUSE = [0.35, 0.8, 1.2, 0.1, 1.5]; // на какой высоте ищем опору на стене; у дома, если рядом пусто, ещё у ступней и над головой — достать от подоконника до верха окна
 const STOW = 0.36, DRAW = 0.4; // убрать вещь за спину и достать обратно, с
-const WALK = 5.2, RUN = 8.6, GRAV = 27, JUMP = 9.4;
+const WALK = 5.2, RUN = 8.6, SNEAK = 2.6, GRAV = 27, JUMP = 9.4;
 // Пешком — до ~42°. Съезжать начинаем только круче ~46°, а останавливаемся положе ~40°:
 // так герой не попадает в петлю «зашёл — съехал — зашёл», от которой его дёргало
 const MANTLE_NEAR = [0.55], MANTLE_FAR = [0.55, 0.9, 1.25];
@@ -348,7 +355,7 @@ export class Player {
     this.grounded = true;
     this.facing = Math.atan2(-spawn.x, -spawn.z);
     this.safe = this.pos.clone(); this.free = this.pos.clone(); this.home = this.pos.clone();
-    this.safeT = 0; this.airT = 0; this.phase = 0; this.gait = 0; this.rideK = 0; this.speed = 0; this.landT = 0;
+    this.safeT = 0; this.airT = 0; this.phase = 0; this.gait = 0; this.rideK = 0; this.speed = 0; this.landT = 0; this.crouch = false; this.crouchK = 0;
     this.scene = scene;
     this.look = { color: SKIN_COLORS[0], armor: false }; // броня появится вместе с крафтом
     this.m = buildModel(this.look);
@@ -598,7 +605,11 @@ export class Player {
     this.noGrab = { x: p.x, z: p.z };
   }
 
+  // Крадётся: шагов не слышно ни ботам, ни другим игрокам (bots/fight.js, net.js)
+  get sneaking() { return this.crouch && (this.grounded || this.airT < 0.3) && !this.climbing && !this.swimming && !this.ride && !this.down; }
+
   autoGrab(ml, dt) {
+    if (this.crouch) { this.pushT = 0; return false; }   // крадётся вдоль стены — сам на неё не лезет
     if (this.noGrab) {
       const d = Math.hypot(this.pos.x - this.noGrab.x, this.pos.z - this.noGrab.z);
       if (d > 2) this.noGrab = null; else if (d < 1.5) { this.pushT = 0; return false; }
@@ -1261,6 +1272,7 @@ export class Player {
       p.copy(sf); v.set(0, 0, 0); this.climbing = false; this.face = null; this.mantle = null;
     }
     const px0 = p.x, pz0 = p.z, py0 = p.y;
+    this.crouch = !!inp.crouch;
     // лежим: ходить и хвататься нельзя; прыжок — встать быстрее
     let downTap = false;
     if (this.down) { downTap = inp.jump || Math.hypot(inp.mx, inp.my) > 0.3; inp = { ...inp, mx: 0, my: 0, jump: false, grab: false, sprint: false }; }
@@ -1308,7 +1320,7 @@ export class Player {
     else if (!this.down && inp.grab && this.tryMantle(mx, mz, ml)) { this.mantleStep(0); }   // хвататься не за что — перелезаем уступ
     else if (!this.down && this.autoGrab(ml, dt) && this.grab(mx/ml, mz/ml)) { this.manualHold = false; }
     else if (!this.down && !this.grounded && !this.sliding && this.climbCd <= 0 && this.airGrab(inp, mx, mz, ml)) { /* схватились в прыжке */ } else {
-    const top = (inp.sprint ? RUN : WALK) * (this.slow || 1);   // slow < 1 — вязнем в жиже (deep.js)
+    const top = (this.crouch ? SNEAK : inp.sprint ? RUN : WALK) * (this.slow || 1);   // slow < 1 — вязнем в жиже (deep.js)
     // на крутом склоне стоять нельзя: герой съезжает вниз, пока не схватится
     if (this.grounded && !this.down) {
       const fs = this.footSlope();
@@ -1553,6 +1565,8 @@ export class Player {
     const slideVis = this.slideVisT > 0.3;
     const grVis = this.grounded || (!this.swimming && !this.climbing && !this.mantle && this.airT < 0.25 && v.y < 1);
     this.sitK += ((slideVis ? 1 : 0) - this.sitK) * Math.min(1, dt * 8);
+    this.crouchK += ((this.sneaking && !slideVis ? 1 : 0) - this.crouchK) * Math.min(1, dt * 11);
+    if (this.crouchK < 0.004) this.crouchK = 0;
     this.downRoll = D ? Math.sin(t * 7 + D.seed) * 0.1 * (1 - upS) + (D.roll > 0 ? Math.sin(t * 15) * 0.25 : 0) : 0;
     if (this.ride) {
       // Две руки сходятся на лиане над головой. Ноги свободно раскачиваются.
@@ -1653,6 +1667,18 @@ export class Player {
       rig.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
       m.head.rotation.z = -this.waddle * 0.9 + Math.sin(t * 0.7) * 0.03 * (1 - mv);
       m.head.rotation.x = -run * 0.16 + this.landT * 0.35;
+      const q = this.crouchK;
+      if (q) {
+        // присел: ноги согнуты вразножку и тихо переступают, тело ниже и наклонено, голова смотрит вперёд
+        const st = sn * 0.32 * mv;
+        m.legL.rotation.x += (-0.98 + st - m.legL.rotation.x) * q;
+        m.legR.rotation.x += (0.92 - st - m.legR.rotation.x) * q;
+        m.armL.rotation.x += (-0.75 - st - m.armL.rotation.x) * q;
+        m.armR.rotation.x += (-0.55 + st - m.armR.rotation.x) * q;
+        rig.rotation.x += (0.42 - rig.rotation.x) * q;
+        rig.position.y += (-0.17 + Math.abs(cs) * 0.02 * mv - rig.position.y) * q;
+        m.head.rotation.x += (-0.4 - m.head.rotation.x) * q;
+      }
     } else {
       const up = v.y > 0 ? 1 : 0;
       m.legL.rotation.x = 0.7 * up + Math.sin(t * 22) * 0.5 * panic;
@@ -1700,6 +1726,8 @@ export class Player {
       // рука уходит за плечо и возвращается
       const k = Math.sin(Math.PI * Math.min(1, this.drawK));
       m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
+    } else if (this.drawn === 'spyglass' && this.looking) {
+      m.armR.rotation.x = LOOK_ARM; m.armR.rotation.z = -0.1;
     } else if (this.drawn === 'crossbow') {
       // держит двумя руками перед собой; отдача чуть подбрасывает
       const kick = 0.35 * (this.shotT || 0);
@@ -1810,5 +1838,6 @@ export class Player {
     this.face = null; this.fell = false; this.fallTop = this.pos.y; this.mantle = null;
     this.st = ST.max; this.tired = false; this.landHurt = 0;
     this.down = null; this.bounceV = 0; this.limp = false;
+    this.crouch = false; this.crouchK = 0;
   }
 }
