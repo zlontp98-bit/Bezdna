@@ -47,12 +47,16 @@ export const Archers = {
     const cost = RULES.recipes.crossbow.cost, short = Object.keys(cost).filter((id) => this.total(b, id) < cost[id]);
     if (!short.length) return yield* this.produce(b, 'crossbow');
     if (this.rnd() < 0.5) return false;   // дом тоже надо строить
-    if (short.includes('metal')) {
-      const need = cost.metal - this.total(b, 'metal') - count(o, METAL) - count(o, ORE);
-      if (need > this.total(b, ORE)) return yield* this.gather(b, 'iron');
-      if (need > 0 && !o?.lit) return yield* this.smelt(b, o, need);
-    }
+    if (short.includes('metal') && (yield* this.ore(b, cost.metal))) return true;
     return short.includes('cotton') && (yield* this.pluck(b));
+  },
+  // Накопить n металла: руда долины, печь дома, потом забрать готовое. false — сейчас ждать, пока плавится
+  *ore(b, n) {
+    const o = this.oven(b);
+    if (o && !o.lit && count(o, METAL)) return yield* this.collect(b, o);
+    const need = n - this.total(b, 'metal') - count(o, METAL) - count(o, ORE);
+    if (need > this.total(b, ORE)) return yield* this.gather(b, 'iron');
+    return need > 0 && !o?.lit && (yield* this.smelt(b, o, need));
   },
   // Сделать вещь по рецепту игрока k раз; чего нет при себе, берёт из сундука
   *produce(b, id, k = 1) {
