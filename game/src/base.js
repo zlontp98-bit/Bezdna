@@ -49,21 +49,23 @@ class Kit {
 const pieceM = (p) => new THREE.Matrix4().compose(_v.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(0, p.r, 0)), _one);
 
 // заполнить прямоугольник стены (x0..x1, y0..y1) кладкой уровня g; толщина th, середина толщины z = 0
-function fillRect(k, g, x0, x1, y0, y1, th) {
+// Грани разных деталей не должны лежать в одной плоскости: телефон не знает, какую рисовать, и доски мигают
+// (tests/flicker.test.mjs). Поэтому серединка стены ниже пола над ней, а у стен поперёк (odd) доски чуть ниже.
+function fillRect(k, g, x0, x1, y0, y1, th, odd = 0) {
   const w = x1 - x0, h = y1 - y0;
   if (w <= 0.02 || h <= 0.02) return;
   if (g === 1) {
-    for (let y = y0; y < y1 - 0.02; y += 0.3) { const hh = Math.min(0.3, y1 - y); k.box(w, hh - 0.025, th, k.c(WOOD), (x0 + x1) / 2, y + hh / 2, 0); }
-    k.box(w + 0.02, h, th * 0.7, WOOD_D, (x0 + x1) / 2, (y0 + y1) / 2, 0); // щели между досками — тёмные
+    for (let y = y0; y < y1 - 0.02; y += 0.3) { const hh = Math.min(0.3, y1 - y); k.box(w, hh - 0.025 - odd * 0.012, th, k.c(WOOD), (x0 + x1) / 2, y + hh / 2, 0); }
+    k.box(w + 0.02, h - 0.03, th * 0.7, WOOD_D, (x0 + x1) / 2, (y0 + y1) / 2 - 0.015, 0); // щели между досками — тёмные
   } else if (g === 2) {
-    k.box(w, h, th * 0.8, MORTAR, (x0 + x1) / 2, (y0 + y1) / 2, 0);
+    k.box(w, h - 0.04 - odd * 0.01, th * 0.8, MORTAR, (x0 + x1) / 2, (y0 + y1) / 2 - 0.02 - odd * 0.005, 0);
     let r = 0;
     for (let y = y0; y < y1 - 0.02; y += 0.5, r++) {
-      const hh = Math.min(0.5, y1 - y), off = (r % 2) * 0.375;
+      const hh = Math.min(0.5, y1 - y), off = (r % 2) * 0.375 + odd * 0.02;
       for (let bx = x0 - off; bx < x1; bx += 0.75) {
         const a = Math.max(bx, x0), b = Math.min(bx + 0.75, x1);
         if (b - a < 0.08) continue;
-        k.box(b - a - 0.045, hh - 0.045, th + 0.02 * hash(k.seed, k.n), k.c(STONE), (a + b) / 2, y + hh / 2, 0, { stone: 1 });
+        k.box(b - a - 0.045, hh - 0.045 - odd * 0.012, th + 0.02 * hash(k.seed, k.n), k.c(STONE), (a + b) / 2, y + hh / 2, 0, { stone: 1 });
       }
     }
   }
@@ -88,14 +90,15 @@ export function pieceParts(p, ground) {
   if (p.t === 'fnd') {
     const depth = p.y - (ground ? B.groundRange(p, ground).min : p.y - 2) + 0.4;
     k.box(s - 0.06, depth, s - 0.06, BODY[g], 0, -depth / 2 - 0.05, 0, { stone: g === 2 ? 1 : 0 });
-    if (g === 1) for (const [x, z] of [[-1.42, -1.42], [1.42, -1.42], [-1.42, 1.42], [1.42, 1.42]]) k.box(0.24, depth, 0.24, WOOD_D, x, -depth / 2, z);
+    if (g === 1) for (const [x, z] of [[-1.42, -1.42], [1.42, -1.42], [-1.42, 1.42], [1.42, 1.42]]) k.box(0.24, depth, 0.24, WOOD_D, x, -depth / 2 - 0.03, z);
     deck(k, g, 0.12);
   } else if (p.t === 'floor') {
-    deck(k, g, B.FL); k.box(s - 0.02, 0.04, s - 0.02, g === 1 ? WOOD_D : MORTAR, 0, -B.FL + 0.02, 0);
+    deck(k, g, B.FL); k.box(s - 0.06, 0.03, s - 0.06, g === 1 ? WOOD_D : MORTAR, 0, -B.FL + (g === 1 ? 0.03 : 0.01), 0);
   } else if (B.isWall(p.t)) {
-    for (const [x0, x1, y0, y1] of wallRects(p.t)) fillRect(k, g, x0, x1, y0, y1, B.WT);
+    const odd = Math.abs(Math.round(p.r / (Math.PI / 2))) % 2;
+    for (const [x0, x1, y0, y1] of wallRects(p.t)) fillRect(k, g, x0, x1, y0, y1, B.WT, odd);
     if (p.t === 'doorway') { // наличник
-      for (const x of [-B.DOOR_W / 2 - 0.05, B.DOOR_W / 2 + 0.05]) k.box(0.1, B.DOOR_H, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, x, B.DOOR_H / 2, 0);
+      for (const x of [-B.DOOR_W / 2 - 0.05, B.DOOR_W / 2 + 0.05]) k.box(0.13, B.DOOR_H, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, x, B.DOOR_H / 2, 0);
       k.box(B.DOOR_W + 0.2, 0.12, B.WT + 0.06, g === 1 ? WOOD_D : MORTAR, 0, B.DOOR_H + 0.04, 0);
     }
     if (p.door) doorParts(k, p);
@@ -142,7 +145,7 @@ function doorParts(k, p) {
 }
 
 // ---------- опора для героя ----------
-function pieceSolids(p, ground) {
+export function pieceSolids(p, ground) {
   const out = [], s = B.S;
   const box = (lx, lz, hx, hz, top, bottom, r = p.r) => { const [dx, dz] = B.rot(lx, lz, p.r); out.push(addBox(p.x + dx, p.z + dz, hx, hz, r, top, bottom)); };
   if (p.t === 'fnd') box(0, 0, s / 2, s / 2, p.y, B.groundRange(p, ground).min - 2);
@@ -157,7 +160,9 @@ function pieceSolids(p, ground) {
     const c = [[-s / 2, 0.1, -s / 2], [s / 2, 0.1, -s / 2], [s / 2, B.RH + 0.1, s / 2], [-s / 2, B.RH + 0.1, s / 2]].map(([x, y, z]) => { const [dx, dz] = B.rot(x, z, p.r); return [p.x + dx, p.y + y, p.z + dz]; });
     out.push(addMeshTop([...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], 0.25, { under: p.y - 0.02 }));
   } else if (p.t === 'heart') box(0, 0, 0.4, 0.4, p.y + 1.1, p.y);
-  for (const solid of out) solid.surface = p.g === 2 ? 'stone' : 'wood';
+  // снаружи на дом можно залезть: по фундаменту, стенам, закрытой двери, перекрытию и крыше (не по лестнице и решётке)
+  const climb = p.t !== 'stairs' && p.t !== 'heart';
+  for (const solid of out) { solid.surface = p.g === 2 ? 'stone' : 'wood'; solid.climb = climb && !(p.bars && solid === out[out.length - 1]); }
   return out;
 }
 
