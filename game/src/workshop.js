@@ -61,11 +61,13 @@ export const CONTRACT = { log: 12, stone: 8 };
 export const RESPAWN_MS = 240000;
 // сколько разных бочек открыли сами игроки, без ботов
 export const openedSites = (salvage) => Object.values(salvage.sites).filter((s) => !s.bot).length;
-export function salvageLoot(index, roll) {
+export const KEY_CHANCE = 0.12;   // ключ храма (temple.js)
+export function salvageLoot(index, roll, luck = 1) {
   const kind = SITES[index][2];
   const loot = { glub: 5 + kind * 2 };
   if (kind === 2) loot[roll < 0.5 ? 'gear' : 'ration'] = 1;
   else if (roll < 0.35) loot.berry = 3;
   else if (roll < 0.75) loot[kind ? 'shroom' : 'log'] = 2;
+  if (luck < KEY_CHANCE) loot.temple_key = 1;
   return loot;
 }

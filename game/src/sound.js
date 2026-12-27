@@ -68,7 +68,7 @@ export function groundSound(p, valley) {
   if (floor?.limb || floor?.arms) return 'wood';
   if (valley) {
     const d = Math.hypot(x - UW.CX, z - UW.CZ);
-    if (d < 26 || floor) return 'stone';
+    if (floor) return 'stone';
     return d > 230 && y > UW.Y0 + 20 ? 'grit' : 'grass';
   }
   if (y < -14 || y > 14 || floor || y > heightAt(x, z) + 0.25) return 'stone';
