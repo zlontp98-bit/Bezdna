@@ -239,6 +239,7 @@ test('Драка: удары доходят, побеждённый роняет
   for (const b of bots.list) b.truce = 1e15;
   const a = by('Уголёк'), [x, y, z] = bots.porch(a), duel = new Duel({ player: pl, bots });
   // игрок бьёт топором
+  for (const b of bots.list) if (b !== a) b.gone = true;   // соседи не подходят под руку
   stop(a, x, y, z); a.truce = 1e15; a.inv.log = 21;
   pl.pos.set(x + 1.6, y, z); pl.held = 'axe';
   const hit = () => { for (let t = 0; t < 30 * 20 && a.hp > 0; t++) { const q = a.av.pos; pl.pos.set(q.x + 1.5, q.y, q.z); g.clock.t += 1000 / 30; duel.update(1 / 30, true, Math.PI / 2); bots.update(1 / 30); } };

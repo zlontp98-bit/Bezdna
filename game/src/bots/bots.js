@@ -5,7 +5,7 @@ import * as THREE from '../../vendor/three.min.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import { RULES, rockRule } from '../world.js';
-import { UW, uwGround, uwInside, meadow, uwCanBuild } from '../underworld.js';
+import { UW, uwGround, uwInside, meadow, uwCanBuild, nearLake } from '../underworld.js';
 import { caveBounds } from '../cave.js';
 import { groundAt } from '../solids.js';
 import { section, limbPoint } from '../mother-tree.js';
@@ -119,7 +119,9 @@ export class Bots {
     const brave = (c) => TRAITS[c.trait]?.brave || 0;
     this.archers = new Set(cast.filter((c) => TRAITS[c.trait]?.bow).sort((p, q) => brave(q) - brave(p)).slice(0, ARCHERS).map((c) => c.id));
     // дома первой версии сносим: соседи переезжают в новые, по гайдам, и сразу строят на столько же
-    const moved = old.v === 2 ? null : new Map(cast.map((c) => [c.id, this.moveOut(c.id, kept[c.id])]));
+    // чья поляна ушла под озеро — тоже переезжает
+    const moved = new Map(), wet = (g) => { const s = bases[g[0].id]?.spot; return !!s && nearLake(s.x, s.z, 9); };
+    for (const g of groups) if (old.v !== 2 || wet(g)) { for (const c of g) moved.set(c.id, this.moveOut(c.id, kept[c.id])); if (wet(g)) delete bases[g[0].id].spot; }
     const homes = groups.map((g) => bases[g[0].id]?.spot).filter(Boolean);
     const hearts = world.auth.base.pieces.filter((p) => p.t === 'heart');
     const spots = pickSpots(groups.length - homes.length, this.nav, trees, [...homes, ...hearts], rnd);
@@ -127,8 +129,8 @@ export class Bots {
       const spot = bases[g[0].id]?.spot || spots.shift();
       if (!spot) continue;   // места не хватило — этих ботов не будет
       const H = this.settleIn(g, spot, bases[g[0].id]);
-      for (const c of g) this.list.push(this.make(c, H, moved ? { ...kept[c.id], pos: null } : kept[c.id]));
-      const work = moved ? g.reduce((n, c) => n + moved.get(c.id), 0) : 0;
+      for (const c of g) this.list.push(this.make(c, H, moved.has(c.id) ? { ...kept[c.id], pos: null } : kept[c.id]));
+      const work = g.reduce((n, c) => n + (moved.get(c.id) || 0), 0);
       if (work) this.grow(H, work);
     }
     this.heroRaid = Math.max(old.heroRaid || 0, world.now() + this.HERO_FIRST);   // раньше дом игрока не трогают

@@ -46,3 +46,24 @@ export const CAMPS = [
 ];
 // Бочки мини-данжей: места у них нет, его находит ruins-plan.js на готовых горах. Последнее число — номер данжа.
 export const RUIN_BARRELS = Array.from({ length: 8 }, (_, i) => [0, 0, i % 2 ? 2 : 1, undefined, i]);
+
+// Озеро на западной поляне. y — уровень воды над лугом (UW.Y0), depth — глубина посередине.
+export const LAKE = { x: -88, z: 80, y: 3.3, r: 25, depth: 3.6, isle: [-94, 88, 5] };
+// Расстояние до берега: меньше нуля — вода. Берег неровный, с заливами.
+export function lakeD(x, z) {
+  const u = x - LAKE.x, v = z - LAKE.z, d = Math.hypot(u, v);
+  if (d > LAKE.r * 2.5) return d - LAKE.r;
+  const a = Math.atan2(v, u);
+  return d - LAKE.r - 3.2 * Math.sin(2 * a + 1) - 1.9 * Math.sin(3 * a + 2.3) - 0.9 * Math.sin(7 * a);
+}
+// Дно и пологий берег вместо поляны h
+export function lakeFloor(x, z, h) {
+  const d = lakeD(x, z);
+  if (d > 9) return h;
+  const s = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+  if (d > 0) return LAKE.y + (h - LAKE.y) * s(0, 9, d) + 0.35 * Math.min(1, d / 3) * (1 - s(5, 9, d));
+  const [ix, iz, ir] = LAKE.isle;
+  return LAKE.y - LAKE.depth * s(-1, 13, -d) - 0.12 * Math.min(1, -d) + (LAKE.depth + 0.5) * (1 - s(ir * 0.4, ir * 1.7, Math.hypot(x - ix, z - iz)));
+}
+// Группы гладких камней вдали от озера: [x, z, самый большой камень]
+export const STONE_GROUPS = [[196, 72, 2.1], [-10, 173, 2.8], [44, 45, 3.3], [-87, 192, 2.4], [157, 36, 2.5], [21, -58, 2.1], [26, -157, 3.2], [-141, -146, 2.7], [-21, 60, 3.3]];
