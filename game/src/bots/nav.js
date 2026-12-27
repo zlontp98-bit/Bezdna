@@ -1,7 +1,7 @@
 // Дорога для ботов по Долине луча. Клетка — метр. Высоты и препятствия считаются по мере надобности из того же
 // рельефа и тех же твёрдых предметов, о которые ударяется герой. Дорогу ищем порциями: генератор отдаёт
 // управление каждые STEP клеток, чтобы поиск не останавливал кадр.
-import { UW, uwGround, uwInside, uwWalk } from '../underworld.js';
+import { UW, uwGround, uwInside, uwWalk, nearLake } from '../underworld.js';
 import { groundAt, solidObjectAt } from '../solids.js';
 
 const N = 960, HALF = N / 2, STEP = 40;
@@ -26,7 +26,7 @@ export class Nav {
     return v === v ? v : (this.h[k] = this.measure((k % N) - HALF + UW.CX, ((k / N) | 0) - HALF + UW.CZ));
   }
   measure(x, z) {
-    if (uwGround(x, z) === null) return FAR;
+    if (uwGround(x, z) === null || nearLake(x, z)) return FAR;   // озеро обходят
     const y = uwWalk(x, z);
     if (!(y > -1e4) || !uwInside(x, z, y + 1)) return FAR;
     const g = groundAt(x, z, y + 0.3);
@@ -106,10 +106,11 @@ export class Nav {
       if (i < 2 || j < 2 || i > N - 3 || j > N - 3) continue;
       // бот может стоять в «занятой» клетке (вплотную к дереву): из неё можно выйти в любую свободную
       const inside = this.height(k) === FAR;
+      const wet = inside && nearLake(i - HALF + UW.CX, j - HALF + UW.CZ);   // упал в озеро — плывёт к берегу
       const base = G.get(k);
       for (const [a, b] of DIRS) {
         const q = k + b * N + a;
-        const step = inside ? (this.height(q) < FAR ? 2 : k === start ? 6 : Infinity) : this.cost(k, a, b);
+        const step = inside ? (this.height(q) < FAR ? 2 : k === start || wet ? 6 : Infinity) : this.cost(k, a, b);
         if (step === Infinity || done.has(q)) continue;
         const n = base + step + (bad?.get(q) || 0) + (sore?.get(q) || 0) + (inside ? 0 : this.brink(q));
         if (n < (G.get(q) ?? Infinity)) { G.set(q, n); from.set(q, k); push([n + 1.25 * Math.hypot(i + a - gi, j + b - gj), q]); }
