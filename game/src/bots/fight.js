@@ -5,6 +5,7 @@ import { groundAt, solidObjectAt } from '../solids.js';
 import { uwGround, uwInside } from '../underworld.js';
 import { sfx } from '../sound.js';
 import { ROUTES } from './routes.js';
+import { SHOT } from './archer.js';
 
 const DT = 1 / 30, HIT_AT = SWING * 0.42;
 // чем бьют: урон игрока по боту и докуда достаёт, м
@@ -13,7 +14,7 @@ export const WEAPONS = { spear: { dmg: 22, reach: 2.9 }, axe: { dmg: 16, reach: 
   bolt: { dmg: 60, reach: 0, range: 150 }, boltHead: { dmg: 90, reach: 0, range: 150 } };
 export const FIST = { dmg: 7, reach: 1.9 };
 export const weapon = (id) => (Object.hasOwn(WEAPONS, id || '') ? WEAPONS[id] : FIST);
-const BOT_DMG = 0.65;         // бот бьёт слабее игрока тем же оружием
+export const BOT_DMG = 0.65;         // бот бьёт слабее игрока тем же оружием
 const PAUSE = 0.22;           // передышка игрока между взмахами, с
 const CLOSE = 7;              // чужие боты ближе этого сцепятся, м
 const TRUCE = 8 * 60000;      // после драки боты столько не лезут в новую
@@ -98,19 +99,19 @@ export const Fights = {
     if (by !== this.hero && this.friends(t, by)) return;   // своего задело взрывом: не ссорятся
     this.react(t, by);
     // свои рядом видят и бегут на помощь
-    for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
+    for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && (this.ranged(m) || flat(m.av.pos, q) < 34) && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
   },
   heard(p) { return p.distanceTo(this.player.pos) < 40; },
   react(b, foe) {
     if (!this.steady(b)) return;
-    const run = !this.brave(b, foe);
+    const run = !this.brave(b, foe) || (!this.ranged(b) && flat(b.av.pos, foe.av.pos) > 20);   // стреляют издалека, а ответить нечем — в укрытие
     if (b.war && b.war.foe === foe && b.war.run === run) return;
     this.quit(b, run ? this.flee(b, foe) : this.fight(b, foe), { foe, run });
   },
   // Замечает ли бот героя: идущего — слышит и видит вокруг, крадущегося — только перед собой. Вернёт расстояние или 1e9
   spots(b) {
-    const p = b.av.pos, pl = this.player, me = pl.pos, d = flat(p, me), low = pl.sneaking;
-    if (this.hero.dead() || Math.abs(me.y - p.y) >= 3 || d >= (low ? SEE_LOW : SEE)) return 1e9;
+    const p = b.av.pos, pl = this.player, me = pl.pos, d = flat(p, me), low = pl.sneaking, bow = this.ranged(b);
+    if (this.hero.dead() || Math.abs(me.y - p.y) >= (bow ? 12 : 3) || d >= (low ? SEE_LOW : bow ? SHOT.see : SEE)) return 1e9;
     if (low && (Math.sin(b.av.facing) * (me.x - p.x) + Math.cos(b.av.facing) * (me.z - p.z)) < d * SEE_CONE) return 1e9;
     return sight(p, me, low ? LOW : 1.1) ? d : 1e9;
   },
@@ -122,8 +123,8 @@ export const Fights = {
     const p = b.av.pos, H = this.hero, near = this.spots(b);
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
     // грабят дом игрока, а он рядом
-    if (near < 9 && b.near && b.band?.me && now > (b.again || 0) && H.hp() > 25) { b.again = now + 15000; this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
-    if (near < SEE && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
+    if (near < (this.ranged(b) ? 25 : 9) && b.near && b.band?.me && now > (b.again || 0) && H.hp() > 25) { b.again = now + 15000; this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
+    if (near < 1e9 && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
       b.again = now + 60000; b.pickAt = now + (5 + this.rnd() * 4) * 60000;
       if (H.hp() > 40 && this.rnd() < (b.grudge > now ? b.T.brave : 0.5)) { this.say(`${b.name} нападает на тебя!`); this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
     }
@@ -153,7 +154,12 @@ export const Fights = {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
       const q = foe.av.pos, d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
-      if (d > 34 || bored > 20 || dy > 9) break;   // убежал или не достать
+      const bow = this.ranged(b);
+      if (d > (bow ? SHOT.far : 34) || bored > 20 || dy > (bow ? SHOT.high : 9)) break;   // убежал или не достать
+      if (bow && d > SHOT.near) {
+        const hits = b.hits;
+        if (yield* this.snipe(b, foe)) { stuck = 0; if (b.hits !== hits) bored = 0; continue; }
+      } else b.av.held = b.arms;
       // втроём на одного не бьют: третий ждёт в стороне
       const queue = this.list.filter((c) => c.war?.foe === foe && !c.war.run).indexOf(b) > 1;
       if (d < W.reach * 0.85 && dy < 1.8 && !queue) {

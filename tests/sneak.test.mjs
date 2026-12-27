@@ -10,7 +10,7 @@ const { Input } = await import('../game/src/input.js');
 test('Крадущегося бот замечает только перед собой и вблизи, идущего — вокруг', () => {
   const player = { pos: { x: 0, y: 5000, z: 0 }, sneaking: false };
   const b = { av: { pos: { x: 0, y: 5000, z: 0 }, facing: 0 } };   // смотрит в сторону +z
-  const spots = (z, sneaking) => { player.pos.z = z; player.sneaking = sneaking; return Fights.spots.call({ player, hero: { dead: () => false } }, b); };
+  const spots = (z, sneaking) => { player.pos.z = z; player.sneaking = sneaking; return Fights.spots.call({ player, hero: { dead: () => false }, ranged: () => false }, b); };
   assert.equal(spots(-5, false), 5, 'идёт за спиной — слышно');
   assert.equal(spots(-1.5, true), 1e9, 'крадётся за спиной — не слышно');
   assert.equal(spots(5, true), 5, 'крадётся перед глазами — видно');

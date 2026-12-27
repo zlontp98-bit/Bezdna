@@ -14,7 +14,7 @@ export const BOW = {
   far: 140,             // дальше не летит, м
 };
 // Кого можно ранить: столбик от y0 до y1 радиуса r, выше head — голова
-const MAN = { y0: 0.1, y1: 1.45, r: 0.4, head: 0.98 };
+export const MAN = { y0: 0.1, y1: 1.45, r: 0.4, head: 0.98 };
 
 // Один отрезок пути. o — точка (меняется), v — скорость. Возвращает null, { stop:true } или { t, head }
 export function fly(o, v, dt, solid, targets) {
@@ -91,7 +91,7 @@ export class Crossbow {
     this.send(o, v);
     return true;
   }
-  // mine — наш болт: ранит и потом лежит. Чужой только виден.
+  // mine — наш болт: ранит и потом лежит. Чужой только виден: cut — уже в кого-то попал, keep — его тоже можно подобрать.
   launch(o, v, mine) {
     const m = new T.Mesh(heldGeometry('bolt_fly'), this.player.m.tools.crossbow.material), trail = new T.Mesh(this.trailGeo, this.trailMat);
     m.frustumCulled = trail.frustumCulled = false;
@@ -100,6 +100,7 @@ export class Crossbow {
     right.y = -0.17;
     this.live.push({ g, m, trail, o: new T.Vector3().copy(o), v: new T.Vector3().copy(v), mine, t: 0, way: 0, off: right, spent: false });
     this.place(this.live.at(-1));
+    return this.live.at(-1);
   }
   // пока болт у самого арбалета, рисуем его сбоку, у ложи, а дальше — на линии выстрела
   place(b) {
@@ -110,7 +111,7 @@ export class Crossbow {
   }
   rest(b) {
     b.trail.visible = false;
-    if (!b.mine || Math.random() > BOW.keep) { this.scene.remove(b.g); return; }
+    if (!(b.mine || b.keep) || Math.random() > BOW.keep) { this.scene.remove(b.g); return; }
     b.t = 0;
     this.lying.push(b);
     if (this.lying.length > BOW.max) this.scene.remove(this.lying.shift().g);
@@ -130,6 +131,7 @@ export class Crossbow {
     pl.bowLoaded = this.bolts > 0 && this.charge > 0.72;
     const list = this.live.length ? this.list() : [];
     this.live = this.live.filter((b) => {
+      if (b.cut) { this.scene.remove(b.g); return false; }
       b.t += dt;
       const x = b.o.x, y = b.o.y, z = b.o.z, hit = fly(b.o, b.v, dt, blocked, b.mine && !b.spent ? list : []);
       b.way += Math.hypot(b.o.x - x, b.o.y - y, b.o.z - z);
