@@ -242,8 +242,8 @@ const BUILD = {
     m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.012, 12), M4(0, 0.221, 0), mix(glass, rgb(0xffffff), 0.3), { gloss: 1 });
     m.add(new THREE.CylinderGeometry(0.0462, 0.0462, 0.04, 16), M4(0, 0.075, 0), rgb(0xe8dcc0));
     m.add(new THREE.CylinderGeometry(0.012, 0.015, 0.05, 7), M4(0.006, 0.245, 0, 1, 1, 1, 0, 0, -0.25), rgb(0xe8dcc0), { flat: true });
-    m.add(new THREE.ConeGeometry(0.019, 0.06, 7), M4(0.012, 0.288, 0), rgb(0xff8a2a), { glow: 1, flat: true });
-    m.add(new THREE.ConeGeometry(0.01, 0.036, 6), M4(0.013, 0.278, 0.01), rgb(0xffe07a), { glow: 1, flat: true });
+    m.add(new THREE.ConeGeometry(0.019, 0.06, 7), M4(0.012, 0.288, 0), rgb(0x2f8cff), { glow: 1, flat: true });
+    m.add(new THREE.ConeGeometry(0.01, 0.036, 6), M4(0.013, 0.278, 0.01), rgb(0xd2f6ff), { glow: 1, flat: true });
     const g = m.done(); g.applyMatrix4(M4(0, -0.05, 0, 0.74)); out.merge(g);
   },
   // рюкзак как на значке: коричневый мешок с клапаном, пряжками и бирюзовой скаткой сверху; лицом в сторону +z
@@ -400,8 +400,8 @@ function firebolt(m, at, L) {
   bolt(m, at, L);
   const put = (geo, k, c, o) => m.add(geo, at.clone().multiply(k), c, o);
   put(new THREE.CylinderGeometry(0.0135, 0.0115, 0.04, 8), M4(0, L - 0.052, 0), (y, i) => mix(rgb(0xb9a27a), rgb(0xe8dcc0), hash(i)), { flat: true });
-  put(new THREE.ConeGeometry(0.018, 0.062, 6), M4(0, L - 0.012, 0), rgb(0xff8a2a), { glow: 1, flat: true });
-  put(new THREE.ConeGeometry(0.0095, 0.036, 6), M4(0, L - 0.018, 0.011), rgb(0xffe07a), { glow: 1, flat: true });
+  put(new THREE.ConeGeometry(0.018, 0.062, 6), M4(0, L - 0.012, 0), rgb(0x2f8cff), { glow: 1, flat: true });
+  put(new THREE.ConeGeometry(0.0095, 0.036, 6), M4(0, L - 0.018, 0.011), rgb(0xd2f6ff), { glow: 1, flat: true });
 }
 // Огнемёт: держат за рукоять, как арбалет, бьёт в сторону +x. Снизу баллон, в нём видно синие кристаллы
 function flamer(m) {
