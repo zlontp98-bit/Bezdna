@@ -1099,7 +1099,9 @@ export class Player {
         // кругом камень — ищем ближайшее свободное место до 3 м и переносим туда (картинка догонит плавно)
         if (inside) for (let d = 0.4; d <= 3; d += 0.2) for (let k = 0; k < 16; k++) {
           const a = (k / 16) * Math.PI * 2, qx = p.x + Math.cos(a) * d, qz = p.z + Math.sin(a) * d, h = this.G(qx, qz);
-          if (h - p.y <= 0.36 && h > p.y - 3) { this.vOff.x += p.x - qx; this.vOff.z += p.z - qz; this.vOff.y += p.y - h; p.x = qx; p.z = qz; p.y = h; return; }
+          if (h - p.y <= 0.36 && h > p.y - 3) { this.vOff.x += p.x - qx; this.vOff.z += p.z - qz; p.x = qx; p.z = qz;
+            if (this.grounded || h > p.y) { this.vOff.y += p.y - h; p.y = h; } // в воздухе не ставим сразу на пол внизу — долетим сами
+            return; }
         }
         return;
       }
@@ -1386,7 +1388,9 @@ export class Player {
       // потолок берём ДО шага вверх: иначе за один кадр голова проскакивала
       // сквозь низ плиты, и героя выбрасывало на её верх
       this.G(p.x, p.z);
-      const ceil = ceiling, prevY = p.y;
+      let ceil = ceiling; const prevY = p.y;
+      // прыгнули со стены вплотную к потолку: макушка уже чуть выше его низа, и потолок считался стеной
+      if (v.y > 0) { groundAt(p.x, p.z, p.y - 0.25); ceil = Math.min(ceil, ceiling); }
       p.y += v.y * dt;
       if (v.y > 0 && p.y + 1.3 > ceil) { p.y = Math.max(prevY, ceil - 1.3); v.y = 0; } // стукнулись головой
       let h = this.G(p.x, p.z);
