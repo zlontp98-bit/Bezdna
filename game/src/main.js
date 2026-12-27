@@ -125,7 +125,7 @@ const _rodTip = new THREE.Vector3();
 let base, vitals, vines, spores, deep, jelly, spiders, beasts, lift, deepPlan, hands, renderer, scene, camera, player, input, grass, motes, clouds, inv, falls, wood, world, town, picks, berries, cotton, craft, mine, chest, starter;
 const scope = new Spyglass();
 let baseFov = 62, scopeBack = false;
-let yaw = Math.PI / 2, pitch = 0.2, camDist = 6.5, camCur = 6.5, firstPerson = false;
+let yaw = Math.PI / 2, pitch = 0.2, camZoom = 6.5, camCur = 6.5, firstPerson = false;
 let running = false, fade = 0, falling = false, creative = null;
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
 // Сглаживаем положение камеры относительно героя, а не в мире. В мире фильтр отставал на скорость падения
@@ -406,7 +406,7 @@ function travel(point, direction, tilt) {
   player.safe.fromArray(point);
   player.respawn();
   yaw=direction; pitch=tilt; player.facing=direction-Math.PI;
-  camSmDt=-1; camCur=camHold=camDist;
+  camSmDt=-1; camCur=camHold=camZoom;
   camHoldT=camLift=camLiftGoal=camLiftT=0;
   input.release();
   expedition.update(0);
@@ -442,11 +442,13 @@ function updateHud(dt) {
   if (el('held').hidden !== busy) el('held').hidden = busy;
   setCls('grab', 'on', !!player.ride || player.climbing);
   setCls('grab', 'ready', !!expedition.vine || player.canGrab);
+  const wing = player.gliding ? 'fly' : !creative.on && !falling && player.canGlide() ? 'open' : '';
+  setCls('jump', 'wing', !!wing);
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
   const broken = inv.held?.id === 'pickaxe' && !durability(inv.held);
   // с заряженным арбалетом в руках стреляем, а не бьём и не собираем; без болтов — всё как с пустыми руками
   const gun = arms.up ? arms : bow, shoot = gun.ready && !creative.on;
-  act = player.web ? 'web' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target && !(shoot && lift.target.type === 'foe') ? 'lift' : lift.riding || lift.inCart ? '' :
+  act = player.web ? 'web' : player.gliding ? '' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target && !(shoot && lift.target.type === 'foe') ? 'lift' : lift.riding || lift.inCart ? '' :
     duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : beasts.target && !creative.on && !shoot ? 'beast' : bombs.spot && !creative.on ? 'bomb' : base.act === 'door' && base.exit && !campView.spot && campView.target?.kind !== 'lostpack' ? 'door' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
   setCls('cross', 'on', gun.up && !creative.on && !falling);
   setCls('ammo', 'show', bow.up && bow.both && !creative.on);
@@ -459,7 +461,7 @@ function updateHud(dt) {
   const loot = salvage.target?.stage === 'loot';
   const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'cotton' ? 'Собрать хлопок' : act === 'silk' ? 'Собрать нитки' : act === 'web' || act === 'spider' ? spiders.hint : act === 'beast' ? beasts.hint : act === 'fight' ? duel.hint : act === 'shoot' ? gun.hint : act === 'look' ? scope.hint : act === 'fish' ? fishing.hint : act === 'eat' && FOOD[inv.held.id].fx?.[0] < 0 ? '☠ Ядовитая! Сначала поджарь' : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
-  const text = !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : !act && !creative.on && fishing.up ? 'Подойди к воде и смотри на неё' : '');
+  const text = wing ? (wing === 'open' ? 'Прыжок — раскрыть планер' : player.gliding.t < 6 ? 'Бег — быстрее вниз · прыжок — сложить' : '') : !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : !act && !creative.on && fishing.up ? 'Подойди к воде и смотри на неё' : '');
   if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
   setText('contextHint', text);
   if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: arms.up ? ITEMS[arms.id].icon : '🏹', look: '🔭', fish: '🎣' }[act]);
@@ -485,7 +487,7 @@ function updateHud(dt) {
   zoneName = z;
   // шаги ботов рядом: звук слева/справа и значок шагов на компасе (footsteps.js)
   const near = [];
-  if (bots && !expedition.inside) for (const b of bots.list) if (b.hp > 0 && !b.gone && !b.hidden && b.av) near.push({ id: b.id, x: b.av.pos.x, y: b.av.pos.y, z: b.av.pos.z });
+  if (bots && !expedition.inside) for (const b of bots.list) if (b.hp > 0 && !b.gone && !b.hidden && b.av) near.push({ id: b.id, x: b.av.pos.x, y: b.av.pos.y, z: b.av.pos.z, quiet: !!b.av.gliding });
   // живые игроки: крадущегося не слышно; значок на компасе — только когда драки включены
   if (remote) for (const p of coop.peers.values()) {
     const c = remote.list.get(p.id)?.cur;
@@ -689,6 +691,7 @@ function pressScope() {
   sfx('equip', 0.5);
 }
 function lowerScope() { firstPerson = scopeBack; camSmDt = -1; }
+let glideCam = 0;   // планер раскрыт: камера дальше и выше, чтобы крыло не закрывало дорогу
 let shoulder = 0, canopyLift = 0, climbFraming = 0, dropFraming = 0, placeFraming = 0;
 
 // Смещения глаз в метрах и крен в радианах. Применяются до проверки стен,
@@ -731,6 +734,7 @@ function firstPersonMotion(dt, lookX) {
     const kick = f < .42 ? -.25 * Math.sin(Math.PI * f / .42) : Math.exp(-(f - .42) * 9) * Math.cos((f - .42) * 16);
     nod -= .02 * kick; roll += .008 * kick; lift -= .012 * Math.max(0, kick);
   }
+  if (player.gliding) { roll = .28 * player.gliding.turn; side = .02 * Math.sin(player._clk * 1.3); lift = .03 * Math.sin(player._clk * 1.9); }
   // В повороте голова чуть заваливается внутрь.
   const turn = Math.max(-1, Math.min(1, dt > 0 ? lookX / dt / 3 : 0));
   eyeLean += (turn * .022 - eyeLean) * (1 - Math.exp(-dt * 6));
@@ -760,10 +764,12 @@ function updateCamera(dt, inp) {
   const easing = camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 5);
   canopyLift += ((player.climbing && player.face?.s?.arms ? 1 : 0) - canopyLift) * easing;
   climbFraming += ((player.climbing ? .46 : 0) - climbFraming) * easing;
-  const drop = !player.climbing && !player.grounded && !player.swimming && !player.mantle
+  glideCam += ((player.gliding ? 1 : 0) - glideCam) * (camSmDt < 0 ? 1 : 1 - Math.exp(-dt * 2.5));
+  const camDist = camZoom + 3.2 * glideCam;
+  const drop = !player.gliding && !player.climbing && !player.grounded && !player.swimming && !player.mantle
     ? Math.min(.38, Math.max(0, -player.vel.y - 6)*.032) : 0;
   dropFraming += (drop - dropFraming) * easing;
-  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk - 0.45 * ck : 1.5 + climbFraming - 0.7 * dk - 0.3 * sk - 0.35 * ck), p.z);
+  target.set(p.x, p.y + (firstPerson ? 1.28 - 0.9 * dk - 0.4 * sk - 0.45 * ck : 1.5 + 1.1 * glideCam + climbFraming - 0.7 * dk - 0.3 * sk - 0.35 * ck), p.z);
   if (!firstPerson) {
     // наружу: от скалы, по которой лезем, иначе — назад, к камере
     let nx = -Math.sin(yaw), nz = -Math.cos(yaw), off = 0;
@@ -1067,6 +1073,8 @@ function frame(now) {
   inp.lookX /= scope.zoom; inp.lookY /= scope.zoom;   // в трубу поворачиваемся плавнее во столько же раз
   player.held = inv.held ? inv.held.id : null;
   player.sack = inv.pack;
+  player.hasGlider = !creative.on && inv.count('glider') > 0;
+  if (creative.on) player.gliding = null;
   if (creative.on || falling) { hold.cancel(); drawHold(null); }
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
@@ -1164,8 +1172,12 @@ function frame(now) {
   // камера прижата вплотную — героя прячем, чтобы не смотреть изнутри его головы
   // камера у самой головы — героя прячем; с запасом (0.55 / 0.8 м), чтобы он не мигал у стены
   heroShown = camCur > (heroShown ? 0.55 : 0.8);
-  player.m.root.visible = !creative.on && !firstPerson && (heroShown || !!debugCam);
-  player.haloPts.visible = player.m.root.visible;
+  const body = !creative.on && !firstPerson && (heroShown || !!debugCam), overhead = firstPerson && !creative.on && player.glideK > 0;
+  player.m.root.visible = body || overhead;
+  player.m.rig.visible = !overhead;   // от первого лица над головой видно только крыло, стойки рисуют руки (fphands.js)
+  player.m.wing.children[1].visible = !overhead;
+  player.m.wing.position.set(0, overhead ? -0.32 : 0, overhead ? 0.55 : 0);
+  player.haloPts.visible = body;
 
   if (!expedition.inside) updateOuter(player.pos.x, player.pos.z);
   updateFloraDist(camera.position.x, camera.position.z, vegDist);
@@ -1627,7 +1639,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); $('bagBtn').click(); }
   if (e.code >= 'Digit1' && e.code <= 'Digit' + HOT && inv) inv.tap(+e.code.slice(5) - 1);
 });
-addEventListener('wheel', (e) => { camDist = Math.max(3, Math.min(14, camDist + e.deltaY * 0.01)); }, { passive: true });
+addEventListener('wheel', (e) => { camZoom = Math.max(3, Math.min(14, camZoom + e.deltaY * 0.01)); }, { passive: true });
 
 // ---- обновления внутри приложения (кнопка-коробка) ----
 // В APK есть мост BezdnaApp: он скачивает свежую версию игры из репозитория.

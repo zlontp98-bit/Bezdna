@@ -81,6 +81,8 @@ export const RULES = {
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 10, dust: 5 }, study: true },
     rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, web: 4 } },
+    // планер: рама из дерева и костей, крыло из шкур
+    glider:  { name: 'Планер', cat: 'tool', cost: { log: 4, hide: 6, bone: 4 }, study: true },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2, stone: 1 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },

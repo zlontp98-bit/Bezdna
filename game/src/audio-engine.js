@@ -129,6 +129,21 @@ export function fireSound(vol) {
   }
   setLoop('fire', vol, 0, 0.15);
 }
+// Ветер в ушах, пока летишь на планере: мягкий шум с порывами
+export function glideSound(vol) {
+  if (!ctx || S.menu || (!loops.glide && !vol)) return;
+  if (!loops.glide) {
+    const n = ctx.sampleRate * 4, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) {
+      const gust = 0.75 + 0.25 * Math.sin((i / n) * Math.PI * 6);
+      a += (Math.random() * 2 - 1 - a) * 0.09; b += (a - b) * 0.09;
+      d[i] = (b * 2.6 + a * 0.35) * gust * Math.min(1, i / 3000, (n - i) / 3000);
+    }
+    loop('glide', buf, buses.effects, 0, 4);
+  }
+  setLoop('glide', vol, 0, 0.3);
+}
 export function setReverb(amount) {
   echo.gain.setTargetAtTime(amount, ctx.currentTime, 0.44);
 }

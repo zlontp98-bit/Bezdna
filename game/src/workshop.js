@@ -5,6 +5,7 @@ export const STUDIES = {
   spyglass: { level: 1, cost: { glub: 15 } },
   molotov: { level: 1, cost: { glub: 20 } },
   backpack: { level: 1, cost: { glub: 25 } },
+  glider: { level: 1, cost: { glub: 25 } },
   crossbow: { level: 1, cost: { glub: 30 } },
   firebolt: { level: 1, cost: { glub: 25 } },
   charge: { level: 1, cost: { glub: 40 } },
@@ -31,6 +32,7 @@ export const WEB = {
   molotov: { at: [22, 86], from: ['campfire'] },
   flamer: { at: [8, 86], from: ['molotov'] },
   backpack: { at: [80, 50], from: ['stash'] },
+  glider: { at: [92, 32], from: ['stash'] },
   spyglass: { at: [92, 69], from: ['gear'] },
 };
 export const opened = (id, known) => !Object.hasOwn(STUDIES, id) || known.includes(id);

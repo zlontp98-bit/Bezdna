@@ -1,7 +1,7 @@
 // Другие игроки в игре вместе: их герои и имена над головой.
 // Позу (руки, ноги, наклон) присылает сам игрок — здесь её только плавно догоняем.
 import * as THREE from '../vendor/three.min.js';
-import { buildModel } from './player.js';
+import { buildModel, spread } from './player.js';
 import { inSight } from './solids.js';
 
 const _v = new THREE.Vector3(), _head = new THREE.Vector3();
@@ -70,7 +70,9 @@ export class RemotePlayers {
       m.armR.rotation.x = c[11]; m.armR.rotation.z = c[12];
       m.legL.rotation.x = c[13]; m.legR.rotation.x = c[14];
       m.head.rotation.x = c[15]; m.head.rotation.z = c[16];
-      for (const t in m.tools) m.tools[t].visible = p.held === t;
+      for (const t in m.tools) m.tools[t].visible = p.held === t && !P[19];
+      r.wing = Math.max(0, Math.min(1, (r.wing || 0) + (P[19] ? dt / 0.35 : -dt / 0.25)));   // планер раскрыт
+      spread(m.wing, r.wing);
 
       // имя над головой: аккуратная плашка, только рядом с нами и не сквозь стены
       _v.set(c[0], c[1] + 1.75, c[2]);
