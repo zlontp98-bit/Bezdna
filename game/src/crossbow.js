@@ -38,7 +38,7 @@ const UP = new T.Vector3(0, 1, 0), _d = new T.Vector3(), _a = new T.Vector3();
 const TRAIL = 3.5;
 
 export class Crossbow {
-  // targets — { bots(), rivals(), jelly, miners }, send(o, v) — показать выстрел друзьям
+  // targets — { bots(), rivals(), jelly, miners, spiders }, send(o, v) — показать выстрел друзьям
   constructor({ scene, player, inv, toast, mark, targets, send }) {
     Object.assign(this, { scene, player, inv, toast, mark, targets, send, wait: 0, aimT: 0, live: [], lying: [] });
     this.trailMat = new T.MeshBasicMaterial({ color: 0xfff3d0, transparent: true, opacity: 0.45, depthWrite: false });
@@ -58,7 +58,7 @@ export class Crossbow {
 
   list() {
     const out = [], man = (x, y, z, hit) => out.push({ x, y, z, ...MAN, hit });
-    const { bots, rivals, jelly, miners } = this.targets, B = bots(), R = rivals();
+    const { bots, rivals, jelly, miners, spiders } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
       man(p.x, p.y, p.z, (head) => B.wound(b, weapon(head ? 'boltHead' : 'bolt').dmg, B.hero));
@@ -66,6 +66,7 @@ export class Crossbow {
     if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head) => R.wound(b, 0, null, head ? 'boltHead' : 'bolt')); }
     for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: () => jelly.strike(j, 4) });
     if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head) => miners.hit(f, head ? 4 : 3));
+    if (spiders) out.push(...spiders.marks());
     return out;
   }
   // Куда смотрит прицел: первое, во что упирается взгляд. from — отступ, чтобы не попасть в самого героя

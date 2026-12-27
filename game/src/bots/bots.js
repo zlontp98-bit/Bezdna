@@ -1062,6 +1062,11 @@ export class Bots {
     b.lookCd -= DT; b.look -= DT;
     if (d < 6 && b.lookCd <= 0 && b.hp > 0 && !b.war && a.grounded && (!this.player.sneaking || this.spots(b) < 6)) { b.look = 1.4; b.lookCd = 45; }
     if (b.look > 0 && a.grounded && b.near) { this.face(b, me); a.update(DT, still, 0); return; }
+    if (a.web) {   // паук мотает в кокон (spiders.js): дела подождут, бот вырывается
+      b.doing = 'вырывается из паутины'; b.rest = b.frozen = b.esc = 0;
+      if (b.near) { a.update(DT, still, 0); return; }
+      a.web = null;
+    }
     let inp = b.esc > 0 ? this.escape(b) : b.mind.next().value;
     b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');
     if (b.near && inp) {

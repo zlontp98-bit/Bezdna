@@ -4,6 +4,7 @@ import { SWING } from '../player.js';
 import { groundAt, solidObjectAt } from '../solids.js';
 import { uwGround, uwInside } from '../underworld.js';
 import { sfx } from '../sound.js';
+import { ROUTES } from './routes.js';
 
 const DT = 1 / 30, HIT_AT = SWING * 0.42;
 // чем бьют: урон игрока по боту и докуда достаёт, м
@@ -18,6 +19,8 @@ const CLOSE = 7;              // чужие боты ближе этого сц�
 const TRUCE = 8 * 60000;      // после драки боты столько не лезут в новую
 // Крадущегося героя бот не слышит, только видит: перед собой (по 60° в стороны) и вблизи
 const SEE = 14, SEE_LOW = 7, SEE_CONE = 0.5, LOW = 0.6;
+// дорога домой из пещеры: какой отрезок за каким
+const NEXT = { 'lake>mouth': 'mouth>well', 'station>mouth': 'mouth>well', 'mouth>well': 'well>J', 'well>J': 'J>bal', 'J>bal': null };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // нет ли между ними стены или закрытой двери; h — на какой высоте смотрим на b
 export function sight(a, b, h = 1.1) {
@@ -73,9 +76,11 @@ export const Fights = {
     b.war = war; b.esc = 0; b.av.held = b.arms;
     b.mind = (function* () { try { yield* next; } finally { b.war = null; } yield* this.life(b); }).call(this);
   },
-  brave(b) { return b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
+  // с пауками дерутся и робкие: в пещере от них не спрятаться
+  brave(b, foe) { return foe?.spider ? b.hp > 25 : b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
   // t получил удар от by (другой бот или this.hero — игрок)
   wound(t, dmg, by) {
+    if (t.spider) { t.spider(dmg, by); return; }   // кристальный паук (spiders.js)
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
@@ -98,7 +103,7 @@ export const Fights = {
   heard(p) { return p.distanceTo(this.player.pos) < 40; },
   react(b, foe) {
     if (!this.steady(b)) return;
-    const run = !this.brave(b);
+    const run = !this.brave(b, foe);
     if (b.war && b.war.foe === foe && b.war.run === run) return;
     this.quit(b, run ? this.flee(b, foe) : this.fight(b, foe), { foe, run });
   },
@@ -145,7 +150,7 @@ export const Fights = {
     b.doing = 'дерётся: ' + foe.name;
     let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0;
     while (b.hp > 0 && !this.over(foe)) {
-      if (!this.brave(b)) { yield* this.flee(b, foe); return; }
+      if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
       const q = foe.av.pos, d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
       if (d > 34 || bored > 20 || dy > 9) break;   // убежал или не достать
@@ -196,6 +201,7 @@ export const Fights = {
     const p = b.av.pos, q = foe.av.pos;
     b.war = { foe, run: true }; b.busy = true;
     b.doing = 'убегает: ' + foe.name;
+    if (foe.spider && (yield* this.homeward(b, 'убегает: ' + foe.name))) { b.war = null; return; }
     const [hx, , hz] = this.porch(b), home = Math.hypot(hx - p.x, hz - p.z), ahead = ((hx - p.x) * (q.x - p.x) + (hz - p.z) * (q.z - p.z)) / ((home || 1) * (flat(p, q) || 1));
     if (uwInside(p.x, p.z, p.y + 1) && home < 90 && (!b.home.guest || b.home.guest === b) && (ahead < 0.5 || home < flat(p, q))) {
       b.goal = 'убегает домой';
@@ -217,11 +223,24 @@ export const Fights = {
     yield* this.wait(0.8);
     this.camp(b, { op: 'take', id: o.id, list: o.slots.map((s, i) => s && { i, item: s.id, n: s.n, to: -1 }).filter(Boolean), all: true });
   },
+  // Дрался в пещере: возвращается на ближайшую дорогу и по ней пешком домой. false — дороги рядом нет
+  *homeward(b, doing = 'возвращается домой') {
+    const p = b.av.pos;
+    let best = null, bd = 40;
+    if (p.y < -150) for (const k in NEXT) ROUTES[k].forEach((q, i) => { const d = Math.hypot(q[0] - p.x, (q[1] - p.y) * 1.5, q[2] - p.z); if (d < bd) { bd = d; best = [k, i]; } });
+    if (!best) return false;
+    b.doing = doing; b.busy = true;
+    let [k, i] = best;
+    if (bd > 2 && !(yield* this.deepGo(b, ROUTES[k][i]))) return false;
+    for (; k; k = NEXT[k], i = 0) if (!(yield* this.trek(b, ROUTES[k].slice(i)))) return false;
+    const [x, , z] = this.porch(b);
+    return yield* this.walk(b, x, z, 3);
+  },
   // Драка сбила с дороги: из дома выйти через двери, из пещеры выбраться домой
   *after(b) {
     b.war = null;
     if (b.hp <= 0) return;
-    if (!uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1)) yield* this.rescue(b);
+    if (!uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1)) { if (!(yield* this.homeward(b)) && b.hp > 0) yield* this.rescue(b); }
     else yield* this.leave(b);
   },
   // Посидеть дома; зовёт своих, и тогда дома сразу двое
