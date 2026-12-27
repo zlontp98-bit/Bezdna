@@ -38,12 +38,12 @@ const UP = new T.Vector3(0, 1, 0), _d = new T.Vector3(), _a = new T.Vector3();
 const TRAIL = 3.5;
 
 export class Crossbow {
-  // targets — { bots(), rivals(), jelly, miners, spiders }, send(o, v, hot) — показать выстрел друзьям,
+  // targets — { bots(), rivals(), jelly, miners, spiders, beasts }, send(o, v, hot) — показать выстрел друзьям,
   // flare(точка) — огонёк на летящем горящем болте, ignite(точка) — поджечь, куда он попал
   constructor({ scene, player, inv, toast, mark, targets, send, flare, ignite }) {
     Object.assign(this, { scene, player, inv, toast, mark, targets, send, flare, ignite, pick: 'bolt', wait: 0, aimT: 0, live: [], lying: [] });
     this.trailMat = new T.MeshBasicMaterial({ color: 0xfff3d0, transparent: true, opacity: 0.45, depthWrite: false });
-    this.hotMat = new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.6, depthWrite: false });
+    this.hotMat = new T.MeshBasicMaterial({ color: 0x3f9cff, transparent: true, opacity: 0.6, depthWrite: false });
     this.trailGeo = new T.CylinderGeometry(0.012, 0.002, 1, 5).translate(0, -0.5, 0);
   }
   // арбалет поднят, прицел на экране
@@ -64,7 +64,7 @@ export class Crossbow {
 
   list() {
     const out = [], man = (x, y, z, hit) => out.push({ x, y, z, ...MAN, hit });
-    const { bots, rivals, jelly, miners, spiders } = this.targets, B = bots(), R = rivals();
+    const { bots, rivals, jelly, miners, spiders, beasts } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
       man(p.x, p.y, p.z, (head, id = 'bolt') => B.wound(b, weapon(id + (head ? 'Head' : '')).dmg, B.hero, id === 'flame'));
@@ -73,6 +73,7 @@ export class Crossbow {
     for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' ? 1 : 4) });
     if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' ? 1 : head ? 4 : 3));
     if (spiders) out.push(...spiders.marks());
+    if (beasts) out.push(...beasts.marks());
     return out;
   }
   // Куда смотрит прицел: первое, во что упирается взгляд. from — отступ, чтобы не попасть в самого героя

@@ -12,6 +12,7 @@ export {
   setTitleMusic,
   unlockSound,
   sfx,
+  cry,
 } from './audio-engine.js';
 
 let fallPts, runPts;

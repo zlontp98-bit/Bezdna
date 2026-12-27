@@ -54,33 +54,34 @@ export const RULES = {
   pebble: { stones: 1, respawnMs: (id) => 120000 + idRand(id) * 60000 },
   // чертежи у строителя (цена в искрах) и рецепты: что нужно, чтобы сделать вещь
   blueprints: { pickaxe: { item: 'bpPick', price: 30 }, spear: { item: 'bpSpear', price: 20 } },
+  // первые инструменты — только из дерева и камня, иначе до металла не добраться; сложные вещи (study) сперва изучают
   recipes: {
     bedroll: { name:'Спальник', cat:'camp', cost:{ cotton:30 } },
-    stash: { name:'Сундук', cat:'camp', cost:{ log:4 } },
-    bench: { name:'Верстак', cat:'camp', cost:{ log:20, glub:10 } },
-    furnace: { name:'Печь', cat:'camp', cost:{ stone:20, log:5 } },
-    campfire: { name:'Костёр', cat:'camp', cost:{ log:5 } },
+    stash: { name:'Сундук', cat:'camp', cost:{ log:6 } },
+    bench: { name:'Верстак', cat:'camp', cost:{ log:20, metal:5, glub:10 } },
+    furnace: { name:'Печь', cat:'camp', cost:{ stone:30, log:5 } },
+    campfire: { name:'Костёр', cat:'camp', cost:{ log:5, stone:3 } },
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
     lock: { name:'Замок', cat:'build', cost: B.ADDONS.lock.cost },
     heart: { name:'Сердце лагеря', cat:'build', cost: B.cost('heart') },
-    axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
-    gear:    { name: 'Шестерёнка', cat: 'parts', cost: { glub: 6, stone: 3 } },
+    axe: { name:'Топор', cat:'tool', cost:{ stone:3 } },
+    gear:    { name: 'Шестерёнка', cat: 'parts', cost: { glub: 6, metal: 3 } },
     ration:  { name: 'Походный паёк', cat: 'food', cost: { berry: 2, shroom: 1 } },
-    pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 2 } },
-    charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, stone: 5 }, study: true },
-    spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 2, stone: 1 } },
+    pickaxe: { name: 'Кирка', cat: 'tool', icon: '⛏️', cost: { log: 3, stone: 3 } },
+    charge:  { name: 'Взрывчатка', cat: 'weapon', cost: { pdust: 10, glub: 10, metal: 5 }, study: true },
+    spear:   { name: 'Копьё', cat: 'weapon', icon: '🗡️', cost: { log: 3, stone: 2 } },
     // арбалет: дерево, металл и хлопок на тетиву; n — сколько штук выходит за раз
-    crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 } },
+    crossbow: { name: 'Арбалет', cat: 'weapon', cost: { log: 4, metal: 25, cotton: 20 }, study: true },
     bolt:    { name: 'Болты', cat: 'weapon', cost: { log: 1, stone: 1 }, n: 3 },
     // огонь: топливо — пыль синих кристаллов
-    firebolt: { name: 'Огненные болты', cat: 'weapon', cost: { bolt: 3, cotton: 2, dust: 3 }, n: 3 },
-    molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 } },
-    flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 30, gear: 2, dust: 20 } },
+    firebolt: { name: 'Огненные болты', cat: 'weapon', cost: { bolt: 3, cotton: 2, dust: 3 }, n: 3, study: true },
+    molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 }, study: true },
+    flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 40, gear: 2, dust: 20 }, study: true },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
-    spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
+    spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 10, dust: 5 }, study: true },
     rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, web: 4 } },
-    hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
+    hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2, stone: 1 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
   // постройки: цена и время стройки
@@ -112,6 +113,11 @@ export const RULES = {
   // мобы: медуза в озере — 4 удара рукой или инструментом, копьём 2; даёт 1–2 желе, через 3–4 минуты в озере новая
   mob: {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
+    // животные (beasts.js): мясо жарят на костре, кожа и кости копятся
+    ushan: { reward: () => ({ meat: 1, hide: 1 }), respawnMs: (id) => 240000 + idRand(id) * 120000 },
+    dolgonog: { reward: () => ({ meat: 3, hide: 2, bone: 5 }), respawnMs: (id) => 360000 + idRand(id) * 180000 },
+    valunnik: { reward: () => ({ meat: 6, hide: 3, bone: 3 }), respawnMs: (id) => 480000 + idRand(id) * 240000 },
+    cherepolov: { reward: () => ({ meat: 2, hide: 2, bone: 4 }), respawnMs: (id) => 480000 + idRand(id) * 240000 },
     // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше ниток
     spider: { reward: (id) => ({ web: 2 + Math.floor(Math.random() * 3) + (id.endsWith(':0') ? 3 : 0), dust: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
   },
