@@ -1,9 +1,11 @@
 import { RIDE_LIFT, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
 import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt, inValley } from './terrain.js';
-import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0, boxNormal, stackTop, wallBetween } from './solids.js';
+import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0, boxNormal, stackTop, wallBetween, solidObjectAt } from './solids.js';
 // лазание: и по глыбам, и по стенам шахт
 const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockAt, fieldTop);
+// над головой мешает и то, по чему не лазают: люк, лестница
+const bodyAt = (x, z, y) => rockAt(x, z, y) || !!solidObjectAt(x, y, z)?.base;
 const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, rockAt);
 import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
@@ -803,7 +805,7 @@ export class Player {
       if (terrainAt(hx, hz, y + 0.35) > y + 0.35) return null;                              // там порода стены шахты
       if (rockAt(hx, hz, y + 0.3) || rockAt(hx, hz, y + 1.25)) return null;        // там чужая скала (голова или ноги)
       // перекрытие тонкое (0.15 м): на слабом телефоне голова перескакивала его за один шаг
-      for (let h = p.y + 1.25; h < y + 1.25; h += 0.1) if (rockAt(hx, hz, h)) return null;
+      for (let h = p.y + 1.25; h < y + 1.25; h += 0.1) if (bodyAt(hx, hz, h)) return null;
       return [bx, bz, r];
     };
     let b = null, ny = p.y;
@@ -908,14 +910,14 @@ export class Player {
   // Свободно ли над героем до высоты top: сквозь потолок или навес наверх не вылезаем
   headFree(top) {
     const p = this.pos;
-    for (let y = p.y + 1.3; y < top + 1.3; y += 0.1) if (rockAt(p.x, p.z, y)) return false;
+    for (let y = p.y + 1.3; y < top + 1.3; y += 0.1) if (bodyAt(p.x, p.z, y)) return false;
     return true;
   }
   // Вылезти на верх стены: на крышу или пол за ней, а если там пусто — на саму стену. Сквозь перекрытие
   // и в окно, куда герой не помещается, не пролезаем
   ontoWall(b, top) {
     const p = this.pos, f = this.face;
-    const free = (x, z, from) => { for (let y = from; y < top + 1.3; y += 0.1) if (rockAt(x, z, y)) return false; return true; };
+    const free = (x, z, from) => { for (let y = from; y < top + 1.3; y += 0.1) if (bodyAt(x, z, y)) return false; return true; };
     if (!free(p.x, p.z, p.y + 0.3)) return false;
     for (const d of [0.75, 0.17]) {
       const tx = b[0] - f.nx * d, tz = b[1] - f.nz * d, ty = groundAt(tx, tz, top + 0.1);
