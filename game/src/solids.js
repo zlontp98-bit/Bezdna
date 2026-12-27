@@ -320,6 +320,31 @@ export function clearWay(p, o, near = 0.3) {
   return true;
 }
 
+// Прошло ли тело сквозь стену, перейдя из точки (x0, y0, z0) в (x1, y1, z1); y — высота ног. Стена дома тонкая
+// (0.24 м, решётка 0.1 м), поэтому проверяем не концы пути, а весь отрезок. Порог до 0.66 м, верх стены под ногами
+// и балка над головой не мешают. Если уже стоим внутри коробки, выйти из неё можно.
+const KNEE = 0.66, HEAD = 1.25;
+export function wallBetween(x0, y0, z0, x1, y1, z1) {
+  const ax = Math.floor(x0 / CELL), az = Math.floor(z0 / CELL), bx = Math.floor(x1 / CELL), bz = Math.floor(z1 / CELL);
+  for (let i = Math.min(ax, bx); i <= Math.max(ax, bx); i++) for (let j = Math.min(az, bz); j <= Math.max(az, bz); j++)
+    for (const s of grid.get(i + ',' + j) || []) {
+      if (!s.box || s.off) continue;
+      const u = (x0 - s.x) * s.c - (z0 - s.z) * s.s, w = (x0 - s.x) * s.s + (z0 - s.z) * s.c;
+      if (Math.abs(u) <= s.hx && Math.abs(w) <= s.hz) continue;
+      const du = (x1 - x0) * s.c - (z1 - z0) * s.s, dw = (x1 - x0) * s.s + (z1 - z0) * s.c;
+      let a = 0, b = 1;
+      for (const [q, d, h] of [[u, du, s.hx], [w, dw, s.hz]]) {
+        if (Math.abs(d) < 1e-9) { if (Math.abs(q) > h) b = -1; continue; }
+        const m = (-h - q) / d, n = (h - q) / d;
+        a = Math.max(a, Math.min(m, n)); b = Math.min(b, Math.max(m, n));
+      }
+      if (a > b) continue;
+      const y = y0 + (y1 - y0) * a;
+      if (s.top > y + KNEE && s.bottom < y + HEAD) return s;
+    }
+  return null;
+}
+
 // Видна ли точка b из точки a: не закрывает ли её стена, дверь, скала, ствол или холм
 export function inSight(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz);
