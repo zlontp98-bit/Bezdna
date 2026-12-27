@@ -5,6 +5,7 @@ import * as LIFT from './lift-plan.js';
 import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
 import { UW, JX, uwGround, uwInside } from './underworld.js';
+import { onTap } from './inventory.js';
 
 const KEY = 'bezdna.map';
 export const MAX_MARKS = 5;
@@ -111,9 +112,9 @@ export class GameMap {
     }
     const stop = (e) => e.stopPropagation();
     for (const ev of ['pointerdown', 'pointerup', 'pointermove', 'touchstart', 'wheel']) this.view.addEventListener(ev, stop);
-    this.btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-    this.btn.addEventListener('click', () => this.toggle());
-    this.view.querySelector('.mapClose').addEventListener('click', () => this.toggle(false));
+    // onTap — срабатывает и вторым пальцем, пока первый бежит
+    onTap(this.btn, () => this.toggle());
+    onTap(this.view.querySelector('.mapClose'), () => this.toggle(false));
     for (const z of this.view.querySelectorAll('.mapZoom button')) z.addEventListener('click', () => this.zoomBy(+z.dataset.z > 0 ? 2 : 0.5));
     this.bindPointer();
   }
