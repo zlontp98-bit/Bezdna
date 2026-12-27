@@ -113,6 +113,11 @@ export const RULES = {
   // мобы: медуза в озере — 4 удара рукой или инструментом, копьём 2; даёт 1–2 желе, через 3–4 минуты в озере новая
   mob: {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
+    // животные (beasts.js): мясо жарят на костре, кожа и кости копятся
+    ushan: { reward: () => ({ meat: 1, hide: 1 }), respawnMs: (id) => 240000 + idRand(id) * 120000 },
+    dolgonog: { reward: () => ({ meat: 3, hide: 2, bone: 5 }), respawnMs: (id) => 360000 + idRand(id) * 180000 },
+    valunnik: { reward: () => ({ meat: 6, hide: 3, bone: 3 }), respawnMs: (id) => 480000 + idRand(id) * 240000 },
+    cherepolov: { reward: () => ({ meat: 2, hide: 2, bone: 4 }), respawnMs: (id) => 480000 + idRand(id) * 240000 },
     // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше ниток
     spider: { reward: (id) => ({ web: 2 + Math.floor(Math.random() * 3) + (id.endsWith(':0') ? 3 : 0), dust: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
   },

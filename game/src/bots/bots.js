@@ -3,6 +3,7 @@
 // скользит по найденной дороге: так восемь ботов почти ничего не стоят телефону.
 import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
+import { Hunters } from './hunter.js';
 import { stepFx } from '../fish.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
@@ -95,8 +96,8 @@ export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
   // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, cotton() — кусты хлопка в долине, iron — железная руда долины, arrow(точка, скорость) — показать болт, crack(номер) — бочка дрожит от удара
-  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], iron = [], arrow = () => null, crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
-    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, iron, arrow, bolts: [], crack, shake, raids, rnd });
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], animals = () => [], iron = [], arrow = () => null, crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
+    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, animals, iron, arrow, bolts: [], crack, shake, raids, rnd });
     // игрок глазами ботов: hurt(урон), dead(), hp()
     this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
@@ -654,6 +655,7 @@ export class Bots {
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
       if (yield* this.arm(b)) continue;
       if (yield* this.fish(b)) continue;
+      if (yield* this.hunt(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
@@ -1271,4 +1273,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters);

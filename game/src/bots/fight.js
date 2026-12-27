@@ -79,12 +79,13 @@ export const Fights = {
     b.war = war; b.esc = 0; b.av.held = b.arms;
     b.mind = (function* () { try { yield* next; } finally { b.war = null; } yield* this.life(b); }).call(this);
   },
-  // с пауками дерутся и робкие: в пещере от них не спрятаться
-  brave(b, foe) { return foe?.spider ? b.hp > 25 : b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
+  // с пауками дерутся и робкие: в пещере от них не спрятаться. От зверя тоже не убежать, пока он рядом
+  brave(b, foe) { return foe?.spider ? b.hp > 25 : foe?.beast ? b.hp > 35 : b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
   // t получил удар от by (другой бот или this.hero — игрок)
   // soft — жжёт огонь: не отбрасывает и не звенит
   wound(t, dmg, by, soft = false) {
     if (t.spider) { t.spider(dmg, by); return; }   // кристальный паук (spiders.js)
+    if (t.beast) { t.hurt(dmg, by); return; }      // животное (beasts.js)
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
@@ -164,7 +165,7 @@ export const Fights = {
       }
       const d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
-      // паук замахнулся: ловкий бот успевает отскочить от укуса, неуклюжий чаще терпит
+      // паук или зверь замахнулся: ловкий бот успевает отскочить от укуса, неуклюжий чаще терпит
       if (foe.lunging) {
         if (dodge === null) dodge = this.rnd() > 0.2 + b.T.clumsy * 0.3;
         if (dodge && d < 3.2) { yield* this.toward(b, q, true, true); continue; }

@@ -108,8 +108,8 @@ export function tongues(f, pieces, ground = groundAt, solid = solidAt) {
 
 export class Fires {
   // hurt(урон, чей огонь) — снять здоровье герою; bots() — боты, их ведёт хозяин мира
-  constructor({ scene, camera, player, world, base, bots, spiders, hurt }) {
-    Object.assign(this, { scene, camera, player, world, base, bots, spiders, hurt, live: new Map(), puffs: [], jets: [], time: 0, hurtT: 0, nPuff: 0 });
+  constructor({ scene, camera, player, world, base, bots, spiders, beasts, hurt }) {
+    Object.assign(this, { scene, camera, player, world, base, bots, spiders, beasts, hurt, live: new Map(), puffs: [], jets: [], time: 0, hurtT: 0, nPuff: 0 });
     const basic = (o) => new T.MeshBasicMaterial({ color: 0xffffff, ...o });
     this.mesh = dust();
     this.halo = new T.InstancedMesh(new T.PlaneGeometry(1, 1), basic({ map: haloTexture(), transparent: true, depthWrite: false, blending: T.AdditiveBlending }), HALOS);
@@ -211,6 +211,6 @@ export class Fires {
       if (foe) Q.wound(b, n * HURT, foe, true);
     }
     const mine = list.filter((f) => f.by === me);
-    if (mine.length) this.spiders?.blast((q) => heat(mine, q, now, clear).n * HURT);
+    if (mine.length) for (const m of [this.spiders, this.beasts]) m?.blast((q) => heat(mine, q, now, clear).n * HURT);
   }
 }

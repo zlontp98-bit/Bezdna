@@ -3,7 +3,8 @@
 import { waterAt, LAKE } from '../terrain.js';
 import { groundAt } from '../solids.js';
 import { UW, uwGround } from '../underworld.js';
-import { FISH, FISH_FOOD, DEEP_Y, addFx, fishable, fishOf, friedId, pickFish, rawId } from '../fish.js';
+import { FISH, FISH_FOOD, DEEP_Y, addFx, fishable, friedId, pickFish, rawId } from '../fish.js';
+import { FRIED_MEAT, MEAT, MEAT_FOOD, cooks } from '../meat.js';
 import { RULES } from '../world.js';
 import { SWING } from '../swing.js';
 import { FIRE } from '../storage.js';
@@ -15,7 +16,8 @@ const DAYS = 260;                    // докуда от луча ищем бе
 // Комки паутины у самых дорог по пещере: в гнёзда боты не ходят. Места и номера ставит spiders.js, здесь копия для похода вдали от игрока
 export const SILK = [{ id: 'web:430:-2572', x: 42.97, y: -230.65, z: -257.2 }, { id: 'web:995:-1404', x: 99.45, y: -200.84, z: -140.4 }];
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const RAW = Object.keys(FISH).map(rawId), FRIED = Object.keys(FISH).map(friedId);
+// мясо с охоты (hunter.js) жарят и едят так же
+const RAW = [...Object.keys(FISH).map(rawId), MEAT], FRIED = [...Object.keys(FISH).map(friedId), FRIED_MEAT], MEALS = { ...FISH_FOOD, ...MEAT_FOOD };
 export const KEEP_FISH = { rod: 1, ...Object.fromEntries(FRIED.map((id) => [id, 2])) };   // не складывает в сундук
 
 export const Fishers = {
@@ -38,8 +40,9 @@ export const Fishers = {
   // Одно дело рыбака. false — сейчас делать нечего
   *fish(b) {
     if (b.hp < HUNGRY && !b.fx && (yield* this.dine(b))) return true;
-    if (!ANGLERS.has(b.trait) || b.away > this.world.now() || !this.indoors(b).ok) return false;
+    if (b.away > this.world.now() || !this.indoors(b).ok) return false;
     if (yield* this.fry(b)) return true;
+    if (!ANGLERS.has(b.trait)) return false;
     const cost = RULES.recipes.rod.cost;
     if (!b.inv.rod) {
       if (this.total(b, 'web') >= cost.web) return yield* this.produce(b, 'rod');
@@ -103,30 +106,30 @@ export const Fishers = {
     yield* this.angle(b, at);
     if (b.hp > 0) yield* this.trek(b, line);
   },
-  // Пожарить дома всё, что поймал: бревно на рыбу, как на костре
+  // Пожарить дома всё, что поймал и добыл: бревно на штуку, как на костре
   *fry(b) {
     const raw = () => RAW.filter((id) => b.inv[id] > 0), n = raw().reduce((a, id) => a + b.inv[id], 0);
     if (n < 2 || b.inv.log < n || b.home.pause > this.world.now()) return false;
     const ok = yield* this.inside(b, function* () {
-      b.doing = 'жарит рыбу';
+      b.doing = 'жарит еду';
       for (const id of raw()) while (b.inv[id] > 0 && b.inv.log > 0 && b.hp > 0) {
-        yield* this.wait(FIRE.campfire.ms / 1000, 'жарит рыбу');
+        yield* this.wait(FIRE.campfire.ms / 1000, 'жарит еду');
         if (b.hp <= 0) return;
-        const out = friedId(fishOf(id).k);
+        const out = cooks(id);
         b.inv[id]--; b.inv.log--; b.inv[out] = (b.inv[out] || 0) + 1;
       }
     }.bind(this));
     if (!ok) b.away = this.world.now() + 120000;
     return true;
   },
-  // Ранен и есть жареная рыба: съел, дальше лечится на ходу
+  // Ранен и есть жареное: съел, дальше лечится на ходу
   *dine(b) {
     const id = FRIED.find((q) => b.inv[q] > 0);
     if (!id) return false;
-    b.doing = 'ест рыбу'; b.av.held = id;
-    yield* this.wait(1.6, 'ест рыбу');
+    b.doing = 'ест'; b.av.held = id;
+    yield* this.wait(1.6, 'ест');
     b.av.held = null;
-    if (b.hp > 0 && b.inv[id] > 0) { b.inv[id]--; b.ate = (b.ate || 0) + 1; b.fx = addFx(b.fx, FISH_FOOD[id].fx); }
+    if (b.hp > 0 && b.inv[id] > 0) { b.inv[id]--; b.ate = (b.ate || 0) + 1; b.fx = addFx(b.fx, MEALS[id].fx); }
     return true;
   },
   // Для рисования: поплавки ботов рядом с камерой. models — RemotePlayers.list

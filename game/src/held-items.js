@@ -201,6 +201,13 @@ function loadHead(id, model, geometry) {
   im.src = `./assets/items/${id}.png`;
 }
 
+// кусок мяса на косточке
+const steak = (m, [dark, light], fat) => {
+  m.add(new THREE.SphereGeometry(1, 18, 12), M4(0, 0.03, 0, 0.066, 0.026, 0.05, 0, 0.3), (h, i) => mix(dark, light, hash(i >> 2)), { gloss: 0.45 });
+  m.add(new THREE.TorusGeometry(0.052, 0.009, 8, 22).rotateX(PI / 2), M4(0, 0.03, 0, 1.13, 1, 0.85, 0, 0.3), fat, { gloss: 0.3 });
+  m.add(new THREE.CylinderGeometry(0.0085, 0.0085, 0.075, 8).rotateZ(PI / 2), M4(0.08, 0.032, -0.022, 1, 1, 1, 0, 0.3), rgb(0xf0e6cc));
+  for (const z of [-0.009, 0.009]) m.add(new THREE.SphereGeometry(0.0125, 10, 8), M4(0.117, 0.032, -0.033 + z), rgb(0xf6eedb));
+};
 const BUILD = {
   axe(m) {
     handle(m, -0.15, 0.375);
@@ -330,6 +337,19 @@ const BUILD = {
     for (const y of [0.008, 0.092]) m.add(new THREE.CylinderGeometry(0.036, 0.036, 0.014, 16), M4(0, y, 0), WOOD[1]);
     m.add(new THREE.CylinderGeometry(0.012, 0.012, 0.106, 10), M4(0, 0.053, 0), WOOD[0]);
     for (let i = 0; i < 7; i++) m.add(new THREE.TorusGeometry(0.0225 + 0.003 * sin((i + 0.5) / 7 * PI), 0.0068, 6, 16).rotateX(PI / 2 + (i % 2 ? 0.07 : -0.07)), M4(0, 0.0205 + i * 0.0098, 0), mix(rgb(0xc3cee6), rgb(0xf6f9ff), hash(i + 3)), { gloss: 0.3 });
+  },
+  meat: (m) => steak(m, [rgb(0x8e1f28), rgb(0xd8525a)], rgb(0xf3ddc8)),
+  fried_meat: (m) => steak(m, [rgb(0x5a2a12), rgb(0xa85c28)], rgb(0xe0b070)),
+  // свёрнутая шкура, перевязанная ремешком
+  hide(m) {
+    const k = new Model();
+    k.tube(-0.075, 0.075, 8, 18, (t) => 0.034 + 0.003 * sin(t * 60), (t, a) => mix(rgb(0x7a4a2a), rgb(0xb98355), 0.5 + 0.5 * sin(a * 4 + 3 * sin(t * 4))), { flat: 1 });
+    const g = k.done(); g.applyMatrix4(M4(0, 0.036, 0, 1, 1, 1, 0, 0, PI / 2)); m.merge(g);
+    for (const x of [-0.04, 0.04]) m.add(new THREE.TorusGeometry(0.037, 0.0045, 6, 18).rotateY(PI / 2), M4(x, 0.036, 0), rgb(0x3f2616));
+  },
+  bone(m) {
+    m.add(new THREE.CylinderGeometry(0.011, 0.011, 0.13, 10).rotateZ(PI / 2), M4(0, 0.024, 0), (h, i) => mix(rgb(0xcdbf9f), rgb(0xf3ead2), hash(i)), { gloss: 0.3 });
+    for (const x of [-0.066, 0.066]) for (const z of [-0.013, 0.013]) m.add(new THREE.SphereGeometry(0.0185, 12, 8), M4(x, 0.024, z), rgb(0xf0e6cc), { gloss: 0.3 });
   },
   cotton(m) {
     m.add(new THREE.CylinderGeometry(0.006, 0.007, 0.035, 8), M4(0, 0.014, 0), rgb(0x6b4325));

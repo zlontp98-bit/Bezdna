@@ -4,6 +4,7 @@
 import { ST } from './player.js';
 import { sfx } from './sound.js';
 import { FISH_FOOD, addFx, stepFx, total } from './fish.js';
+import { MEAT_FOOD } from './meat.js';
 
 export const HP = {
   max: 100,
@@ -17,6 +18,7 @@ export const FOOD = {
   shroom: { hp: 15, st: 30 },
   jelly: { hp: 30, st: 0 },
   blue_egg: { hp: 50, st: 40 },
+  ...MEAT_FOOD,
   ...FISH_FOOD,   // рыба: fx — лечит или травит постепенно
   dried_berries: { hp: 0, st: ST.max * 0.2 },   // сушёные ягоды: только силы, +20% шкалы
 };
