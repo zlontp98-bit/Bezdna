@@ -8,7 +8,7 @@ const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, 
 import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
-import { heldMesh, TOOL_IDS } from './held-items.js';
+import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { SWING } from './swing.js';
 export { SWING };
 const _lp = new THREE.Vector3();
@@ -163,11 +163,13 @@ export function buildModel(look) {
     t.quaternion.copy(grip);
     t.visible = false;
     armR.add(t);
+    if (id === 'crossbow') t.position.set(-0.06, -0.41, 0.05);
     tools[id] = t;
     // тот же инструмент за спиной, пока руки заняты
     const b = heldMesh(id, M);
     b.position.set(-0.02, id === 'spear' ? 0.5 : 0.52, -0.36);
     b.rotation.set(0.08, 0, id === 'spear' ? -0.5 : -0.62);
+    if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
     b.visible = false;
     rig.add(b);
     back[id] = b;
@@ -1679,6 +1681,7 @@ export class Player {
     // взмах топором: замах назад-вверх и удар вперёд
     this.stowStep(dt);
     for (const k in m.tools) m.tools[k].visible = this.drawn === k && this.drawK > 0.35;
+    { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
     for (const k in m.back) m.back[k].visible = this.held === k && !m.tools[k].visible;
     if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
@@ -1690,6 +1693,11 @@ export class Player {
       // рука уходит за плечо и возвращается
       const k = Math.sin(Math.PI * Math.min(1, this.drawK));
       m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
+    } else if (this.drawn === 'crossbow') {
+      // держит двумя руками перед собой; отдача чуть подбрасывает
+      const kick = 0.35 * (this.shotT || 0);
+      m.armR.rotation.x = -1.42 - kick; m.armR.rotation.z = -0.12;
+      m.armL.rotation.x = -1.3 - kick; m.armL.rotation.z = 0.62;
     } else if (this.held in m.tools && this.grounded && !this.swimming) m.armR.rotation.x -= this.held === 'spear' ? 0.6 : 0.35;
 
     // фонарик: пружина, которую дёргают разгон, торможение и прыжки

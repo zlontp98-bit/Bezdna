@@ -266,6 +266,17 @@ export class Jellies {
     return best;
   }
   get icon() { return this.player.held === 'spear' ? '🗡️' : '👊'; }
+  // удар или болт попал в медузу
+  strike(j, dmg) {
+    if (j.state !== 'alive') return;
+    const p = this.player.pos;
+    j.hit = 1; j.hp -= dmg; sfx('jelly');
+    // отпрянула и уплывает прочь
+    const dx = j.x - p.x, dz = j.z - p.z, l = Math.hypot(dx, dz) || 1;
+    j.vx += dx / l * 1.6; j.vz += dz / l * 1.6; j.vy -= 0.4;
+    j.flee = 3; this.pickTarget(j, true);
+    if (j.hp <= 0) { j.hp = RULES.mob.jelly.hp; this.world.send({ type: 'hunt', id: j.id, kind: 'jelly' }); }
+  }
   update(dt, want) {
     const pl = this.player;
     this.target = (pl.grounded || pl.swimming) && !pl.climbing && Math.abs(pl.pos.y - LAKE.level) < 6 ? this.find() : null;
@@ -273,14 +284,7 @@ export class Jellies {
     // удар доходит до медузы в середине взмаха
     if (this.pending && (this.pending.at -= dt) <= 0) {
       const j = this.pending.j; this.pending = null;
-      if (j.state === 'alive') {
-        j.hit = 1; j.hp -= RULES.mob.jelly.dmg(pl.held); sfx('jelly');
-        // отпрянула и уплывает прочь
-        const dx = j.x - pl.pos.x, dz = j.z - pl.pos.z, l = Math.hypot(dx, dz) || 1;
-        j.vx += dx / l * 1.6; j.vz += dz / l * 1.6; j.vy -= 0.4;
-        j.flee = 3; this.pickTarget(j, true);
-        if (j.hp <= 0) { j.hp = RULES.mob.jelly.hp; this.world.send({ type: 'hunt', id: j.id, kind: 'jelly' }); }
-      }
+      this.strike(j, RULES.mob.jelly.dmg(pl.held));
     }
     if (want && this.target && this.cd <= 0) {
       const j = this.target;

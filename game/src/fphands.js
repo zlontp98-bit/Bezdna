@@ -3,7 +3,7 @@ import { gripPoint } from './grove.js';
 import { SWING } from './swing.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
-import { heldMesh, TOOL_IDS } from './held-items.js';
+import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { buildHand, GRIP_Y, GRIP_Z } from './hand-mesh.js';
 
 // Руки героя от первого лица. Рисуются отдельным проходом после всего мира (своя сцена, буфер глубины
@@ -90,6 +90,7 @@ export function buildHands() {
   const inWorld = [false, false], wwant = [new THREE.Vector3(), new THREE.Vector3()], wwq = [new THREE.Quaternion(), new THREE.Quaternion()];
   const lock = [null, null];
   const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler();
+  const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3();
   const _down = new THREE.Vector3(0, -1, 0), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
   // Лазание: руки держатся за саму стену (в мире), а не за камеру — отвёл взгляд, а они остались на камне.
   // Держащая рука стоит на месте, пока тело ползёт; тянущаяся — переносится на новую зацепку.
@@ -188,6 +189,27 @@ export function buildHands() {
     want[1].copy(GRIP).applyQuaternion(wrot[1]).negate().add(grip);
     wcurl[1] = 1; whook[1] = 0; inWorld[1] = false;
   }
+  // Арбалет: отдача, перезарядка (нос вниз, левая рука тянет тетиву к замку) и левая рука под ложей
+  function bowPose(player, out) {
+    const g = heldGeometry(player.bowLoaded === false ? 'crossbow_empty' : 'crossbow');
+    if (tools.crossbow.geometry !== g) tools.crossbow.geometry = g;
+    const kick = player.shotT || 0, k = player.bowK ?? 1, span = (a, b) => ease(Math.max(0, Math.min(1, (k - a) / (b - a))));
+    const low = k > 0 && k < 1 ? span(.04, .2) * (1 - span(.82, 1)) : 0, pull = span(.28, .7);
+    cur[0].x -= .05 * low; cur[0].y += .03 * kick - .01 * low; cur[0].z += .07 * kick - .05 * low;
+    cur[2].y += .16 * kick + .16 * low; cur[2].x -= .22 * low; cur[1].x -= .3 * low;
+    if (out < .9) return;
+    // точка на арбалете в камере: s — вдоль ложи, h — вверх, w — вбок (влево)
+    _bz.copy(cur[2]).normalize(); _by.copy(cur[1]).addScaledVector(_bz, -cur[1].dot(_bz)).normalize(); _bx.crossVectors(_by, _bz);
+    const at = (v, s, h, w) => v.copy(cur[0]).addScaledVector(_bz, s).addScaledVector(_by, h).addScaledVector(_bx, w);
+    at(want[0], .15, -.005, .055);
+    if (low > 0) want[0].lerp(at(_v, .2 - .22 * pull, .1, .05), Math.min(1, low * 1.4) * (1 - span(.72, .82)));
+    // пальцы вперёд и к ложе, ладонь вверх
+    _y.copy(_bz).multiplyScalar(.55).addScaledVector(_bx, -.75).addScaledVector(_by, .35).normalize();
+    _z.copy(_by).negate().addScaledVector(_y, _by.dot(_y)).normalize(); _x.crossVectors(_y, _z);
+    wrot[0].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+    want[0].addScaledVector(_y, -.07).addScaledVector(_z, .03);
+    wcurl[0] = .55; whook[0] = 0; inWorld[0] = false;
+  }
   // Ключи движений: доля времени взмаха, хват, головка, лезвие. Удар приходится на 0.42 (SWING * 0.42).
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const REST = {
@@ -195,6 +217,7 @@ export function buildHands() {
     pickaxe: [V(.268, -.185, -.53), V(-.2, .92, -.34), V(-.74, -.05, -.67)],
     hammer: [V(.262, -.16, -.5), V(-.2, .93, -.31), V(-.66, -.05, -.75)],
     spear: [V(.262, -.175, -.45), V(-.27, .58, -.77), V(-.84, .1, -.5)],
+    crossbow: [V(.17, -.235, -.36), V(-.03, 1, 0), V(-.1, .035, -1)],
   };
   const SWINGS = {
     // Кисть при ударе остаётся ниже головки: предплечье всегда приходит снизу, от плеча.
@@ -208,6 +231,9 @@ export function buildHands() {
     hammer: [[.2, V(.26, -.06, -.43), V(.1, .87, .48), V(-.38, .46, -.8)], [.42, V(.15, -.18, -.6), V(-.22, .56, -.8), V(-.24, -.8, -.54)],
       [.54, V(.16, -.155, -.58), V(-.22, .64, -.74), V(-.26, -.72, -.62)]],
     // копьё — отвести и ткнуть
+    // без болтов — толчок дугой
+    crossbow: [[.2, V(.2, -.22, -.27), V(-.03, 1, 0), V(-.1, .1, -1)], [.42, V(.13, -.2, -.55), V(-.03, 1, .1), V(-.12, .05, -1)],
+      [.55, V(.14, -.205, -.52), V(-.03, 1, .1), V(-.12, .05, -1)]],
     spear: [[.2, V(.29, -.15, -.27), V(-.27, .32, -.9), V(-.86, .3, -.3)], [.42, V(.16, -.15, -.72), V(-.2, .22, -.95), V(-.86, .4, -.1)],
       [.55, V(.17, -.16, -.68), V(-.2, .24, -.95), V(-.86, .4, -.1)]],
   };
@@ -324,6 +350,7 @@ export function buildHands() {
             cur[0].x -= .02 * sw; cur[0].y += lift + .014 * sw; cur[0].z -= .03 * sw;
             cur[1].x += .07 * sw; cur[1].z -= .08 * sw;
           }
+          if (id === 'crossbow') bowPose(player, out);
           if (out < 1) {
             const back = 1 - out, a = Math.min(1, back * 2), b = Math.max(0, back * 2 - 1);
             for (let n = 0; n < 3; n++) cur[n].lerp(BACK[n], a).lerp(GONE[n], b);
