@@ -112,8 +112,8 @@ test('Тайная комната: без ключа закрыта, ключ т
     tick();
     let keys = 0;
     exp.inv = {
-      count: () => keys,
-      exchange: (cost) => (assert.deepEqual(cost, { temple_key: 1 }), keys-- > 0),
+      count: () => keys, has: () => keys > 0,
+      pay: (cost) => (assert.deepEqual(cost, { temple_key: 1 }), keys-- > 0),
       collect: () => ({ left: { glub: 3 } }),
     };
     temple.act(10);

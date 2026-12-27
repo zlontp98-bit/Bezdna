@@ -121,7 +121,7 @@ export class Base {
         this.alarm(ev.piece, mine);
       }
       if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
-      if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
+      if (mine && ev.cost && !this.inv.free) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
       if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
@@ -253,7 +253,7 @@ export class Base {
     }
     return '';
   }
-  canPay(c) { for (const id in c) if (this.inv.count(id) < c[id]) return false; return true; }
+  canPay(c) { return this.inv.canPay(c); }
   missing(c) { const m = {}; for (const id in c) { const n = c[id] - this.inv.count(id); if (n > 0) m[id] = n; } return m; }
 
   // ---------- каждый кадр ----------

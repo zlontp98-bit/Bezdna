@@ -64,7 +64,7 @@ export class Settlement {
       if (ev.type === 'deposited') this.treasury = ev.treasury;
       if (ev.type === 'contributed') {
         this.project = ev.project;
-        if (ev.by === world.me) { this.inv.remove(ev.item, ev.n); this.toast(`−${ev.n} ${{ log: '🪵', stone: '🪨', gear: '⚙️' }[ev.item]} в задание`); }
+        if (ev.by === world.me && !this.inv.free) { this.inv.remove(ev.item, ev.n); this.toast(`−${ev.n} ${{ log: '🪵', stone: '🪨', gear: '⚙️' }[ev.item]} в задание`); }
       }
       if (ev.type === 'boughtBlueprint' && ev.by === world.me) this.wallet = ev.wallet;
       if ((ev.type === 'paid' || ev.type === 'deposited') && ev.by === world.me) {
@@ -227,7 +227,7 @@ export class Settlement {
     let text;
     if (this.state === 'none') {
       text = `За ${cost} брёвен я построю дом с мастерской. Бочки с ромбом ищи у троп. Внутри найдёшь Глуб для исследований.`;
-      acts.push({ label: `Построить дом: ${cost} 🪵 (есть ${have})`, can: have >= cost, run: () => this.accept() });
+      acts.push({ label: `Построить дом: ${cost} 🪵 (${this.inv.free ? 'бесплатно' : 'есть ' + have})`, can: this.inv.has('log', cost), run: () => this.accept() });
     } else if (this.state === 'building') text = `Строю, не отвлекай! Осталось ${this.left()} с.`;
     else if (this.hall === 'building') text = `Зал гильдии строим! Осталось ${this.hallLeft()} с. Леса не трогай.`;
     else if (this.hall === 'built') text = 'В зале слева от входа переработчик, справа стол исследований. Теперь за разбор деталей получишь больше Глуба.';
@@ -254,7 +254,7 @@ export class Settlement {
     if (this.hall !== 'none') return { name, text: this.hall === 'building' ? `Зал гильдии строится: осталось ${this.hallLeft()} с.` : 'Зал гильдии готов! Разбирай детали слева от входа. На столе справа доступно новое исследование «Мягкая посадка».', prog: 1, acts: [] };
     const icon = { log: '🪵', stone: '🪨', gear: '⚙️' };
     const lines = Object.keys(H).map((id) => `${icon[id]} ${P[id] || 0}/${H[id]}`).join('   ');
-    const give = Object.keys(H).map((id) => [id, Math.min(this.inv.count(id), H[id] - (P[id] || 0))]).filter(([, n]) => n > 0);
+    const give = Object.keys(H).map((id) => [id, Math.min(this.inv.free ? Infinity : this.inv.count(id), H[id] - (P[id] || 0))]).filter(([, n]) => n > 0);
     const total = Object.keys(H).reduce((a, id) => a + Math.min(1, (P[id] || 0) / H[id]), 0) / Object.keys(H).length;
     return {
       name,
@@ -267,10 +267,9 @@ export class Settlement {
   // игрок согласился: платим брёвнами и просим мир начать стройку
   accept() {
     const cost = RULES.build.house.cost.log;
-    if (this.state !== 'none' || this.inv.count('log') < cost) return;
-    this.inv.remove('log', cost);
+    if (this.state !== 'none' || !this.inv.pay({ log: cost })) return;
     this.world.send({ type: 'build', what: 'house' });
-    this.toast(`−${cost} 🪵 Стройка началась`);
+    this.toast(`${this.inv.free ? '' : `−${cost} 🪵 `}Стройка началась`);
   }
 
   update(dt) {
