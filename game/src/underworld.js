@@ -480,13 +480,13 @@ export function generateUnderworld(seed = 808) {
   }
   // Пол и свод раньше рисовались целиком даже с видом прямо в землю.
   // Считаем нормали один раз до разрезания, чтобы стыки не были видны.
-  function packGrid(kind, grid) {
-    const cells = Math.ceil((GN-1)/4);
-    const tiles = Array.from({length:16},()=>[]);
+  function packGrid(kind, grid, side = 4) {
+    const cells = Math.ceil((GN-1)/side);
+    const tiles = Array.from({length:side*side},()=>[]);
     const ix=grid.index.array;
     for (let i=0;i<ix.length;i+=6) {
       const a=ix[i], x=a%GN, z=Math.floor(a/GN);
-      const list=tiles[Math.floor(z/cells)*4+Math.floor(x/cells)];
+      const list=tiles[Math.floor(z/cells)*side+Math.floor(x/cells)];
       const offset=Math.floor(z/cells)*cells*GN+Math.floor(x/cells)*cells;
       const stride=Math.min(cells+1, GN-(offset%GN));
       for (let j=i;j<i+6;j++) {
@@ -497,7 +497,7 @@ export function generateUnderworld(seed = 808) {
     tiles.forEach((list,k)=>{
       if(!list.length) return;
       const tile=new THREE.BufferGeometry();
-      const x=(k%4)*cells, z=Math.floor(k/4)*cells;
+      const x=(k%side)*cells, z=Math.floor(k/side)*cells;
       const width=Math.min(cells+1,GN-x)*3, height=Math.min(cells+1,GN-z);
       for(const [name,attr] of Object.entries(grid.attributes)) {
         const data=new Float32Array(width*height);
@@ -510,6 +510,26 @@ export function generateUnderworld(seed = 808) {
       tile.setIndex(list);
       pack(kind,tile);
     });
+  }
+  // Горы и листва — «россыпь» отдельных треугольников по всей долине. Одним куском они рисовались целиком
+  // (350 тыс. треугольников), куда ни смотри. Режем на квадраты: видеокарта берёт только те, что в кадре.
+  function packSoup(kind, g, side = 6) {
+    const p = g.attributes.position.array, size = 2 * EXT / side, tiles = Array.from({ length: side * side }, () => []);
+    const cell = (v, c) => Math.max(0, Math.min(side - 1, Math.floor((v - c + EXT) / size)));
+    for (let i = 0; i < p.length; i += 9) {
+      const x = (p[i] + p[i + 3] + p[i + 6]) / 3, z = (p[i + 2] + p[i + 5] + p[i + 8]) / 3;
+      tiles[cell(z, UW.CZ) * side + cell(x, UW.CX)].push(i);
+    }
+    for (const list of tiles) {
+      if (!list.length) continue;
+      const tile = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(g.attributes)) {
+        const data = new Float32Array(list.length * 9);
+        list.forEach((i, k) => data.set(attr.array.subarray(i, i + 9), k * 9));
+        tile.setAttribute(name, new THREE.BufferAttribute(data, 3));
+      }
+      pack(kind, tile);
+    }
   }
   packGrid('floor', gridGeo(FL, false, true));
   packGrid('ceil', gridGeo(CE, true, false));
@@ -528,7 +548,7 @@ export function generateUnderworld(seed = 808) {
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  pack('rock', toWorld(rg));
+  packSoup('rock', toWorld(rg));
   // листья на макушках камней и кусты по лугу
   const lv = [];
   for (let i = 0; i < n; i += 3) {
@@ -545,7 +565,7 @@ export function generateUnderworld(seed = 808) {
     for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
     for (let i = 0; i < lv.length / 3; i++) { const t = (i % 15) / 15, v = 0.8 + 0.4 * (((i / 30 | 0) * 2654435761 >>> 0) % 997) / 997; lc.set([(0.09 + 0.08 * t) * v, (0.27 + 0.14 * t) * v, (0.07 + 0.04 * t) * v], i * 3); }
     g.setAttribute('position', new THREE.BufferAttribute(lp, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(lc, 3));
-    pack('leaf', toWorld(g)); }
+    packSoup('leaf', toWorld(g)); }
   { const L = lakePlants((x, z) => gridH(FL, x, z)), g = new THREE.BufferGeometry(), up = new Float32Array(L.pos.length);
     for (let i = 1; i < up.length; i += 3) up[i] = 1;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L.col), 3));
