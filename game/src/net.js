@@ -97,7 +97,7 @@ export class Coop {
     this.found = new Map();
     this.posT = 0; this.pingT = 0;
     this.pvp = false;                 // драки между игроками, включает хозяин
-    this.onHit = () => {}; this.onPvp = () => {}; this.hp = null;
+    this.onHit = () => {}; this.onBolt = () => {}; this.onPvp = () => {}; this.hp = null;
     this.weapon = () => ({ dmg: 0, reach: 0 }); // чем бьют → урон и дальность (pvp.js)
     if (this.net) this.net.on = (kind, cid, data) => this.event(kind, cid, data);
   }
@@ -139,7 +139,7 @@ export class Coop {
     const me = this.world.me, a = from === me ? this.myPose() : this.peers.get(from)?.pose, b = to === me ? this.myPose() : this.peers.get(to)?.pose;
     if (!this.pvp || from === to || !a || !b) return;
     const last = this.blows ??= new Map();
-    if (now - (last.get(from) || 0) < HIT_MS || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > this.weapon(tool).reach + HIT_SLACK) return;
+    if (now - (last.get(from) || 0) < HIT_MS || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > (this.weapon(tool).range ?? this.weapon(tool).reach) + HIT_SLACK) return;
     last.set(from, now);
     if (to === me) this.onHit(this.peers.get(from), this.weapon(tool));
     else this.net.sendTo(this.peers.get(to).cid, JSON.stringify({ t: 'hit', by: from, h: tool }));
@@ -148,6 +148,13 @@ export class Coop {
     if (this.role === 'host') this.judge(this.world.me, to, tool);
     else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'hit', to, h: tool }));
   }
+  // Выстрел из арбалета: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz]
+  shot(b) {
+    const m = { t: 'bolt', b: b.map(r3), e: this.inside ? 1 : 0 };
+    if (this.role === 'host') this.broadcast(m);
+    else if (this.role === 'guest') this.net.send(JSON.stringify(m));
+  }
+  seeBolt(m) { if (Array.isArray(m.b) && m.b.length === 6 && m.b.every(Number.isFinite) && !!m.e === !!this.inside) this.onBolt(m.b); }
   // Нас победил игрок by: пусть узнают все
   slain(by) {
     if (this.role === 'host') this.fell(this.world.me, by);
@@ -190,6 +197,7 @@ export class Coop {
       this.onPose(p);
       this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v }, cid);
     } else if (m.t === 'hit') this.judge(p.id, String(m.to), String(m.h || ''));
+    else if (m.t === 'bolt') { this.seeBolt(m); this.broadcast(m, cid); }
     else if (m.t === 'slain' && this.pvp) this.fell(p.id, String(m.by));
   }
 
@@ -248,6 +256,7 @@ export class Coop {
       this.pvp = !!m.on; this.onPvp();
       this.onToast(m.on ? '⚔️ Хозяин включил драки между игроками' : '🕊️ Хозяин выключил драки между игроками');
     } else if (m.t === 'hit') { const p = this.peers.get(m.by); if (p && this.pvp) this.onHit(p, this.weapon(m.h)); }
+    else if (m.t === 'bolt') this.seeBolt(m);
     else if (m.t === 'slain') this.tellSlain(m.id, m.by);
   }
 

@@ -1,5 +1,5 @@
 import { sfx } from './audio-engine.js';
-import { iconHtml, iconInline } from './inventory.js';
+import { ITEMS, iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
 // Разделы окна крафта. Раздел без рецептов не показываем.
@@ -27,9 +27,9 @@ export class Crafting {
         if (this.onChange) this.onChange();
       }
       if (ev.type === 'crafted') {
-        if (!inv.craft(ev.what, ev.cost)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
+        if (!inv.craft(ev.what, ev.cost, RULES.recipes[ev.what].n)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
         sfx('craft');
-        toast(`${RULES.recipes[ev.what].name} — готово! Коснись слота, чтобы взять в руку`);
+        toast(`${RULES.recipes[ev.what].name} — готово!${ITEMS[ev.what].tool ? ' Коснись слота, чтобы взять в руку' : ''}`);
         if (this.onChange) this.onChange();
       }
     });
@@ -38,7 +38,7 @@ export class Crafting {
   heldBlueprint() { return null; } // чертежей нет
   learn() { const w = this.heldBlueprint(); if (w) this.world.send({ type: 'learn', what: w }); }
   canMake(what) {
-    return this.known.includes(what) && !!this.inv.planCraft(what, RULES.recipes[what].cost).slots;
+    return this.known.includes(what) && !!this.inv.planCraft(what, RULES.recipes[what].cost, RULES.recipes[what].n).slots;
   }
   make(what) { if (this.known.includes(what) && this.canMake(what)) this.world.send({ type: 'craft', what }); }
   // строки для окна крафта
@@ -46,8 +46,8 @@ export class Crafting {
     return this.known.map((what) => {
       const r = RULES.recipes[what];
       const need = Object.keys(r.cost).map((id) => `${iconInline(id)} ${this.inv.count(id)}/${r.cost[id]}`).join('  ');
-      const { slots, have, full } = this.inv.planCraft(what, r.cost);
-      return { what, cat: r.cat, name: r.name, icon: iconHtml(what), need, can: !!slots, have, full };
+      const { slots, have, full } = this.inv.planCraft(what, r.cost, r.n);
+      return { what, cat: r.cat, name: r.n > 1 ? `${r.name} ×${r.n}` : r.name, icon: iconHtml(what), need, can: !!slots, have, full };
     });
   }
 }

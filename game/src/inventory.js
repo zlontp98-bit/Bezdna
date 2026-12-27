@@ -39,6 +39,8 @@ export const ITEMS = {
   sail: { name:'Пузырь-парус', icon:'🫧', max:5, art:'svg', tip:'Раскрой перед падением или в воздухе. Замедляет спуск на 7 с' },
   echo: { name:'Эхо-семя', icon:'🐚', max:5, art:'svg', tip:'На 20 с подсвечивает находки поблизости даже сквозь камень' },
   spear:  { name: 'Копьё',   icon: '🗡️', max: 1, tool: true, tip: 'Сделано своими руками. Пригодится, когда в бездне появятся жители' },
+  crossbow: { name: 'Арбалет', icon: '🏹', max: 1, tool: true, art: 'svg', tip: 'Стреляет болтами туда, куда смотрит прицел. После выстрела заряжается 3 секунды. В голову больнее' },
+  bolt: { name: 'Болт', icon: '📌', max: 64, art: 'svg', tip: 'Для арбалета. Уцелевший болт можно подобрать: подойди к месту, куда он попал' },
   stone:  { name: 'Камень',  icon: '🪨', max: 1000, tip: 'Материал для построек' },
   shroom: { name: 'Гриб',    icon: '🍄', max: 20, tip: 'Светится в темноте. Растёт на глыбах глубже −75 м, бирюзовые — у храма и в горах. Съесть: +15 здоровья и +30 выносливости' },
   crystal:{ name: 'Синий кристалл', icon: '💎', max: 20, tip: 'Светится в темноте' },
@@ -183,9 +185,9 @@ export class Inventory {
     if (take(this.slots, id, n) < n) this.changed();
   }
   // Расход может освободить место для результата даже в полном рюкзаке.
-  planCraft(id, cost) {
+  planCraft(id, cost, n = 1) {
     if (ITEMS[id].max === 1 && this.count(id)) return { have: true };
-    return this.planExchange(cost, { [id]: 1 });
+    return this.planExchange(cost, { [id]: n });
   }
   planExchange(cost, reward) {
     const slots = this.slots.map(s => s && { ...s });
@@ -196,8 +198,8 @@ export class Inventory {
   exchange(cost, reward) {
     return this.applyPlan(this.planExchange(cost, reward));
   }
-  craft(id, cost) {
-    return this.applyPlan(this.planCraft(id, cost));
+  craft(id, cost, n = 1) {
+    return this.applyPlan(this.planCraft(id, cost, n));
   }
   applyPlan({ slots }) {
     if (!slots) return false;

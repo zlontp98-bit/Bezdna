@@ -225,6 +225,17 @@
   #chop { display: grid; }
   #chop:not(.show) { visibility: hidden; pointer-events: none; }
   #chop .key { position: absolute; bottom: -18px; font-size: 11px; opacity: .85; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  /* прицел арбалета: чёрточки, кольцо перезарядки (--k от 0 до 1), вспышка при попадании */
+  #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; visibility: hidden; --k: 0; }
+  #cross.on { visibility: visible; }
+  #cross i { position: absolute; left: -1.5px; top: -14px; width: 3px; height: 9px; border-radius: 2px; background: #fffdf2; box-shadow: 0 0 0 1px rgba(20,16,24,.6); transform-origin: 1.5px 14px; }
+  #cross i:nth-child(2) { transform: rotate(90deg); } #cross i:nth-child(3) { transform: rotate(180deg); } #cross i:nth-child(4) { transform: rotate(270deg); }
+  #cross.busy i { opacity: .45; }
+  #cross::before { content: ''; position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+    background: conic-gradient(var(--accent) calc(var(--k) * 360deg), transparent 0); -webkit-mask: radial-gradient(circle, transparent 18px, #000 19px); mask: radial-gradient(circle, transparent 18px, #000 19px); }
+  #cross::after { content: '✕'; position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; display: grid; place-items: center; font: 900 30px/1 sans-serif; color: #fff; text-shadow: 0 0 3px #000; opacity: 0; }
+  #cross.hit::after { animation: crosshit .45s ease-out; } #cross.head::after { color: #ff5a3c; }
+  @keyframes crosshit { 0% { opacity: 1; transform: scale(1.3); } 60% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .pad svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   .pad:active { transform: scale(.93); }
   @media (pointer: coarse) { .pad { display: grid; } .desk { display: none; } }
@@ -301,6 +312,7 @@
     <div class="hotrow"><div id="hot" class="glass"></div><button id="bagBtn" class="glass" aria-label="Инвентарь">⋯</button></div>
   </div>
   <div id="toast" class="glass"></div>
+  <div id="cross" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div id="contextHint" class="glass" hidden></div>
   <div id="talk" class="glass">
     <div id="talkName"></div>

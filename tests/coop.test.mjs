@@ -131,3 +131,15 @@ test('Драка игроков: издалека не достать, о поб
   gc.strike(host.me, 'spear'); flush();
   assert.equal(hits.host.length, 0);
 });
+
+test('Драка игроков: болт достаёт издалека, выстрел виден соседу', async () => {
+  const { host, guest, hc, gc, hits, flush, step, go } = await fighters(), seen = [];
+  const near = hc.weapon;
+  hc.weapon = gc.weapon = (id) => (id === 'bolt' ? { dmg: 60, reach: 0, range: 150 } : near(id));
+  hc.setPvp(true); flush();
+  hc.onBolt = (b) => seen.push(b);
+  go(60); step();
+  gc.shot([60, 1, 0, -75, 0, 0]); gc.strike(host.me, 'bolt'); flush();
+  assert.deepEqual(hits.host, [[guest.me, 60]]);
+  assert.deepEqual(seen, [[60, 1, 0, -75, 0, 0]]);
+});
