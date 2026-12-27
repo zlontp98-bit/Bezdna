@@ -15,7 +15,7 @@ import { sfx } from './sound.js';
 const { hypot, sin, cos, atan2, min, max, PI, exp, abs, sqrt } = Math;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const SPIDER = {
-  hp: 55, bite: 8, see: 11, seeSneak: 5, lose: 24, walk: 1.1, run: 4.7, reach: 1.75, windup: 0.5, rest: 1.5,
+  hp: 55, bite: 20, see: 11, seeSneak: 5, lose: 24, walk: 1.1, run: 4.7, reach: 1.75, windup: 0.5, rest: 1.5,
   crowd: 2,                          // столько кусают сразу, остальные кружат рядом
   cast: 0.75, under: 1.7, dodge: 1.25,   // нить летит столько секунд; в этом круге под пауком он её бросает; сдвинулся дальше dodge — промах
   pull: 2.6, lift: 6,                // скорость подъёма и на сколько метров поднимает (падение до 8 м безвредно)
@@ -95,7 +95,7 @@ export class Spiders {
       const s = this.list.find((q) => q.id === ev.id);
       if (!s) return;
       this.die(s, ev.at);
-      if (ev.by !== this.world.me || ev.bot || !ev.reward) return;   // убил бот — добычи нет
+      if (ev.by !== this.world.me || ev.bot || !ev.reward) return;   // убил бот — добыча у него
       const { got } = this.inv.collect(ev.reward);
       this.toast(Object.entries(got).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`).join('  ') || 'Рюкзак полон');
     });
@@ -107,7 +107,7 @@ export class Spiders {
       goal: p.clone(), goalT: 0, wait: 0, hit: 0, k: 1, rear: 0, vy: 0, cool: 0, rnd: mulberry32(Math.floor(idRand(id) * 1e9)), feet: LEGS.map(() => ({ p: V(), from: V(), to: V(), k: 1 })), nest: null, prey: null, ...extra,
     };
     // каким паука видят боты (bots/fight.js): дерутся с ним и убегают, как от любого врага
-    s.foe = { name: 'кристальный паук', av: { pos: s.p }, get hp() { return s.state === 'hold' ? 0 : s.hp; }, get gone() { return s.state === 'gone' || s.state === 'lurk'; }, hidden: false, spider: (dmg, bot) => this.strike(s, dmg, bot) };
+    s.foe = { name: 'кристальный паук', av: { pos: s.p }, get hp() { return s.state === 'hold' ? 0 : s.hp; }, get gone() { return s.state === 'gone' || s.state === 'lurk'; }, get lunging() { return s.state === 'strike' && !s.landed; }, hidden: false, spider: (dmg, bot) => this.strike(s, dmg, bot) };
     s.hp = s.max;
     stick(s.p, s.n, 6); s.home.copy(s.p);
     this.face(s, V(s.rnd() - 0.5, 0, s.rnd() - 0.5), 1); this.plant(s);
@@ -372,7 +372,7 @@ export class Spiders {
       if (!s.landed && s.t >= SPIDER.windup) {
         s.landed = true; this.noise(s, 'swing', 0.8);
         if (d < SPIDER.reach + 0.55 * s.size && !av.web && clear()) {
-          const n = SPIDER.bite * (s.size > 1.2 ? 1.5 : 1);
+          const n = SPIDER.bite;
           this.noise(s, 'sting', 0.7);
           if (bot) this.bots().wound(bot, n, s.foe); else this.vitals.hurt(n, 'spider');
           if (!bot && !av.climbing) { av.vel.x += dx / (flat || 1) * 3.5; av.vel.z += dz / (flat || 1) * 3.5; }
@@ -459,7 +459,7 @@ export class Spiders {
     s.hp -= dmg; s.hit = 1; this.noise(s, 'crystal', 1.1); this.sparks(s, 4);
     const p = (bot ? bot.av : this.player).pos;
     if (!s.air && s.n.y > 0.3) { _x.set(s.p.x - p.x, 0, s.p.z - p.z).normalize(); _t.copy(s.p).addScaledVector(_x, 0.4); if (caveSample(_t.x, _t.y + 0.5, _t.z) > 0) s.p.copy(_t); }
-    if (s.hp <= 0) { s.hp = 0; if (this.hold?.s === s) this.tear(true); this.world.send({ type: 'hunt', id: s.id, kind: 'spider', bot: !!bot }); return; }
+    if (s.hp <= 0) { s.hp = 0; if (this.hold?.s === s) this.tear(true); const ev = { type: 'hunt', id: s.id, kind: 'spider', bot: !!bot }; if (bot?.inv) this.bots().act(bot, ev); else this.world.send(ev); return; }
     if (this.hold?.s === s) { if (s.hp < s.max * 0.5) this.tear(true); return; }
     s.prey = this.prey.find((q) => (bot ? q.bot === bot : !q.bot)) || s.prey;   // отвечает тому, кто ударил
     if (s.state !== 'strike') this.wake(s);
