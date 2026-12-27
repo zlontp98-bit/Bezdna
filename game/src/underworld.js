@@ -278,8 +278,8 @@ function pileMountains(Rn) {
   const ground = (x, z) => gridH(FL, Math.max(-EXT + 4, Math.min(EXT - 4, x)), Math.max(-EXT + 4, Math.min(EXT - 4, z)));
   const top = (x, z) => { const i = gi(x, z); return Math.max(ground(x, z), i < 0 ? -1e9 : hp[i]); };
   // Сетка одинакова на телефоне и компьютере: по ней же построены столкновения.
-  const put = (faces, x, y, z, size, { foot = false, loose = false, held = 0.3 } = {}) => {
-    const tris = rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022));
+  const put = (faces, x, y, z, size, { foot = false, loose = false, held = 0.3, round = Math.min(8, size * 0.17) } = {}) => {
+    const tris = rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022), round);
     if (!stampRock(tris, loose, rocks.length, held)) return false;
     bodies.push(tris);
     const g = new THREE.BufferGeometry();
@@ -333,7 +333,7 @@ function rockNormals(g) {
   for (let i = 0; i < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a);
     b.cross(c).normalize();
-    for (let k = i; k < i + 3; k++) { v.fromBufferAttribute(n, k).multiplyScalar(0.45).addScaledVector(b, 0.55).normalize(); n.setXYZ(k, v.x, v.y, v.z); }
+    for (let k = i; k < i + 3; k++) { v.fromBufferAttribute(n, k).multiplyScalar(0.88).addScaledVector(b, 0.12).normalize(); n.setXYZ(k, v.x, v.y, v.z); }
   }
 }
 
@@ -447,8 +447,9 @@ function gridGeo(A, down, trim) {
   return toWorld(g);
 }
 
-export function generateUnderworld() {
-  const t0 = performance.now(), Rn = rng(808);
+// seed — раскладка камней: другое число даёт другие горы при тех же дорогах и находках
+export function generateUnderworld(seed = 808) {
+  const t0 = performance.now(), Rn = rng(seed);
   FL = new Float32Array(GN * GN); CE = new Float32Array(GN * GN);
   buildGrids();
   // подъёмы: высота — верх груды у стены (ставим после гор, но гора не зависит от щели)
@@ -521,7 +522,7 @@ export function generateUnderworld() {
   // листья на макушках камней и кусты по лугу
   const lv = [];
   for (let i = 0; i < n; i += 3) {
-    if (nor[i * 3 + 1] < 0.75 || Rn() > (LITE ? 0.006 : 0.014)) continue;
+    if (nor[i * 3 + 1] < 0.75 || Rn() > (LITE ? 0.003 : 0.007)) continue;
     const c = 2 + Math.floor(Rn() * 5);
     for (let k = 0; k < c; k++) fern(Rn, pos[i * 3] + (Rn() - 0.5) * 7, pos[i * 3 + 1] - 0.3, pos[i * 3 + 2] + (Rn() - 0.5) * 7, 1.6 + Rn() * 3, lv);
   }
