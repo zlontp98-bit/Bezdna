@@ -213,6 +213,16 @@ export function stackTop(s, x, z) {
   }
   return top;
 }
+// Верх ветки или корня большого дерева в точке: не выше top и не ниже top − span (null — ветки нет)
+export function limbTop(x, z, top, span) {
+  let best = null;
+  for (const s of grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) || []) {
+    if (!s.limb || s.off) continue;
+    const h = fieldAt(s, x, z);
+    if (h <= top && h >= top - span && (best === null || h > best)) best = h;
+  }
+  return best;
+}
 // Лазание по бокам скал (climb: true): есть ли в точке (x, y, z) сама скала — а не только её верх?
 export function rockAt(x, z, y) {
   const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));

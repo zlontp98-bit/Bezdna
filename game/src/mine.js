@@ -119,7 +119,7 @@ export class Miner {
         this.place(b, 1 - k * k);
         if (k === 1) { b.state = 'gone'; this.place(b, 0); this.drop(b); }
       } else if (b.state === 'gone') {
-        if (now - b.at > rockRule(b.id).respawnMs(b.id) && Math.hypot(b.x - pl.pos.x, b.z - pl.pos.z) > b.s + 1.5) { b.state = 'grow'; b.t = 0; }
+        if (now - b.at > rockRule(b.id).respawnMs(b.id) && Math.hypot(b.x - pl.pos.x, b.z - pl.pos.z) > b.s + 1.5 && !this.covered?.(b)) { b.state = 'grow'; b.t = 0; }
       } else if (b.state === 'grow') {
         const k = Math.min(1, b.t / GROW), e = 1 - (1 - k) ** 3;
         this.place(b, e);

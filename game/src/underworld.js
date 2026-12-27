@@ -765,6 +765,11 @@ export function onRamp(x,z,half) {
   const lx=x-UW.CX, lz=z-UW.CZ, r=Math.hypot(lx,lz), angle=Math.atan2(lz,lx)-(r-150)*.004;
   return [.9,3,5.1].some(a=>Math.abs(angD(angle,a))*r < half);
 }
+// в долине, не внутри скалы и не в проходах пещеры
+export function uwOpen(x, z, y) {
+  const g = uwGround(x, z);
+  return g !== null && uwInside(x, z, y + 3) && y >= g - 1 && !slotAt(x - UW.CX, z - UW.CZ);
+}
 export function uwCanBuild(x, y, z) {
   return meadow(x,z) && uwInside(x,z,y) && y >= uwGround(x,z)-1 && !slotAt(x-UW.CX,z-UW.CZ);
 }

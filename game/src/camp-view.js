@@ -193,7 +193,7 @@ export function previewSpot(player, yaw, kind, objects, base) {
     for (const u of [-hx, 0, hx])
       for (const v of [-hz, 0, hz]) {
         const [dx, dz] = rot(u, v, yaw);
-        if (residence(x + dx, z + dz, y)) return 'Выйди на жилую поляну';
+        if (residence(x + dx, z + dz, y)) return 'Здесь ставить нельзя: отойди';
         if (Math.abs(groundAt(x + dx, z + dz, y) - y) > 0.16 || solidAt(x + dx, y + 1.65, z + dz))
           return 'Мешает стена или перепад высоты';
       }
