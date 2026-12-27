@@ -62,6 +62,8 @@ export const RULES = {
     campfire: { name:'Костёр', cat:'camp', cost:{ log:5 } },
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
+    lock: { name:'Замок', cat:'build', cost: B.ADDONS.lock.cost },
+    heart: { name:'Сердце лагеря', cat:'build', cost: B.cost('heart') },
     axe: { name:'Топор', cat:'tool', cost:{ stone:2 } },
     gear:    { name: 'Шестерёнка', cat: 'parts', cost: { glub: 6, stone: 3 } },
     ration:  { name: 'Походный паёк', cat: 'food', cost: { berry: 2, shroom: 1 } },
@@ -77,7 +79,7 @@ export const RULES = {
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 30, gear: 2, dust: 20 } },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 15 } },
-    rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, cotton: 5 } },
+    rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, web: 4 } },
     hammer:  { name: 'Молоток', cat: 'tool', icon: '🔨', cost: { log: 2 } },
     log:     { name: 'Бревно', cat: 'parts', cost: { twig: 3 } },
   },
@@ -94,7 +96,7 @@ export const RULES = {
   bush: { berries: 3, share: 0.4, respawnMs: (id) => 150000 + idRand(id) * 90000 },
   // хлопок: один куст — 10, как конопля в Rust; через 4–6 минут вырастает снова
   cotton: { n: 10, respawnMs: (id) => 240000 + idRand(id) * 120000 },
-  // комок паутины в пещере: 4 штуки, через 6–9 минут пауки сплетут новый
+  // комок паутины в пещере: 4 нитки (web), через 6–9 минут пауки сплетут новый
   web: { n: 4, respawnMs: (id) => 360000 + idRand(id) * 180000 },
   // глубина (deep.js): синие кристаллы (маленькие и большие) — киркой, большие грибы — топором, маленькие — рукой
   deep: {
@@ -110,7 +112,7 @@ export const RULES = {
   // мобы: медуза в озере — 4 удара рукой или инструментом, копьём 2; даёт 1–2 желе, через 3–4 минуты в озере новая
   mob: {
     jelly: { hp: 4, dmg: (held) => (held === 'spear' ? 2 : 1), reward: () => ({ jelly: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 180000 + idRand(id) * 60000 },
-    // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше паутины
+    // кристальный паук: здоровье и урон — SPIDER в spiders.js; самый крупный в гнезде (номер 0) даёт больше ниток
     spider: { reward: (id) => ({ web: 2 + Math.floor(Math.random() * 3) + (id.endsWith(':0') ? 3 : 0), dust: 1 + (Math.random() < 0.5 ? 1 : 0) }), respawnMs: (id) => 420000 + idRand(id) * 180000 },
   },
   treasury: { goal: 100, perLog: 2, bonus: 25, next: 'Кузница' },
@@ -387,8 +389,9 @@ class LocalAuthority {
       if (why) return deny(why);
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
+      if (p.t === 'hatch') p.door = { open: true };   // крышка люка
       all.push(p);
-      return done({ type: 'bPlaced', piece: B.pack(p), cost: B.cost(p.t) });
+      return done({ type: 'bPlaced', piece: B.pack(p), cost: ev.item && RULES.recipes[p.t] ? { [p.t]: 1 } : B.cost(p.t) });
     }
     const p = find(ev.id);
     if (!p) return deny('Детали уже нет');
@@ -431,7 +434,7 @@ class LocalAuthority {
     }
     if (ev.type === 'bUpgrade') {
       const g = ev.g | 0;
-      if (p.t === 'heart' || g <= p.g || g > 2) return;
+      if (p.t === 'heart' || g <= p.g || !B.TIERS[g]) return;
       p.g = g;
       if (p.hp) delete p.hp.body; // новая ступень — новая стена
       if (p.hp && !Object.keys(p.hp).length) delete p.hp;
@@ -439,9 +442,7 @@ class LocalAuthority {
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
       const A = B.ADDONS[ev.what];
-      if (ev.what === 'door' && (p.t !== 'doorway' || p.door)) return deny('Сюда дверь не встанет');
-      if (ev.what === 'bars' && (p.t !== 'window' || p.bars)) return deny('Сюда решётка не встанет');
-      if (ev.what === 'lock' && (!p.door || p.door.lock)) return deny('Замок ставится на дверь');
+      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
       if (ev.what === 'door') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }

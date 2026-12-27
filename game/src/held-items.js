@@ -325,6 +325,12 @@ const BUILD = {
     for (const [x, y, z, r] of [[-0.032, 0.018, 0.008, 0.3], [0.034, 0.018, 0, -0.25], [0.002, 0.053, 0.002, 0.7]])
       m.add(new THREE.BoxGeometry(0.058, 0.036, 0.046), M4(x, y, z, 1, 1, 1, 0, r), (h, i) => mix(rgb(0x71859a), rgb(0xc3d2e0), hash((i >> 1) + x * 77)), { flat: true, gloss: 0.8 });
   },
+  // катушка ниток
+  web(m) {
+    for (const y of [0.008, 0.092]) m.add(new THREE.CylinderGeometry(0.036, 0.036, 0.014, 16), M4(0, y, 0), WOOD[1]);
+    m.add(new THREE.CylinderGeometry(0.012, 0.012, 0.106, 10), M4(0, 0.053, 0), WOOD[0]);
+    for (let i = 0; i < 7; i++) m.add(new THREE.TorusGeometry(0.0225 + 0.003 * sin((i + 0.5) / 7 * PI), 0.0068, 6, 16).rotateX(PI / 2 + (i % 2 ? 0.07 : -0.07)), M4(0, 0.0205 + i * 0.0098, 0), mix(rgb(0xc3cee6), rgb(0xf6f9ff), hash(i + 3)), { gloss: 0.3 });
+  },
   cotton(m) {
     m.add(new THREE.CylinderGeometry(0.006, 0.007, 0.035, 8), M4(0, 0.014, 0), rgb(0x6b4325));
     m.add(new THREE.ConeGeometry(0.04, 0.036, 7).rotateX(PI), M4(0, 0.04, 0), rgb(0x8a5a30), { flat: true });
@@ -366,6 +372,15 @@ const BUILD = {
   bars(m) {
     for (const x of [-0.045, -0.015, 0.015, 0.045]) m.add(new THREE.CylinderGeometry(0.005, 0.005, 0.13, 8), M4(x, 0.07, 0), STEEL[1], { gloss: 0.8 });
     for (const y of [0.012, 0.07, 0.128]) box(m, 0, y, 0, 0.115, 0.012, 0.014, STEEL[0], 0.6);
+  },
+  lock(m) {
+    m.add(new THREE.TorusGeometry(0.026, 0.0065, 8, 16, PI), M4(0, 0.075, 0), STEEL[2], { gloss: 0.9 });
+    box(m, 0, 0.045, 0, 0.078, 0.066, 0.03, rgb(0xd9a441), 0.7); box(m, 0, 0.042, 0.016, 0.01, 0.024, 0.004, STEEL[0]);
+  },
+  heart(m) {
+    m.add(new THREE.CylinderGeometry(0.034, 0.044, 0.045, 9), M4(0, 0.022, 0), (y, i) => rock(0, 0, hash(i + 3)), { flat: true });
+    m.add(new THREE.OctahedronGeometry(0.03), M4(0, 0.092, 0, 1, 1.6, 1), rgb(0xff7a5a), { glow: 1, flat: true });
+    for (const a of [0, 2.1, 4.2]) m.add(new THREE.OctahedronGeometry(0.011), M4(0.027 * cos(a), 0.06, 0.027 * sin(a), 1, 1.8, 1), rgb(0xff9a70), { glow: 0.8, flat: true });
   },
   door(m) {
     for (let i = 0; i < 4; i++) box(m, -0.036 + i * 0.024, 0.075, 0, 0.0225, 0.145, 0.014, mix(WOOD[0], WOOD[1], 0.35 + 0.5 * hash(i + 2)));

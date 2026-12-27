@@ -19,6 +19,7 @@ import { RX, makeRift, inRift, riftFloor, riftWater } from './minegen/rift.js';
 import { buildRiftView, makeSail } from './rift-view.js';
 import { groundAt } from './solids.js';
 import * as LIFT from './lift-plan.js';
+import { isFnd } from './build/engine.js';
 
 const key = 'bezdna.expedition';
 // храм и дорожка к его лестнице
@@ -455,7 +456,7 @@ export class Expedition {
       case 2:
         return +(this.state.arch && this.atValley());
       case 3:
-        return +[...this.base.pieces.values()].some((p) => p.t === 'fnd' && p.by === this.world.me && p.y < -350);
+        return +[...this.base.pieces.values()].some((p) => isFnd(p.t) && p.by === this.world.me && p.y < -350);
       default:
         return 1;
     }

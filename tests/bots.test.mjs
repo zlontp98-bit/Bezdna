@@ -44,7 +44,7 @@ function game(cast, data = new Map()) {
 test('Все чертежи складываются по правилам стройки, у каждого дома есть дверь и Сердце', () => {
   for (const name in PLANS) {
     const all = [];
-    for (const s of houseSteps(name, { x: 0, z: 0, r: 0.4 }, 1, { tier: 2, lock: true, bars: true })) {
+    for (const s of houseSteps(name, { x: 0, z: 0, r: 0.4 }, 1, { tier: 3, lock: true, bars: true })) {
       if (!s.p) { assert.ok(findPiece(all, s.on), name); continue; }
       assert.equal(B.check(s.p, all, B.stability(all), { ground: () => 0.6, me: 'a' }), '', `${name}: ${s.p.t}`);
       all.push({ ...s.p, g: 0, id: all.length + 1, auth: ['a'] });
@@ -133,7 +133,7 @@ test('Дороги по уровням цельные, встык и без см
 test('Дом по гайдам: сперва укрытие, соты последними, к Сердцу не меньше трёх дверей, забытая стена остаётся слабой', () => {
   const at = { x: 0, z: 0, r: 0 }, full = houseSteps('fort', at, 1, { tier: 2, lock: true }), E = entry('fort', at, 1, false);
   for (let i = 1; i < full.length; i++) assert.ok(full[i].stage >= full[i - 1].stage);
-  assert.equal(full.at(-1).stage, 3);
+  assert.equal(full.at(-1).stage, 4);   // после сот — перила
   assert.equal(E.way.length, 3);
   for (const w of E.way) assert.ok(full.some((s) => s.what === 'door' && s.on.x === w.door.x && s.on.z === w.door.z));
   // Сердце не в той комнате, где сундуки: между ними своя дверь
@@ -141,6 +141,27 @@ test('Дом по гайдам: сперва укрытие, соты после
   assert.ok(Math.hypot(E.heart.x - boxRoom[0], E.heart.z - boxRoom[2]) > 2.5);
   assert.equal(full.filter((s) => s.what === 'door').length, full.filter((s) => s.what === 'lock').length);
   assert.equal(full.length - houseSteps('fort', at, 1, { tier: 2, lock: true, flaw: 2 }).length, 2);   // по одной стене в доме и в сотах
+});
+
+test('Новые детали в домах ботов: треугольные соты, люк, крыша на полстены, перила, ступени и железо у Сердца', () => {
+  const at = { x: 0, z: 0, r: 0.4 }, build = (name, more) => houseSteps(name, at, 1, { tier: 3, ...more }), has = (name, t) => build(name).filter((s) => s.p?.t === t).length;
+  assert.ok(has('star', 'tfnd') >= 5 && has('star', 'tfnd') === has('star', 'tfloor'));
+  assert.ok(has('villa', 'hatch') === 1 && !has('villa', 'stairs') && has('villa', 'low') >= 4);
+  assert.ok(has('cottage', 'half') === 8 && has('cottage', 'steps') === 1);
+  const iron = build('quad').filter((s) => s.g === B.METAL);
+  assert.ok(iron.length >= 5 && iron.every((s) => B.isWall(s.on.t)));
+  assert.equal(houseSteps('quad', at, 1, { tier: 2 }).filter((s) => s.g === B.METAL).length, 0);
+});
+
+for (const metal of [0, 20]) test(`Бот сам добывает железо и обшивает им стены у Сердца, в начале железа ${metal}`, () => {
+  const g = game([{ id: 'bot:zed', name: 'Зед', color: 1, trait: 'builder' }]), bots = g.start(), b = bots.list[0], H = b.home;
+  // дом уже готов, кроме железа
+  for (const s of H.steps) if (s.stage < 5) { const p = s.p; if (p) assert.ok(bots.act(b, { type: 'bPlace', p }), p.t); else assert.ok(bots.apply(b, s), JSON.stringify(s)); }
+  b.inv = { log: 400, stone: 400, metal };
+  let done = 0, dug = 0;
+  for (let k = 0; k < 90 && !(done && dug); k++) { g.live(bots, 60); dug = Math.max(dug, bots.total(b, 'iron_ore')); done = g.world.auth.base.pieces.filter((p) => p.g === B.METAL).length; assert.ok(!(b.inv.metal < 0)); }
+  assert.ok(done, `железа ${bots.total(b, 'metal')}, руды ${bots.total(b, 'iron_ore')}, ${b.doing}, ${b.aim}`);
+  assert.ok(dug, 'за рудой не ходил: железо только из бочек');
 });
 
 test('Команда живёт в одном доме, чужие дома далеко, на дом тратят, только когда есть запас', () => {
@@ -154,7 +175,7 @@ test('Команда живёт в одном доме, чужие дома да
   const stock = (b, id) => b.home.mates.reduce((n, m) => n + (m === b ? 0 : m.inv[id] || 0), bots.total(b, id));
   bots.apply = (b, s) => {
     const c = stepCost(s);
-    if (s.stage > 0) { late++; for (const id in c) assert.ok(stock(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${stock(b, id)}`); }
+    if (s.stage > 0) { late++; for (const id in c) if (id !== 'metal') assert.ok(stock(b, id) - c[id] >= 20 * b.home.mates.length, `${b.name}: этап ${s.stage}, ${id} ${stock(b, id)}`); }
     return apply(b, s);
   };
   // поиск пути делят по времени процессора: на занятой машине боты строят позже, поэтому ждём до 80 минут игры
@@ -305,6 +326,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   // рейд, пока хозяин не мешает
   bots.siege = () => {}; v.home.pause = 1e15;
   bots.quit(v, (function* () { for (;;) yield; })());   // хозяин стоит: идя домой, он сам открыл бы двери грабителям
+  const doors = () => bots.near(v).filter((p) => p.by === v.home.id && p.t === 'doorway' && p.door).length, whole = doors();
   const before = sum(), P = bots.prize(a, v.home.id);
   assert.ok(P.loot > 20);
   bots.place(a, ...P.out); bots.quit(a, (function* () {})());
@@ -315,8 +337,8 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   assert.ok(R.taken > 0, 'ничего не унесли');
   assert.equal(before - sum(), R.taken);
   assert.ok(!bots.banded());
-  const doors = () => bots.near(v).filter((p) => p.by === v.home.id && p.t === 'doorway' && p.door).length, broken = doors();
-  assert.ok(broken < v.home.entry.way.length);
+  const broken = doors();
+  assert.ok(broken < whole, 'грабители не выбили ни одной двери');
   // хозяин ставит двери обратно и чинит побитое
   bots.quit(v, (function* () {})());
   bots.siege = siege; v.home.pause = 0; v.inv.log += 60; v.inv.stone += 60;
