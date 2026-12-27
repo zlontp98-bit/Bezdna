@@ -28,7 +28,7 @@ function seeded(s) {
   return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const { pieceSolids } = await import('../game/src/base.js');
-const { removeSolid } = await import('../game/src/solids.js');
+const { removeSolid, wallBetween } = await import('../game/src/solids.js');
 const { Temple } = await import('../game/src/temple.js');
 
 const data = new Map(), clock = { t: 1.8e12 }, store = { get: (k, d) => (data.has(k) ? JSON.parse(data.get(k)) : d), set: (k, v) => data.set(k, JSON.stringify(v)) };
@@ -92,5 +92,30 @@ test('Боты ходят в храм за бочками на первый и �
     let there = false, back = false;
     const r = live(b, (function* () { there = yield* bots.go(b, t.x, t.z, 1.5, t.y); back = yield* bots.go(b, UW.CX + 70, UW.CZ + 10, 2); })(), 200);
     assert.ok(r.done && there && back, `бочка ${t.i}: дошёл ${there}, вернулся ${back}`);
+  }
+});
+
+test('Вдали от игрока бот тоже не проходит сквозь стены, а закрытую дверь своего дома открывает', () => {
+  const far = (b, job, sec) => {
+    let done = false, crossed = 0;
+    bots.quit(b, (function* () { yield* job; done = true; yield* bots.wait(1e9); })());
+    player.pos.set(UW.CX, UW.Y0 + 300, UW.CZ);
+    for (let s = 0; s < sec * 30 && !done; s++) {
+      const p = b.av.pos, [x, y, z] = [p.x, p.y, p.z];
+      clock.t += 1000 / 30; b.hp = 100; bots.budget = 1e9;
+      bots.step(b);
+      const w = wallBetween(x, y, z, p.x, p.y, p.z);
+      if (w?.base && Math.min(w.hx, w.hz) < 0.2 && w.top > y + 1.3) crossed++;
+    }
+    return { done, crossed };
+  };
+  for (const H of bots.bases) {
+    const b = H.mates[0], room = bots.indoors(b).way.at(-1).to, [x, z] = [H.spot.x + 14 * Math.sin(H.spot.r), H.spot.z + 14 * Math.cos(H.spot.r)];
+    bots.place(b, ...bots.porch(b));
+    const r = far(b, bots.trek(b, [bots.porch(b), room], true), 40);
+    assert.ok(r.done && !r.crossed, `${H.house}: ${JSON.stringify(r)}`);
+    bots.place(b, ...room);
+    const q = far(b, bots.walk(b, x, z, 6), 60);
+    assert.ok(q.done && !q.crossed && !bots.within(b), `${H.house}: из дома ${JSON.stringify(q)}`);
   }
 });
