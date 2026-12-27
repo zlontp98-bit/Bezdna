@@ -364,6 +364,7 @@ async function build() {
     const field = new Pickups(scene, 'cotton', plan.cotton, cottonShape, player, inv, world, toast);
     field.mesh.layers.set(VALLEY_LAYER);
     cotton.push(field);
+    beasts.covered = (o) => base.covers(o);
     beasts.settle('valley');
   };
   bombs = new Bombs({ scene: travelers, player, inv, world, toast, spiders, beasts, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by) : hurtable() && (vitals.hurt(n, 'bomb'), true) });
