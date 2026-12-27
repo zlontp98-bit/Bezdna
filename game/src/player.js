@@ -543,6 +543,11 @@ export class Player {
       for (const far of p.y < -165 ? MANTLE_FAR : MANTLE_NEAR) {
         const tx = p.x + ux * (d + far), tz = p.z + uz * (d + far), ty = this.G(tx, tz), up = ty - p.y;
         if (up < MANTLE_MIN || up > MANTLE_MAX) return false;
+        // над уступом камень (следующий ряд стены, балка) или потолок ниже уступа — туда не пролезть:
+        // раньше герой перелезал внутрь камня, и его отбрасывало на несколько метров вниз
+        if (groundAt(tx, tz, ty) >= ty + 0.6) return false;
+        this.G(p.x, p.z);
+        if (ceiling < ty + 0.1) return false;
         this.N(tx, tz, this._n2, 0.35);
         if (this._n2.y < 0.75) continue;                              // тут не ровно
         if (Math.abs(this.G(tx + ux * 0.4, tz + uz * 0.4) - ty) > 0.5) continue; // там обрыв или шип

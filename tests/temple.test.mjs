@@ -275,3 +275,64 @@ test('Ключ храма выпадает из бочек изредка и н�
   assert.deepEqual(salvageLoot(0, 0.5, KEY_CHANCE), salvageLoot(0, 0.5));
   assert.ok(!('temple_key' in salvageLoot(0, 0.5)));
 });
+
+test('Всё каменное в храме твёрдое: арки, окна, основания и верх колонн, статуи, ствол и корни', () => {
+  const spots = {
+    'арка двора': [-14.9, 5.4, -16.9],
+    'подоконник': [-20, 1.2, -31.4],
+    'угол окна': [-21.4, 5, -31.4],
+    'основание колонны': [-15.75, 0.2, -16.9],
+    'верх колонны': [-15.75, 6.2, -16.9],
+    'основание столба': [-24.75, 0.2, -24],
+    'верх столба': [-24.75, 6.1, -24],
+    'карниз двора': [-15.8, 6.3, -12],
+    'край цоколя': [-30, -0.3, -32.3],
+    'голень стража': [41.6, 0.1, -14.5],
+    'голова стража': [38.5, 5.5, -13.4],
+    'упавшая голова': [44.5, -1, 10.9],
+    'основание обелиска': [11.4, 0.25, 4.7],
+    'ствол дерева': [19.7, 7.2, 20.5],
+    'ветка дерева': [20.8, 10.9, 21.2],
+    'балка над входом': [32.1, 13.5, 0],
+  };
+  for (const [name, [x, y, z]] of Object.entries(spots)) assert.ok(solidAt(UW.CX + x, floor + y, UW.CZ + z, 0, true), name);
+});
+
+test('Герой бегает и прыгает по храму наугад и не оказывается в камне или под полом', () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const starts = [
+    [20, 0, 0],
+    [-20, 0, 12],
+    [12, 0, -20],
+    [20, 7, -12],
+    [-12, 7, 20],
+    [12, 7, 26],
+    [21, 14, -3],
+    [-20, 14, 20],
+  ];
+  for (let run = 0; run < 48; run++) {
+    const [x, y, z] = starts[run % starts.length];
+    reset(UW.CX + x, floor + y, UW.CZ + z);
+    let yaw = rnd() * 6.28,
+      jump = false,
+      stuck = 0;
+    for (let i = 0; i < 400; i++) {
+      if (i % 18 === 0) {
+        if (rnd() < 0.5) yaw = rnd() * 6.28;
+        jump = rnd() < 0.5;
+      }
+      const old = p.clone();
+      player.hp = player.st = 100;
+      tick({ my: 1, sprint: run % 2 === 0, jump: jump && i % 18 < 2 }, yaw);
+      const dx = p.x - UW.CX,
+        dz = p.z - UW.CZ,
+        at = JSON.stringify({ run, i, at: [dx, p.y - floor, dz] });
+      if (Math.max(Math.abs(dx), Math.abs(dz)) > 36) break;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) < 31.4) assert.ok(p.y > floor - 0.4, 'под полом ' + at);
+      assert.ok(p.distanceTo(old) < 2, 'рывок ' + at);
+      stuck = !player.mantle && solidAt(p.x, p.y + 0.9, p.z, -0.05, true) ? stuck + 1 : 0;
+      assert.ok(stuck < 3, 'в камне ' + at);
+    }
+  }
+});
