@@ -213,25 +213,6 @@ export const Fights = {
     if (!uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1)) yield* this.rescue(b);
     else yield* this.leave(b);
   },
-  // Стоит внутри своего дома — выходит, открывая двери
-  *leave(b) {
-    const { way, ok, out: n, heart } = this.indoors(b), p = b.av.pos;
-    if (!ok || Math.abs(p.y - heart.y) > 0.8) return;
-    let k = -1, bd = 1.9;
-    way.forEach((w, i) => { const d = Math.hypot(w.to[0] - p.x, w.to[2] - p.z); if (d < bd) { bd = d; k = i; } });
-    if (k < 0) return;
-    const d0 = way[0].door, out = [d0.x + n[0] * 1.9, 0, d0.z + n[1] * 1.9];
-    out[1] = uwGround(out[0], out[2]);
-    b.indoor = true;
-    try {
-      for (; k >= 0; k--) {
-        const q = way[k].door;
-        yield* this.door(b, q, true);
-        if (!(yield* this.trek(b, [[q.x, q.y, q.z], k ? way[k - 1].to : out], true))) break;
-        yield* this.door(b, q, false);
-      }
-    } finally { b.indoor = false; }
-  },
   // Посидеть дома; зовёт своих, и тогда дома сразу двое
   *homey(b) {
     const H = b.home;

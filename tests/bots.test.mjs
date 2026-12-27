@@ -4,7 +4,7 @@ import * as T from '../game/vendor/three.min.js';
 
 globalThis.location = { search: '', hash: '' };
 globalThis.Image = class {};
-const { UW, uwSpace, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
+const { UW, uwSpace, uwInside, uwGround, uwCanBuild, buildUnderworld } = await import('../game/src/underworld.js');
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { groveLayout, registerGrove } = await import('../game/src/grove.js');
 const { planValley } = await import('../game/src/valley-trees.js');
@@ -289,7 +289,7 @@ test('Рейд: свои идут вместе, вещи не теряются, 
   a.raidAt = 0; bots.raids = false; assert.equal(bots.mayScout(a), false);
   a.raidAt = 1e15; bots.raids = true;
   // рейд, пока хозяин не мешает
-  bots.siege = () => {};
+  bots.siege = () => {}; v.home.pause = 1e15;
   const before = sum(), P = bots.prize(a, v.home.id);
   assert.ok(P.loot > 20);
   bots.place(a, ...P.out); bots.quit(a, (function* () {})());
@@ -351,7 +351,7 @@ test('Взрывчатка: бот делает заряд из накоплен
   pal.inv.charge = 1;
   const slow = bots.prize(a, v.home.id, 0), P = bots.prize(a, v.home.id, 3);
   assert.ok(P.hits < slow.hits && P.steps.some((s) => s.boom));
-  bots.siege = () => {};
+  bots.siege = () => {}; v.home.pause = 1e15;
   for (const b of [a, pal]) { bots.quit(b, (function* () {})()); bots.place(b, ...P.out); b.hp = 100; b.gone = b.hidden = b.indoor = false; }
   const R = bots.muster(a, { id: v.home.id, name: v.home.name });
   let near = 1e9;   // ближе всего к заряду в момент взрыва
@@ -363,4 +363,58 @@ test('Взрывчатка: бот делает заряд из накоплен
   const [x, y, z] = bots.porch(w);
   g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(5.5);
   assert.ok(Math.hypot(w.av.pos.x - x - 1, w.av.pos.z - z) > 5.5);
+});
+
+test('Спальники: места в каждом доме не мешают Сердцу, сундукам и друг другу', async () => {
+  const { bedSpots } = await import('../game/src/bots/bed.js');
+  const team = { hall: 3, manor: 3, keep: 3, fort: 3, post: 2 };
+  // углы и середины краёв лежащего спальника
+  const box = ([x, , z, yaw]) => { const out = []; for (const a of [-0.4, 0, 0.4]) for (const b of [-0.85, -0.4, 0, 0.4, 0.85]) { const [u, v] = B.rot(a, b, yaw); out.push([x + u, z + v]); } return out; };
+  const within = (q, [x, z], hx = 0.42, hz = 0.9) => { const [u, v] = B.rot(x - q[0], z - q[2], -q[3]); return Math.abs(u) < hx && Math.abs(v) < hz; };
+  for (const name in PLANS) for (const mirror of [false, true]) {
+    const at = { x: 3, z: 7, r: 0.5 }, spots = bedSpots(name, at, 1, mirror).slice(0, team[name] || 1), E = entry(name, at, 1, mirror);
+    assert.equal(spots.length, team[name] || 1, name);
+    const floors = houseSteps(name, at, 1, { mirror }).filter((s) => s.p?.t === 'fnd' && s.stage === 0).map((s) => s.p);
+    spots.forEach((s, i) => {
+      for (const q of box(s)) assert.ok(floors.some((f) => within([f.x, 0, f.z, f.r], q, 1.5, 1.5)), name + ': торчит из дома');
+      assert.ok(!box(s).some((q) => within([E.heart.x, 0, E.heart.z, E.heart.r], q, 0.43, 0.43)), name + ': на Сердце');
+      for (const b of E.box) assert.ok(!within(s, [b[0], b[2]], 0.7, 1.2), name + ': у сундука');
+      for (const o of spots.slice(0, i)) assert.ok(!box(s).some((q) => within(o, q)), name + ': друг на друге');
+    });
+  }
+});
+
+test('Бот стелет спальник дома и возрождается на нём, а если сломать — где-то у луча', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), b = bots.list.find((c) => c.name === 'Рысь'), live = (s) => g.live(bots, s);
+  bots.pace = 50; g.player.pos.set(UW.CX, 900, UW.CZ);
+  for (const c of bots.list) c.truce = c.raidAt = 1e15;
+  // дома ещё нет
+  bots.place(b, ...bots.porch(b)); b.hp = 1; bots.wound(b, 50, bots.hero); live(26);
+  assert.equal(b.woke, 'у луча'); assert.ok(b.hp > 0);
+  bots.grow(b.home, 400);
+  for (const o of [...g.world.auth.camp.objects]) if (o.kind === 'bedroll') g.world.auth.camp.objects.splice(g.world.auth.camp.objects.indexOf(o), 1);
+  // стелет сам, из своего
+  b.inv = { log: 60, stone: 60, cotton: 60 }; b.gone = b.hidden = b.indoor = false; bots.place(b, ...bots.porch(b));
+  assert.ok(bots.wantsBed(b));
+  bots.quit(b, bots.nest(b)); live(40);
+  const bed = bots.bed(b);
+  assert.ok(bed && bed.who === 'Рысь'); assert.ok(b.inv.log < 60 || b.inv.cotton < 60);
+  assert.ok(!b.indoor, 'вышел на улицу');
+  // погиб — очнулся на спальнике и вышел через двери
+  const die = () => { b.hp = 1; bots.wound(b, 50, bots.hero); live(24.6); };
+  bots.place(b, ...bots.wild(b)); die();
+  assert.equal(b.woke, 'дома');
+  assert.ok(bed.until > g.world.now());
+  live(25);
+  assert.ok(!b.indoor && Math.hypot(b.av.pos.x - bed.x, b.av.pos.z - bed.z) > 2.5);
+  // свой не ломают, чужой — за несколько ударов
+  g.clock.t += 120000;
+  const hit = () => g.world.send({ type: 'camp', op: 'hit', id: bed.id, tool: 'axe' });
+  for (let k = 0; k < 3; k++) hit();
+  assert.equal(bots.bed(b), bed); hit();
+  assert.equal(bots.bed(b), undefined);
+  assert.ok(!bots.wantsBed(b), 'новый стелет не сразу');
+  b.gone = b.hidden = false; die();
+  assert.equal(b.woke, 'у луча');
+  assert.ok(uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1));
 });

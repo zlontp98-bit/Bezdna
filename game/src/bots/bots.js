@@ -16,6 +16,7 @@ import { Nav } from './nav.js';
 import { ITEMS, HOT, BAG } from '../inventory.js';
 import { Fights } from './fight.js';
 import { Raids } from './raid.js';
+import { Beds, ANEW } from './bed.js';
 import { Diary } from './diary.js';
 import { deepPath, deepKey } from './deepnav.js';
 import * as LIFT from '../lift-plan.js';
@@ -85,9 +86,9 @@ export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
 export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
-  // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, crack(номер) — бочка дрожит от удара
-  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
-    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, crack, shake, raids, rnd });
+  // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, cotton() — кусты хлопка в долине, crack(номер) — бочка дрожит от удара
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
+    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, crack, shake, raids, rnd });
     // игрок глазами ботов: hurt(урон), dead(), hp()
     this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
@@ -217,6 +218,13 @@ export class Bots {
     if (ev.type === 'bRemoved') for (const id of ev.ids) {
       const w = this.where.get(id);
       if (w) { this.nav.forget(w.x, w.z); this.where.delete(id); }
+    }
+    // спальник сломали: хозяин стелет новый не сразу, а дом защищают
+    if (this.list && ev.type === 'camp' && ev.op === 'hit' && ev.obj?.kind === 'bedroll') {
+      const H = this.bases.find((c) => c.id === ev.obj.by), foe = this.actor || (ev.by === this.world.me ? this.hero : null);
+      const own = ev.gone && H?.mates.find((m) => m.name === ev.obj.who);
+      if (own) own.bedAt = this.world.now() + ANEW;
+      if (H && foe && foe.home !== H) this.siege(H, foe);
     }
     // решение по дому приходит на имя дома, а платит и получает тот, кто делал
     const b = this.actor || this.list?.find((c) => c.id === ev.by);
@@ -435,7 +443,7 @@ export class Bots {
   boxes(b) { return this.world.auth.camp.objects.filter((o) => o.kind === 'stash' && o.by === b.home.id); }
   // сколько всего: в рюкзаке и в сундуках. Сундук общий: игрок обчистил — придётся копить заново
   total(b, id) { return (b.inv[id] || 0) + this.boxes(b).reduce((n, o) => n + o.slots.reduce((m, s) => m + (s?.id === id ? s.n : 0), 0), 0); }
-  camp(b, ev) { b.reply = null; this.send(b, { type: 'camp', ...ev }, ev.obj?.kind === 'stash' || ev.op === 'fold' ? b.home.id : b.id); return b.reply; }
+  camp(b, ev) { b.reply = null; this.send(b, { type: 'camp', ...ev }, ['stash', 'bedroll'].includes(ev.obj?.kind) || ev.op === 'fold' ? b.home.id : b.id); return b.reply; }
   // Как войти: двери по порядку снаружи внутрь (соты могли ещё не вырасти) и готов ли дом
   indoors(b) {
     const E = b.home.entry, all = this.near(b), way = E.way.filter((w) => !w.gate || findPiece(all, w.door));
@@ -582,6 +590,7 @@ export class Bots {
       if (b.invite > now) { b.invite = 0; yield* this.homey(b); continue; }
       if (this.mayScout(b)) { yield* this.scout(b); continue; }
       if (yield* this.mend(b)) continue;
+      if (this.wantsBed(b) && (yield* this.nest(b))) continue;
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
@@ -995,7 +1004,7 @@ export class Bots {
     b.doing = 'спускается с гор';
     for (i--; i >= 0; i--) if (!(yield* leg(pts[i]))) return;   // дальше разберётся сам: пойдёт по делам или домой
   }
-  // Погиб: полежал, рюкзак остался на месте, очнулся дома и бежит за рюкзаком
+  // Погиб: полежал, рюкзак остался на месте, очнулся на спальнике (или где придётся) и бежит за рюкзаком
   *fallen(b) {
     const { slain, killer } = b;
     if (!slain) this.diary.note('dead', b);
@@ -1005,9 +1014,10 @@ export class Bots {
     yield* this.wait(2.5, 'лежит');
     b.gone = true;
     yield* this.wait(slain ? 20 : 8, 'лежит');
-    this.place(b, ...this.porch(b));
+    const home = yield* this.rise(b);
     b.hp = 100; b.gone = b.hidden = false;
     yield* this.wait(1);
+    if (home) yield* this.leave(b);
     // у рюкзака стоит победитель — трусливый за ним не пойдёт
     const o = this.pack(b);
     if (!killer || b.T.brave > 0.5 || !o || dist(killer.av.pos, o) > 18) yield* this.recover(b);
@@ -1033,6 +1043,12 @@ export class Bots {
     }
     if (!this.indoors(b).ok) return;
     this.putBox(b); if (b.inv.log > 60) this.putBox(b);
+    if (n) for (const m of H.mates) if (!this.bed(m)) {   // и спальники постелили; хлопок за это время собрали сами
+      const cost = RULES.recipes.bedroll.cost, own = m.inv;
+      if (cost.log > b.inv.log) break;
+      m.inv = { ...cost }; const done = this.makeBed(m); m.inv = own;
+      if (done && cost.log) b.inv.log -= cost.log;
+    }
     for (const id of Object.keys(b.inv)) if (!KEEP.has(id)) for (let left = 0; !left && Object.hasOwn(ITEMS, id) && b.inv[id] > 0 && this.boxes(b).length;) left = this.put(b, id, Math.min(ITEMS[id].max, b.inv[id]));
   }
   step(b) {
@@ -1154,4 +1170,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids);
+Object.assign(Bots.prototype, Fights, Raids, Beds);
