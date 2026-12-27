@@ -4,7 +4,8 @@
 import * as LIFT from './lift-plan.js';
 import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
-import { UW, JX, uwGround, uwInside } from './underworld.js';
+import { UW, JX, uwGround, uwInside, lakeLevel } from './underworld.js';
+import { LAKE } from './valley-plan.js';
 import { onTap } from './inventory.js';
 import { fbm } from './noise.js';
 
@@ -274,6 +275,7 @@ export class GameMap {
     return (this.imgs.vall = relief(L, 400, hAt, (x, z, h) => {
       const ly = h - UW.Y0, d = Math.hypot(x - UW.CX, z - UW.CZ);
       if (d < 16) return [236, 226, 176, 1];
+      if (h < lakeLevel(x, z)) return [72, 132, 172, 1];
       if (uwGround(x, z) == null) { const k = clamp01((ly - 200) / 90); return [mix(108, 150, k), mix(100, 142, k), mix(92, 128, k)]; }
       if (ly < 10) { const n = fbm(x * 0.02, z * 0.02 + 5, 3); return [104 + n * 14, 156 + n * 12, 92]; }
       if (ly < 45) { const k = (ly - 10) / 35; return [mix(126, 168, k), mix(156, 160, k), mix(100, 128, k)]; }
@@ -344,7 +346,7 @@ export class GameMap {
   }
   places(lvl) {
     if (lvl === 'surf') return [[0, 0, 'Шахта · озеро'], [W.CRAG.x, W.CRAG.z + 10, 'Утёс'], ...SOURCES.map((s) => [s.x, s.z, 'Исток ручья'])];
-    if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч']];
+    if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч'], [UW.CX + LAKE.x, UW.CZ + LAKE.z, 'Озеро']];
     return [];
   }
 
