@@ -366,12 +366,8 @@ export function buildHands() {
         // рука не длиннее руки: если зацепка дальше (стена далеко, узкая щель, камера отъехала) —
         // кисть останавливается на вытянутой руке, а не тянется к стене «сосиской»
         _y.set(.2 * (i === 0 ? -1 : 1), -.34, .02);
-        // на лиане видно предплечье от кулака до локтя: оно висит вниз и чуть наружу
-        if (player.ride) {
-          _x.set((i ? 1 : -1) * -player.ride.dz * .1, -.33, (i ? 1 : -1) * player.ride.dx * .1);
-          _x.x -= player.ride.dx * .05; _x.z -= player.ride.dz * .05;
-          _y.copy(_x.applyQuaternion(_qi)).add(h.hand.position);
-        }
+        // на лиане руки подняты: плечи ниже кадра, предплечье уходит за его край, а не обрывается на виду
+        if (player.ride && inWorld[i]) _y.set(.3 * (i === 0 ? -1 : 1), -.62, -.12);
         _x.copy(h.hand.position).sub(_y);
         if (!player.ride && _x.length() > REACH) { h.hand.position.copy(_y).addScaledVector(_x.normalize(), REACH); h.pos.copy(h.hand.position); }
         h.c += (wcurl[i] - h.c) * kc;
