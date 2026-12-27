@@ -8,10 +8,10 @@ const { UW, buildUnderworld, generateUnderworld, uwSpace } = await import('../ga
 const data = generateUnderworld();
 buildUnderworld(new T.Scene(), data);
 test('Под каждым видимым верхом глыбы есть опора', () => {
-  const P = data.parts.find((q) => q.kind === 'rock').attrs.position;
   let n = 0;
   const holes = [];
-  for (let i = 0; i < P.length; i += 9 * 7) {
+  // горы разрезаны на квадраты — проверяем все
+  for (const { attrs: { position: P } } of data.parts.filter((q) => q.kind === 'rock')) for (let i = 0; i < P.length; i += 9 * 7) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = P.subarray(i, i + 9);
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (ny < 0.6 * Math.hypot(nx, ny, nz)) continue;   // пологий верх, лицом вверх

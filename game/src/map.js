@@ -92,7 +92,7 @@ export class GameMap {
   buildDom(hud) {
     const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
     this.btn = $('<button id="mapBtn" class="glass" aria-label="Карта">🗺️</button>');
-    this.comp = $('<div id="compass"><div class="cIn"></div><i class="cMid"></i></div>');
+    this.comp = $('<div id="compass"><div class="cIn cScale"></div><div class="cIn"></div><i class="cMid"></i></div>');
     this.view = $(`<section id="mapView" hidden>
       <div class="mapTabs"></div>
       <div class="mapFrame"><canvas></canvas>
@@ -101,7 +101,7 @@ export class GameMap {
       <div class="mapSide"></div>
       <button class="mapClose" aria-label="Закрыть карту">✕</button></section>`);
     hud.append(this.btn, this.comp, this.view);
-    this.cIn = this.comp.querySelector('.cIn');
+    [this.cScale, this.cIn] = this.comp.querySelectorAll('.cIn');
     this.cv = this.view.querySelector('canvas');
     this.frame = this.view.querySelector('.mapFrame');
     this.side = this.view.querySelector('.mapSide');
@@ -470,41 +470,55 @@ export class GameMap {
   compass(yaw, show) {
     if (this.comp.hidden === show) this.comp.hidden = !show;
     if (!show) return;
-    const p = this.player.pos, FOV = Math.PI * 0.7, w = this.comp.clientWidth || 300;
+    const p = this.player.pos, FOV = Math.PI * 0.7;
+    // ширину спрашиваем у страницы один раз (и после поворота экрана): в каждом кадре это лишний пересчёт разметки
+    if (this.cW !== innerWidth) { this.cW = innerWidth; this.cw = this.comp.clientWidth || 300; this.buildScale(this.cw / FOV); }
+    const w = this.cw;
+    // риски и цифры лежат на одной ленте — двигаем её целиком, а не каждую отдельно
+    const turn = `translateX(${(w / 2 + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * w / FOV).toFixed(1)}px)`;
+    if (turn !== this.cTurn) this.cScale.style.transform = this.cTurn = turn;
     const items = [];
-    // риски каждые 15°, над ними цифры (градусы по часовой от севера, как в Rust); на севере — жёлтая «С»
-    for (let k = 0; k < 24; k++) {
-      const a = k * Math.PI / 12, deg = (360 - k * 15) % 360;
-      items.push({ a, html: `<span class="cT${k % 3 ? '' : ' big'}"></span>`, key: 't' + k });
-      items.push({ a, html: deg ? `<span class="cDeg${k % 6 ? '' : ' big'}">${deg}</span>` : '<span class="cN">С</span>', key: 'g' + k });
-    }
     const near = (x, y, z, icon, key, col) => {
       const dx = x - p.x, dz = z - p.z, dist = Math.round(Math.hypot(dx, dz)), dy = y - p.y;
       if (dist < 3 && Math.abs(dy) < 3) return;
       const arrow = dy < -8 ? '↓' : dy > 8 ? '↑' : '';
-      const d = dist >= 1000 ? (dist / 1000).toFixed(1) + ' км' : dist + ' м';
-      items.push({ a: Math.atan2(-dx, -dz), html: `<span class="cMark"><i style="background:${col}">${icon}</i><small>${d}${arrow ? ' ' + arrow : ''}</small></span>`, key: key + dist + arrow, mark: true, col, icon });
+      items.push({ a: Math.atan2(-dx, -dz), dist, arrow, key, col, icon });
     };
-    for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic + '|', COLORS[m.c]);
+    for (const m of this.marks) near(m.x, m.y ?? this.groundY(m.lvl, m.x, m.z), m.z, ICONS[m.ic], 'm' + m.id + m.c + m.ic, COLORS[m.c]);
     // шаги противников рядом (footsteps.js): значок с той стороны, где идут; ярче — ближе
-    for (const h of this.heard || []) items.push({ a: h.a, html: STEP, key: 's' + h.id, mark: true, step: true, k: h.k, col: '#0000', icon: STEP_ICON });
-    const html = [], pos = [];
+    for (const h of this.heard || []) items.push({ a: h.a, key: 's' + h.id, step: true, k: h.k });
+    let sig = '';
     for (const it of items) {
       let b = it.a - yaw; b = Math.atan2(Math.sin(b), Math.cos(b));
-      const x = -b / (FOV / 2), off = Math.abs(x) > 0.78;
-      if (off && !it.mark) continue;
-      // метка за краем — маленький значок у края полоски
-      html.push(it.key + (off ? (x < 0 ? '<' : '>') : ''));
-      pos.push([off ? { html: it.step ? STEP : `<span class="cMark cEdge"><i style="background:${it.col}">${it.icon}</i></span>` } : it, (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w, '-50%', it.step ? it.k : 1]);
+      const x = -b / (FOV / 2);
+      it.off = Math.abs(x) > 0.78;   // метка за краем — маленький значок у края полоски
+      it.x = (0.5 + Math.max(-0.78, Math.min(0.78, x)) * 0.5) * w;
+      sig += it.key + (it.off ? '>' : '') + '|';
     }
-    const sig = html.join('|');
-    if (sig !== this.cSig) { this.cSig = sig; this.cIn.innerHTML = pos.map(([it]) => it.html).join(''); }
-    const kids = this.cIn.children;
-    for (let i = 0; i < pos.length; i++) {
-      const el = kids[i]; if (!el) break;
-      el.style.transform = `translateX(${pos[i][1].toFixed(1)}px) translateX(${pos[i][2]})`;
-      if (pos[i][3] !== 1) el.style.opacity = pos[i][3].toFixed(2);
+    if (sig !== this.cSig) {
+      this.cSig = sig;
+      this.cIn.innerHTML = items.map((it) => it.step ? STEP : `<span class="cMark${it.off ? ' cEdge' : ''}"><i style="background:${it.col}">${it.icon}</i>${it.off ? '' : '<small></small>'}</span>`).join('');
+      this.cKids = [...this.cIn.children].map((el) => ({ el, small: el.querySelector('small') }));
     }
+    items.forEach((it, i) => {
+      const kid = this.cKids[i], tr = `translateX(${it.x.toFixed(1)}px) translateX(-50%)`;
+      if (tr !== kid.tr) kid.el.style.transform = kid.tr = tr;
+      if (it.step) { const o = it.k.toFixed(2); if (o !== kid.o) kid.el.style.opacity = kid.o = o; }
+      else if (kid.small) {
+        const d = (it.dist >= 1000 ? (it.dist / 1000).toFixed(1) + ' км' : it.dist + ' м') + (it.arrow && ' ' + it.arrow);
+        if (d !== kid.d) kid.small.textContent = kid.d = d;
+      }
+    });
+  }
+  // риски каждые 15°, над ними цифры (градусы по часовой от севера, как в Rust); на севере — жёлтая «С».
+  // Лента длиннее круга на видимую часть, чтобы за севером и югом шкала продолжалась.
+  buildScale(px) {
+    let html = '';
+    for (let k = -18; k <= 18; k++) {
+      const deg = (720 - k * 15) % 360, at = `style="transform:translateX(${(-k * Math.PI / 12 * px).toFixed(1)}px) translateX(-50%)"`;
+      html += `<span class="cT${k % 3 ? '' : ' big'}" ${at}></span>` + (deg ? `<span class="cDeg${k % 6 ? '' : ' big'}" ${at}>${deg}</span>` : `<span class="cN" ${at}>С</span>`);
+    }
+    this.cScale.innerHTML = html;
   }
 }
 

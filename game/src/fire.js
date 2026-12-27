@@ -4,7 +4,7 @@ import { FIRES, heat, radius } from './build/fire.js';
 import { groundAt, solidAt } from './solids.js';
 import { sight } from './bots/fight.js';
 import { LITE } from './shaders.js';
-import { fireSound } from './audio-engine.js';
+import { audible, fireSound } from './audio-engine.js';
 
 // Огонь на экране: языки пламени, струя огнемёта, свечение и ожоги. Где горит и что сгорит, решает мир (build/fire.js).
 // Для телефона всё пламя — одна сетка с копиями (один вызов отрисовки) и ещё одна для свечения, без источников света.
@@ -135,7 +135,7 @@ export class Fires {
       m.count = c; m.visible = c > 0;
       if (c) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
     }
-    fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 ? 0.4 : 0);
+    if (audible()) fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 ? 0.4 : 0);
   }
   harm(now) {
     if (!this.live.size) return;

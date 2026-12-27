@@ -137,10 +137,21 @@ export const audible = () => !!ctx && ctx.state === 'running' && on && !document
 export const audioTime = () => ctx.currentTime;
 
 function resume() {
-  if (ctx && on && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
+  // Состояние не проверяем: если игру свернули и тут же открыли, контекст ещё «running», но уже засыпает.
+  if (ctx && on && !document.hidden) ctx.resume().catch(() => {});
 }
 function sleep() {
   if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+}
+// После сворачивания звук иногда числится включённым, а его часы стоят: тогда звуки копятся и молчат. Перезапускаем.
+let clockT = 0;
+function checkClock() {
+  clearTimeout(clockT);
+  clockT = setTimeout(() => {
+    if (!audible()) return;
+    const t = ctx.currentTime;
+    clockT = setTimeout(() => { if (audible() && ctx.currentTime === t) ctx.suspend().then(resume).catch(() => {}); }, 700);
+  }, 800);
 }
 export function initSound(st) {
   store = st;
@@ -151,7 +162,7 @@ export function initSound(st) {
   }
   for (const ev of ['pointerdown', 'keydown', 'touchend'])
     addEventListener(ev, unlockSound, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : resume()));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sleep(); else { resume(); checkClock(); } });
   addEventListener('pagehide', sleep);
   addEventListener('pageshow', resume);
   // Android WebView разрешает старт сразу. Браузер может оставить контекст
