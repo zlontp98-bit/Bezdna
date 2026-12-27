@@ -22,7 +22,7 @@ function run(n, name, inside) {
   for (let i = 0; i < 5; i++) rnd();
   const h = HIGH[n % 10], dt = [1 / 60, 1 / 30, 1 / 20, 1 / 10][(n / 10 | 0) % 4], turn = n % 3 ? rnd() * 6.28 : 0, [t, more] = FRONT[name];
   const at = (t, x, y, z, r = 0, more = {}) => { const [dx, dz] = B.rot(x, z, turn); return { id: t + x + y + z, t, g: 1, x: dx, y: Y + y, z: dz, r: r + turn, ...more }; };
-  const house = [at('fnd', 0, h, 0), at('wall', 0, h, 1.5), at('wall', 1.5, h, 0, Q), at('wall', -1.5, h, 0, Q), at(t, 0, h, -1.5, 0, more), at('floor', 0, h + 3, 0)];
+  const house = [at('fnd', 0, h, 0), at('wall', 0, h, 1.5), at('wall', 1.5, h, 0, Q), at('wall', -1.5, h, 0, Q), at(t, 0, h, -1.5, 0, more), n % 4 === 3 ? at('hatch', 0, h + 3, 0, 0, { door: { open: false } }) : at('floor', 0, h + 3, 0)];
   const solids = house.flatMap((p) => { const l = pieceSolids(p, ground); for (const s of l) s.base = true; return l; });
   const floor = inside ? h : 0, chests = [];
   if (n % 2) for (let k = 0; k < 3; k++) {
