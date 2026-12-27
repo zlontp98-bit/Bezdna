@@ -7,7 +7,7 @@ import { LITE } from './shaders.js';
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
 
-export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass'];
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass', 'flamer', 'molotov'];
 const { sin, cos, PI, abs, min, max, floor, hypot, atan2 } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
 const rgb = (hex) => new THREE.Color(hex);
@@ -229,6 +229,23 @@ const BUILD = {
   crossbow: (m) => crossbow(m, true), crossbow_empty: (m) => crossbow(m, false),
   bolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) bolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
   bolt_fly: (m) => bolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
+  firebolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) firebolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
+  firebolt_fly: (m) => firebolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
+  flamer,
+  // бутылка с голубым топливом, держат за горлышко, тряпка горит сверху
+  molotov(out) {
+    const m = new Model();
+    const glass = rgb(0x4f8f6a), fuel = rgb(0x4fc3ff);
+    m.add(new THREE.CylinderGeometry(0.045, 0.043, 0.115, 16), M4(0, 0.075, 0), (y) => mix(fuel, glass, (y - 0.09) * 30), { gloss: 1, glow: 0.35 });
+    m.add(new THREE.CylinderGeometry(0.0165, 0.045, 0.045, 16), M4(0, 0.155, 0), glass, { gloss: 1 });
+    m.add(new THREE.CylinderGeometry(0.0165, 0.0165, 0.05, 12), M4(0, 0.2, 0), glass, { gloss: 1 });
+    m.add(new THREE.CylinderGeometry(0.0205, 0.0205, 0.012, 12), M4(0, 0.221, 0), mix(glass, rgb(0xffffff), 0.3), { gloss: 1 });
+    m.add(new THREE.CylinderGeometry(0.0462, 0.0462, 0.04, 16), M4(0, 0.075, 0), rgb(0xe8dcc0));
+    m.add(new THREE.CylinderGeometry(0.012, 0.015, 0.05, 7), M4(0.006, 0.245, 0, 1, 1, 1, 0, 0, -0.25), rgb(0xe8dcc0), { flat: true });
+    m.add(new THREE.ConeGeometry(0.019, 0.06, 7), M4(0.012, 0.288, 0), rgb(0xff8a2a), { glow: 1, flat: true });
+    m.add(new THREE.ConeGeometry(0.01, 0.036, 6), M4(0.013, 0.278, 0.01), rgb(0xffe07a), { glow: 1, flat: true });
+    const g = m.done(); g.applyMatrix4(M4(0, -0.05, 0, 0.74)); out.merge(g);
+  },
   // рюкзак как на значке: коричневый мешок с клапаном, пряжками и бирюзовой скаткой сверху; лицом в сторону +z
   backpack(m) {
     const hide = (k) => (y, i) => mix(rgb(0x7a3d22), rgb(0xc67637), k + 0.2 * hash(i));
@@ -377,6 +394,40 @@ function bolt(m, at, L) {
   put(new THREE.CylinderGeometry(0.0052, 0.0052, L - 0.03, 7), M4(0, L / 2 - 0.01, 0), WOOD[2]);
   put(new THREE.ConeGeometry(0.0125, 0.042, 4), M4(0, L - 0.018, 0), (y, i) => mix(STONE[1], STONE[2], hash(i)), { flat: true, gloss: 0.4 });
   for (const a of [0, PI / 2]) put(new THREE.BoxGeometry(0.034, 0.05, 0.003), M4(0, 0.032, 0, 1, 1, 1, 0, a), rgb(0xd8503a));
+}
+// огненный: наконечник обмотан тканью и горит
+function firebolt(m, at, L) {
+  bolt(m, at, L);
+  const put = (geo, k, c, o) => m.add(geo, at.clone().multiply(k), c, o);
+  put(new THREE.CylinderGeometry(0.0135, 0.0115, 0.04, 8), M4(0, L - 0.052, 0), (y, i) => mix(rgb(0xb9a27a), rgb(0xe8dcc0), hash(i)), { flat: true });
+  put(new THREE.ConeGeometry(0.018, 0.062, 6), M4(0, L - 0.012, 0), rgb(0xff8a2a), { glow: 1, flat: true });
+  put(new THREE.ConeGeometry(0.0095, 0.036, 6), M4(0, L - 0.018, 0.011), rgb(0xffe07a), { glow: 1, flat: true });
+}
+// Огнемёт: держат за рукоять, как арбалет, бьёт в сторону +x. Снизу баллон, в нём видно синие кристаллы
+function flamer(m) {
+  const Y = 0.078, along = -PI / 2, brass = [rgb(0x9a5d2c), rgb(0xe0a04a)];
+  const tube = (x0, x1, r0, r1, y, c, o = {}) => m.add(new THREE.CylinderGeometry(r1, r0, x1 - x0, 16), M4((x0 + x1) / 2, y, 0, 1, 1, 1, 0, 0, along), c, { gloss: 0.7, ...o });
+  handle(m, -0.085, 0.06, 0.019, 0);
+  // приклад и ствол
+  const k = new Model();
+  k.tube(-0.27, -0.06, 12, 16, (t) => 0.034 - 0.01 * t, grain, { flat: 0.8 });
+  const g = k.done(); g.applyMatrix4(M4(0, Y, 0, 1, 1, 1, 0, 0, along)); m.merge(g);
+  box(m, -0.274, Y - 0.004, 0, 0.012, 0.09, 0.046, STEEL[0], 0.5);
+  tube(-0.075, 0.08, 0.031, 0.031, Y, STEEL[1]); tube(0.07, 0.3, 0.0165, 0.0165, Y, STEEL[0]);
+  for (const x of [-0.07, 0.075, 0.165]) tube(x, x + 0.016, 0.034 - (x > 0.1 ? 0.012 : 0), 0.034 - (x > 0.1 ? 0.012 : 0), Y, brass[1], { gloss: 0.9 });
+  // раструб с закопчённым краем и запальный огонёк
+  tube(0.285, 0.365, 0.019, 0.037, Y, brass[0]); tube(0.36, 0.373, 0.039, 0.039, Y, STEEL[0]);
+  tube(0.368, 0.375, 0.031, 0.031, Y, rgb(0x2a2024), { gloss: 0 });
+  tube(0.2, 0.36, 0.0055, 0.0055, Y - 0.04, STEEL[2]);
+  m.add(new THREE.ConeGeometry(0.011, 0.04, 6), M4(0.37, Y - 0.026, 0), rgb(0x5cc4ff), { glow: 1, flat: true });
+  // баллон под стволом: бронзовые донышки, голубое стекло
+  tube(0.045, 0.165, 0.036, 0.036, Y - 0.066, (y, i) => mix(rgb(0x2c7fe8), rgb(0x8fdcff), hash(i * 3)), { flat: true, gloss: 1, glow: 0.6 });
+  for (const [a, b] of [[0.03, 0.052], [0.158, 0.18]]) tube(a, b, 0.04, 0.04, Y - 0.066, brass[1], { gloss: 0.9 });
+  for (const z of [-0.036, 0.036]) box(m, 0.105, Y - 0.066, z, 0.12, 0.009, 0.007, STEEL[1], 0.8);
+  // манометр и спуск
+  m.add(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 14), M4(0.02, Y + 0.036, 0), brass[1], { gloss: 0.9 });
+  m.add(new THREE.CylinderGeometry(0.0125, 0.0125, 0.004, 14), M4(0.02, Y + 0.043, 0), rgb(0xf5ecd6));
+  box(m, 0.034, Y - 0.045, 0, 0.007, 0.03, 0.007, STEEL[0], 0.7);
 }
 // drawn — тетива натянута и болт лежит в жёлобе
 function crossbow(m, drawn) {

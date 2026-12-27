@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.min.js';
-import { solidAt } from './solids.js';
+import { groundAt, solidAt } from './solids.js';
 import { heldGeometry } from './held-items.js';
 import { weapon } from './bots/fight.js';
 import * as P from './lift-plan.js';
@@ -17,7 +17,7 @@ export const BOW = {
 export const MAN = { y0: 0.1, y1: 1.45, r: 0.4, head: 0.98 };
 
 // Один отрезок пути. o — точка (меняется), v — скорость. Возвращает null, { stop:true } или { t, head }
-export function fly(o, v, dt, solid, targets) {
+export function fly(o, v, dt, solid, targets, g = BOW.g) {
   const L = Math.hypot(v.x, v.y, v.z) * dt, n = Math.max(1, Math.ceil(L / BOW.step));
   const sx = v.x * dt / n, sy = v.y * dt / n, sz = v.z * dt / n;
   for (let i = 0; i < n; i++) {
@@ -29,7 +29,7 @@ export function fly(o, v, dt, solid, targets) {
     if (solid(x, y, z)) return { stop: true };
     o.x = x; o.y = y; o.z = z;
   }
-  v.y -= BOW.g * dt;
+  v.y -= g * dt;
   return null;
 }
 
@@ -38,10 +38,12 @@ const UP = new T.Vector3(0, 1, 0), _d = new T.Vector3(), _a = new T.Vector3();
 const TRAIL = 3.5;
 
 export class Crossbow {
-  // targets — { bots(), rivals(), jelly, miners, spiders }, send(o, v) — показать выстрел друзьям
-  constructor({ scene, player, inv, toast, mark, targets, send }) {
-    Object.assign(this, { scene, player, inv, toast, mark, targets, send, wait: 0, aimT: 0, live: [], lying: [] });
+  // targets — { bots(), rivals(), jelly, miners, spiders }, send(o, v, hot) — показать выстрел друзьям,
+  // flare(точка) — огонёк на летящем горящем болте, ignite(точка) — поджечь, куда он попал
+  constructor({ scene, player, inv, toast, mark, targets, send, flare, ignite }) {
+    Object.assign(this, { scene, player, inv, toast, mark, targets, send, flare, ignite, pick: 'bolt', wait: 0, aimT: 0, live: [], lying: [] });
     this.trailMat = new T.MeshBasicMaterial({ color: 0xfff3d0, transparent: true, opacity: 0.45, depthWrite: false });
+    this.hotMat = new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.6, depthWrite: false });
     this.trailGeo = new T.CylinderGeometry(0.012, 0.002, 1, 5).translate(0, -0.5, 0);
   }
   // арбалет поднят, прицел на экране
@@ -49,9 +51,13 @@ export class Crossbow {
     const pl = this.player;
     return pl.held === 'crossbow' && pl.drawn === 'crossbow' && pl.drawK > 0.9;
   }
-  get bolts() { return this.inv.count('bolt'); }
+  // чем заряжен: что выбрано, а если таких нет — теми, что есть
+  get ammo() { const other = this.pick === 'bolt' ? 'firebolt' : 'bolt'; return !this.inv.count(this.pick) && this.inv.count(other) ? other : this.pick; }
+  get both() { return this.inv.count('bolt') > 0 && this.inv.count('firebolt') > 0; }
+  swap() { this.pick = this.ammo === 'bolt' ? 'firebolt' : 'bolt'; sfx('click', 1); this.toast(this.ammo === 'bolt' ? '📌 Обычные болты' : '🔥 Огненные болты'); }
+  get bolts() { return this.inv.count(this.ammo); }
   get ready() { return this.up && this.bolts > 0; }
-  get hint() { return !this.bolts ? 'Нет болтов' : this.wait > 0 ? 'Заряжаю…' : `Болты · ${this.bolts}`; }
+  get hint() { return !this.bolts ? 'Нет болтов' : this.wait > 0 ? 'Заряжаю…' : `${this.ammo === 'bolt' ? 'Болты' : 'Огненные болты'} · ${this.bolts}`; }
   get loaded() { return this.wait <= 0 && this.bolts > 0; }
   // доля перезарядки 0..1
   get charge() { return this.bolts ? 1 - Math.max(0, this.wait) / BOW.reload : 0; }
@@ -61,11 +67,11 @@ export class Crossbow {
     const { bots, rivals, jelly, miners, spiders } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
-      man(p.x, p.y, p.z, (head) => B.wound(b, weapon(head ? 'boltHead' : 'bolt').dmg, B.hero));
+      man(p.x, p.y, p.z, (head, id = 'bolt') => B.wound(b, weapon(id + (head ? 'Head' : '')).dmg, B.hero, id === 'flame'));
     }
-    if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head) => R.wound(b, 0, null, head ? 'boltHead' : 'bolt')); }
-    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: () => jelly.strike(j, 4) });
-    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head) => miners.hit(f, head ? 4 : 3));
+    if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head, id = 'bolt') => R.wound(b, 0, null, id + (head ? 'Head' : ''))); }
+    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' ? 1 : 4) });
+    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' ? 1 : head ? 4 : 3));
     if (spiders) out.push(...spiders.marks());
     return out;
   }
@@ -79,26 +85,27 @@ export class Crossbow {
     if (!this.up) return false;
     if (!this.bolts) { this.toast('Нет болтов. Сделай их в крафте: бревно и камень'); sfx('click'); return false; }
     if (this.wait > 0) return false;
+    const hot = this.ammo === 'firebolt';
     const pl = this.player, p = pl.pos, o = first ? camera.position.clone() : new T.Vector3(p.x, p.y + 1.15, p.z);
     const from = first ? 0.3 : camera.position.distanceTo(o), at = this.aim(camera, from), v = at.clone().sub(o);
     // цель вплотную: прямо по взгляду
     if (v.length() < 1.2) camera.getWorldDirection(v);
     v.normalize().multiplyScalar(BOW.speed);
-    this.inv.remove('bolt', 1);
+    this.inv.remove(this.ammo, 1);
     this.wait = BOW.reload; this.aimT = 0.6; pl.shotT = 1;
     sfx('swing', 1); sfx('doorClose', 0.35);
-    this.launch(o, v, true);
-    this.send(o, v);
+    this.launch(o, v, true, hot);
+    this.send(o, v, hot);
     return true;
   }
   // mine — наш болт: ранит и потом лежит. Чужой только виден: cut — уже в кого-то попал, keep — его тоже можно подобрать.
-  launch(o, v, mine) {
-    const m = new T.Mesh(heldGeometry('bolt_fly'), this.player.m.tools.crossbow.material), trail = new T.Mesh(this.trailGeo, this.trailMat);
+  launch(o, v, mine, hot = false) {
+    const m = new T.Mesh(heldGeometry(hot ? 'firebolt_fly' : 'bolt_fly'), this.player.m.tools.crossbow.material), trail = new T.Mesh(this.trailGeo, hot ? this.hotMat : this.trailMat);
     m.frustumCulled = trail.frustumCulled = false;
     const g = new T.Group(); g.add(m, trail); this.scene.add(g);
     const right = new T.Vector3(-v.z, 0, v.x).normalize().multiplyScalar(0.16);
     right.y = -0.17;
-    this.live.push({ g, m, trail, o: new T.Vector3().copy(o), v: new T.Vector3().copy(v), mine, t: 0, way: 0, off: right, spent: false });
+    this.live.push({ g, m, trail, o: new T.Vector3().copy(o), v: new T.Vector3().copy(v), mine, hot, t: 0, way: 0, off: right, spent: false });
     this.place(this.live.at(-1));
     return this.live.at(-1);
   }
@@ -111,7 +118,7 @@ export class Crossbow {
   }
   rest(b) {
     b.trail.visible = false;
-    if (!(b.mine || b.keep) || Math.random() > BOW.keep) { this.scene.remove(b.g); return; }
+    if (b.hot || !(b.mine || b.keep) || Math.random() > BOW.keep) { this.scene.remove(b.g); return; }
     b.t = 0;
     this.lying.push(b);
     if (this.lying.length > BOW.max) this.scene.remove(this.lying.shift().g);
@@ -136,8 +143,10 @@ export class Crossbow {
       const x = b.o.x, y = b.o.y, z = b.o.z, hit = fly(b.o, b.v, dt, blocked, b.mine && !b.spent ? list : []);
       b.way += Math.hypot(b.o.x - x, b.o.y - y, b.o.z - z);
       this.place(b);
+      if (b.hot && !b.spent) this.flare?.(b.g.position);
       if (hit?.t) {
-        hit.t.hit(hit.head);
+        hit.t.hit(hit.head, b.hot ? 'firebolt' : 'bolt');
+        if (b.hot) this.ignite?.({ x: b.o.x, y: Math.max(groundAt(b.o.x, b.o.z, b.o.y + 0.3), b.o.y - 2), z: b.o.z });
         this.mark(hit.head);
         // дальше болт просто падает рядом
         b.v.multiplyScalar(-0.02); b.v.y = 1; b.spent = true;
@@ -146,6 +155,7 @@ export class Crossbow {
       if (hit) {
         const far = b.o.distanceTo(pl.pos);
         if (!b.spent && far < 60) sfx('chop', Math.max(0.12, 0.6 - far / 100));
+        if (b.hot && b.mine && !b.spent) this.ignite?.({ x: b.o.x, y: b.o.y, z: b.o.z });
         this.rest(b);
         return false;
       }

@@ -5,6 +5,8 @@ import { uwGround, uwInside } from '../underworld.js';
 import { ITEMS } from '../inventory.js';
 import { sight } from './fight.js';
 import { RULES } from '../world.js';
+import { radius } from '../build/fire.js';
+import { SWING } from '../player.js';
 import { STUDIES } from '../workshop.js';
 
 const MIN = 60000, TOOL = 'axe';
@@ -174,6 +176,8 @@ export const Raids = {
     while ((w = find()) && barrier(w, b.home.id)) {
       if (over() || b.hp <= 0) return false;
       if (this.fuse(b.av.pos)) { yield* this.hide(b, P, k); continue; }
+      const lit = () => this.blaze({ x: at[0], y: from[1], z: at[2] }, 1);
+      if (lit()) { yield* this.hide(b, P, k, () => !over() && lit(), true); continue; }
       const sapper = s.boom && this.party(R).find((m) => m.inv.charge);
       if (sapper && sapper !== b) { yield* this.hide(b, P, k, () => !over() && sapper.band === R && sapper.inv.charge && barrier(find(), b.home.id)); continue; }
       if (!sapper && barrier(w, b.home.id) === Infinity) return false;
@@ -192,6 +196,13 @@ export const Raids = {
         yield* this.hide(b, P, k);
         continue;
       }
+      // дерево сперва поджигает: пока горит, ждёт в стороне, остальное дорубит
+      if (b.inv.molotov > 0 && barrier(w, b.home.id) > 40) {
+        if (R.me && !R.lit) { R.lit = true; this.say(`🔥 ${b.name} поджигает твой дом!`); }
+        yield* this.torch(b, w, from[1], dx, dz);
+        told = false;
+        continue;
+      }
       const part = B.weakPart(w), id = w.id;
       b.doing = `ломает ${part === 'door' ? 'дверь' : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
       if (!told) { told = true; b.av.held = TOOL; }
@@ -203,28 +214,50 @@ export const Raids = {
   },
   // Горящий заряд рядом с точкой p
   fuse(p) { return this.world.auth.bombs.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < HIDE - 0.5 && Math.abs(q.y - p.y) < 6); },
+  // Огонь, в котором бот стоит или вот-вот окажется
+  blaze(p, pad = 0.8) { const now = this.world.now(); return this.world.auth.fires.find((f) => f.until > now && Math.abs(f.y - p.y) < 2 && Math.hypot(f.x - p.x, f.z - p.z) < radius(f, now) + pad); },
+  danger(p) { return this.fuse(p) || this.blaze(p); },
   // Отбежать от заряда на улицу тем же путём, переждать взрыв (и пока wait() велит) и вернуться
-  *hide(b, P, k, wait = () => false) {
+  *hide(b, P, k, wait = () => false, fire = false) {
     const [x, , z] = P.out, s = P.steps[0], l = Math.hypot(x - s.at[0], z - s.at[2]) || 1, p = b.av.pos;
-    b.doing = 'отбегает от взрывчатки'; b.av.held = b.arms;
+    const what = fire ? 'ждёт, пока догорит' : 'ждёт взрыва';
+    b.doing = fire ? 'отбегает от огня' : 'отбегает от взрывчатки'; b.av.held = b.arms;
     const back = P.steps.slice(0, k).reverse().flatMap((q) => [q.to, q.at]);
     if (back.length) yield* this.trek(b, [...back, P.out], true);
     b.indoor = false;
     if (b.hp > 0) yield* this.walk(b, x + (x - s.at[0]) / l * HIDE, z + (z - s.at[2]) / l * HIDE, 1.5);
-    b.doing = 'ждёт взрыва';
+    b.doing = what;
     const burning = () => this.world.auth.bombs.some((q) => Math.hypot(q.x - s.at[0], q.z - s.at[2]) < 14);
-    for (let t = 0; b.hp > 0 && t < 40 && (burning() || wait()); t++) { this.face(b, { x: s.at[0], z: s.at[2] }); yield* this.wait(0.5, 'ждёт взрыва'); }
+    for (let t = 0; b.hp > 0 && t < 40 && (burning() || wait()); t++) { this.face(b, { x: s.at[0], z: s.at[2] }); yield* this.wait(0.5, what); }
     if (b.hp <= 0) return;
-    yield* this.wait(0.6, 'ждёт взрыва');
+    yield* this.wait(0.6, what);
     if (Math.hypot(P.out[0] - p.x, P.out[2] - p.z) > 1.6) yield* this.walk(b, P.out[0], P.out[2], 1.4);
     b.indoor = true;
     if (k && b.hp > 0) yield* this.trek(b, P.steps.slice(0, k).flatMap((q) => [q.at, q.to]), true);
   },
   // Увидел чужой горящий заряд — прочь от него
-  *dodge(b, q) {
-    b.busy = true; b.doing = 'убегает от взрывчатки';
-    for (let t = 0, bad = 0; t < 6 && b.hp > 0 && this.fuse(b.av.pos); t += 1 / 30) if (!(yield* this.toward(b, q, true, true)) && ++bad > 20) return;
-    yield* this.wait(1.5, 'ждёт взрыва');
+  *dodge(b, q, what = 'взрывчатки', rest = 1.5) {
+    b.busy = true; b.doing = 'убегает от ' + what;
+    for (let t = 0, bad = 0; t < 6 && b.hp > 0 && this.danger(b.av.pos); t += 1 / 30) if (!(yield* this.toward(b, q, true, true)) && ++bad > 20) return false;
+    yield* this.wait(rest, 'осматривается');
+    return true;
+  },
+  // Молотов: топливо из синих кристаллов и хлопок. false — пока не из чего
+  *cook(b) {
+    const { cotton, dust } = RULES.recipes.molotov.cost;
+    if ((b.inv.molotov || 0) >= 2 || this.total(b, 'dust') < dust || b.away > this.world.now() || (b.archer && !b.inv.crossbow)) return false;
+    if (this.total(b, 'cotton') < cotton) return this.rnd() < 0.5 && (yield* this.pluck(b));
+    return yield* this.produce(b, 'molotov');
+  },
+  // Бросить молотов под стену w, у которой стоит. dx, dz — куда смотрит
+  *torch(b, w, y, dx, dz) {
+    b.doing = 'бросает молотов'; b.av.held = 'molotov'; this.face(b, w);
+    yield* this.wait(0.5, 'бросает молотов');
+    b.av.swingT = SWING;
+    yield* this.wait(SWING * 0.42, 'бросает молотов');
+    if (b.hp <= 0 || !b.inv.molotov) return;
+    b.inv.molotov--; b.burns = (b.burns || 0) + 1;
+    this.send(b, { type: 'fire', kind: 'molotov', x: w.x - dx * 0.4, y, z: w.z - dz * 0.4 });
   },
   // Сделать заряд: пыль и Глубы копят в сундуке. false — пока не из чего
   *brew(b) {
