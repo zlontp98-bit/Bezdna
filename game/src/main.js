@@ -75,7 +75,7 @@ import { initSound, setVolume, setTitleMusic, updateSound, setSoundOn, soundOn, 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
-const pending = new Map();
+const pending = new Map(), written = new Map();
 let bombs, bow, fires, arms, rivals = null, expedition, salvage, workshop, survival, campView, campUI, gameMap;
 const footsteps = new Footsteps();
 // Подвижные объекты путешествуют вместе с героем между слоями.
@@ -83,7 +83,8 @@ const travelers = new THREE.Group(), L_TRAVELERS = 4;
 let saveT = 0;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
-  for (const [k, v] of pending) { try { LS.setItem(k, v); } catch (_) { /* без сохранения */ } }
+  // то же самое второй раз на диск не пишем (здоровье и место сохраняются каждые несколько секунд)
+  for (const [k, v] of pending) { if (written.get(k) === v) continue; try { LS.setItem(k, v); written.set(k, v); } catch (_) { /* без сохранения */ } }
   pending.clear();
 }
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
@@ -105,7 +106,7 @@ const store = {
   // и сразу — когда приложение сворачивают.
   set(k, v) { pending.set(k, v); if (!saveT) saveT = setTimeout(flushStore, 1500); },
   flush: () => flushStore(),
-  del(k) { pending.delete(k); try { LS.removeItem(k); } catch (_) { /* нечего стирать */ } },
+  del(k) { pending.delete(k); written.delete(k); try { LS.removeItem(k); } catch (_) { /* нечего стирать */ } },
 };
 
 // игра вместе по Wi-Fi (net.js): хозяин, гости и их герои
@@ -139,8 +140,9 @@ const Q = {
   ceil: 1, good: 0, upT: -1e9, clock: 0,
 };
 function applyRes() {
-  renderer.setPixelRatio(Q.maxPR * Q.scale);
-  renderer.setSize(innerWidth, innerHeight, false);
+  // Холст пересоздаём одним разом и только если размер правда другой: каждый раз видеокарта заново выделяет память
+  const pr = Q.maxPR * Q.scale, size = innerWidth + 'x' + innerHeight + '@' + pr;
+  if (size !== Q.size) { Q.size = size; renderer.setDrawingBufferSize(innerWidth, innerHeight, pr); }
   if (spores) spores.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
   if (motes) motes.uniforms.uPx.value = falls.uniforms.uPx.value = player.halo.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
 }
@@ -165,7 +167,15 @@ function lower(min) {
   Q.ceil = Math.max(0.55, Math.min(Q.ceil, Q.scale - 0.05));
   Q.scale = Math.max(min, Q.scale - 0.1); applyRes();
 }
+// Игру свернули, сняли экран, повернули телефон: первые секунды после этого рваные не из-за сцены.
+// По ним качество не судим, а то, что «не потянули» раньше, пробуем заново.
+function calmQuality() {
+  Q.rest = 4000; Q.t = Q.n = Q.good = 0; Q.bad = false; Q.ceil = Q.dceil = 1;
+  if (Q.fr) Q.fr.length = 0;
+}
+addEventListener('visibilitychange', () => { if (!document.hidden) calmQuality(); });
 function adaptQuality(dtMs) {
+  if (Q.rest > 0) { Q.rest -= dtMs; return; }
   Q.t += dtMs; Q.n++; Q.clock += dtMs;
   (Q.fr || (Q.fr = [])).push(dtMs);
   if (Q.t < 1000) return;
@@ -214,7 +224,8 @@ async function build() {
   const t0 = performance.now();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance', stencil: false });
   renderer.info.autoReset = false;
-  canvas.addEventListener('webglcontextrestored', () => { warmed = false; renderer.info.autoReset = false; });
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
   renderer.setClearColor(0x8c96aa);
   scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = true;
@@ -383,7 +394,8 @@ async function build() {
     else bow.launch(o, v, false, k === 'fire');
   };
   setQuality(Q.mode);
-  addEventListener('resize', onResize);
+  // системные полоски после скриншота выезжают и прячутся — ждём, пока размер устоится
+  addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(onResize, 150); });
   onResize();
   console.log(`мир построен за ${Math.round(performance.now() - t0)} мс`);
 }
@@ -400,7 +412,9 @@ function travel(point, direction, tilt) {
   expedition.update(0);
 }
 
+let resizeT = 0;
 function onResize() {
+  if (scene && Q.size && Q.size.split('@')[0] !== innerWidth + 'x' + innerHeight) calmQuality();
   camera.aspect = innerWidth / innerHeight;
   // на вертикальном экране расширяем обзор
   baseFov = camera.aspect < 1 ? 78 : 62;
@@ -1011,7 +1025,7 @@ function updateZones() {
 
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
-let last = 0, frames = 0, fpsT = 0, debugCam = null;
+let last = 0, frames = 0, fpsT = 0, work = 0, debugCam = null;
 function frame(now) {
   requestAnimationFrame(frame);
   const frameMs = now - last, dtMs = Math.min(100, frameMs);
@@ -1022,7 +1036,9 @@ function frame(now) {
   // Даже при открытом меню можно подключать порции уже рассчитанной геометрии.
   const caveReady = caveTick(waitingForCave ? 5 : 2);
   if (!running) { if (!starting) titleStage?.draw(now); return; }
+  if (lost) return;   // картинки нет: игра ждёт, а не идёт вслепую
   adaptQuality(dtMs);
+  const began = performance.now();
 
   coop.tick(dt, expedition.inside);
   remote?.update(dt, coop.peers, camera, player.pos, expedition.inside);
@@ -1187,12 +1203,13 @@ function frame(now) {
   updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);
 
+  work += performance.now() - began;
   frames++; fpsT += frameMs;
   if (fpsT > 500) {
     const pp = player.pos, ri = renderer.info.render;
     // координаты, высота, куда смотрит герой и нагрузка — чтобы по скриншоту сразу видно, где это и что тормозит
-    setText('fps', `${Math.round((frames * 1000) / fpsT)} FPS\n${pp.x.toFixed(0)} ${pp.y.toFixed(0)} ${pp.z.toFixed(0)}\nyaw ${player.facing.toFixed(2)}\n${ri.calls} вызовов · ${Math.round(ri.triangles / 1000)}k△`);
-    frames = 0; fpsT = 0;
+    setText('fps', `${Math.round((frames * 1000) / fpsT)} FPS\n${pp.x.toFixed(0)} ${pp.y.toFixed(0)} ${pp.z.toFixed(0)}\nyaw ${player.facing.toFixed(2)}\n${ri.calls} вызовов · ${Math.round(ri.triangles / 1000)}k△\nкадр ${(work / frames).toFixed(1)} мс · чёткость ${Math.round(Q.scale * 100)}%${losses ? ' · сбросов ' + losses : ''}`);
+    frames = 0; fpsT = work = 0;
   }
 }
 
@@ -1201,6 +1218,63 @@ function frame(now) {
 // Вход в игру — тоже за экраном загрузки: сначала собираем шейдеры и прогоняем кадр во все стороны
 // (геометрия и текстуры уходят в видеокарту), и только потом показываем мир — без лагов первых секунд
 let starting = false, warmed = false;
+// Прогрев: собираем шейдеры и один раз рисуем всё вокруг, чтобы видеокарта получила мир сразу, а не кусками на ходу
+async function warmUp(pct, text) {
+  hands.hide();
+  // собираем всё, включая шахты, — без лагов на спуске
+  camera.layers.enableAll();
+  deep.cull(camera.position);
+  if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+  else renderer.compile(scene, camera);
+  await loadStep(pct, text);
+  // кадр в 6 сторон с широким углом: всё вокруг героя один раз отрисовано
+  const fov = camera.fov, q = camera.quaternion.clone(), pos = camera.position.clone();
+  camera.fov = 100; camera.updateProjectionMatrix();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    if (i < 4) camera.lookAt(pos.x + Math.sin(a), pos.y, pos.z + Math.cos(a));
+    else camera.lookAt(pos.x + 0.01, pos.y + (i === 4 ? -1 : 1), pos.z);
+    renderer.render(scene, camera);
+    await loadStep(pct + (95 - pct) * (i + 1) / 6, text);
+  }
+  camera.fov = fov; camera.updateProjectionMatrix(); camera.quaternion.copy(q);
+  warmed = true;
+}
+// ---- телефон забрал видеопамять ----
+// Android отнимает её у свёрнутой игры. Раньше мир возвращался по кусочку прямо на ходу: каждый поворот
+// камеры и каждое новое место дёргались. Теперь возвращаем всё сразу, под экраном загрузки.
+let lost = false, losses = 0, lostT = 0;
+function onLost() {
+  lost = true; losses++; warmed = false;
+  if (!running) return;
+  input.release();
+  $('loadText').textContent = 'Возвращаем картинку…';
+  $('loadFill').style.width = '0%'; $('loadPct').textContent = '';
+  $('loading').classList.remove('hide');
+  waitBack();
+}
+// Видеокарта так и не вернулась — перезапускаем игру: лучше загрузка, чем чёрный экран
+function waitBack() {
+  clearTimeout(lostT);
+  lostT = setTimeout(() => {
+    if (!lost || renderer.getContext().isContextLost() === false) return;
+    if (document.hidden) return waitBack();
+    bots?.save(); store.flush(); location.reload();
+  }, 10000);
+}
+addEventListener('visibilitychange', () => { if (lost && running && !document.hidden) waitBack(); });   // отсчёт — с возврата в игру
+async function onRestored() {
+  clearTimeout(lostT);
+  renderer.info.autoReset = false;
+  const n = losses;
+  if (running) {
+    try { await warmUp(15, 'Возвращаем картинку…'); } catch (e) { console.warn(e); }
+    if (n !== losses) return;   // пока грели, забрали ещё раз — закончит следующий возврат
+    $('loading').classList.add('hide');
+    calmQuality();
+  }
+  lost = false;
+}
 // ---- сервер с ботами ----
 // Начинаем там же, где вышли; в первый раз — у луча, с топором и киркой: внизу камень без кирки не добыть
 function serverKit() {
@@ -1259,29 +1333,12 @@ async function start() {
   yaw = player.facing + Math.PI; // камера встаёт за спину героя
   if (!warmed && !expedition.inside) try {
     updateCamera(1 / 60, { lookX: 0, lookY: 0 });
-    hands.hide();
-    // при входе собираем шейдеры и отправляем в видеокарту всё, включая шахты, — без лагов на спуске
-    camera.layers.enableAll();
-    deep.cull(camera.position);
-    if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
-    else renderer.compile(scene, camera);
-    await loadStep(55, 'Входим в мир…');
-    // кадр в 6 сторон с широким углом: всё вокруг героя один раз отрисовано
-    const fov = camera.fov, q = camera.quaternion.clone(), pos = camera.position.clone();
-    camera.fov = 100; camera.updateProjectionMatrix();
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      if (i < 4) camera.lookAt(pos.x + Math.sin(a), pos.y, pos.z + Math.cos(a));
-      else camera.lookAt(pos.x + 0.01, pos.y + (i === 4 ? -1 : 1), pos.z);
-      renderer.render(scene, camera);
-      await loadStep(60 + i * 6, 'Входим в мир…');
-    }
-    camera.fov = fov; camera.updateProjectionMatrix(); camera.quaternion.copy(q);
-    warmed = true;
+    await warmUp(55, 'Входим в мир…');
   } catch (e) { console.warn(e); }
   await loadStep(100, 'Готово!');
   $('hud').classList.add('show');
-  frames = fpsT = 0;
+  frames = fpsT = work = 0;
+  titleStage?.sleep(true);
   running = true;
   setTitleMusic(false);
   if (survival.state.death) showDeath();
@@ -1437,6 +1494,7 @@ $('wipe').addEventListener('click', () => {
 $('tomenu').addEventListener('click', () => {
   if (creative) creative.toggle(false);
   running = false;
+  titleStage?.sleep(false);
   setTitleMusic(true);
   setPanelOpen(false);
   $('hud').classList.remove('show');

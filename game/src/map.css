@@ -9,6 +9,7 @@
 /* подпись «→ Рюкзак · 70 м» убрана: рюкзаки (три последних) видны только на карте */
 #hud #packGuide { display:none; }
 #compass::before { content:''; position:absolute; left:0; right:0; top:16px; height:1px; background:#ffffff59; }
+#compass .cScale { position:absolute; left:0; top:0; will-change:transform; }
 #compass .cIn > span { position:absolute; left:0; top:0; }
 #compass .cT { top:16px !important; width:1px; height:4px; background:#ffffff99; }
 #compass .cT.big { height:7px; width:1.5px; background:#ffffffd0; }

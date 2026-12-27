@@ -51,7 +51,7 @@ const G = 2, cache = new Map();
 function node(i, j) {
   // XOR давал один ключ противоположным узлам (i,j) и (-i,-j).
   // Тогда высота скалы зависела от того, какой чанк загрузился первым.
-  const k = i + ',' + j;
+  const k = (i + 1048576) * 2097152 + (j + 1048576);   // число, а не строка: узлы читают тысячи раз за кадр
   let v = cache.get(k);
   if (v === undefined) {
     if (cache.size > 300000) cache.clear();
@@ -140,8 +140,9 @@ export function initOuter(sc) { scene = sc; }
 
 // Раз в кадр: какие чанки нужны (по расстоянию до игрока) и какой подробности. Строим не больше
 // одного за кадр, начиная с ближайших — без рывков. Старый чанк держим, пока не готов новый.
+let doneX = NaN, doneZ = NaN;   // где всё уже построено: пока игрок рядом, список чанков не пересчитываем
 export function updateOuter(px, pz) {
-  if (!scene) return;
+  if (!scene || Math.hypot(px - doneX, pz - doneZ) < 4) return;
   const want = [];
   const c0x = Math.floor(px / CH), c0z = Math.floor(pz / CH), R = Math.ceil(LOAD / CH) + 1;
   for (let cz = c0z - R; cz <= c0z + R; cz++) for (let cx = c0x - R; cx <= c0x + R; cx++) {
@@ -160,7 +161,8 @@ export function updateOuter(px, pz) {
     scene.add(mesh);
     if (c) { scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     chunks.set(w.key, { mesh, step: w.step });
-    break;                                    // один чанк за кадр
+    return;                                   // один чанк за кадр
   }
+  doneX = px; doneZ = pz;
 }
 export const outerStats = () => ({ chunks: chunks.size, cache: cache.size });

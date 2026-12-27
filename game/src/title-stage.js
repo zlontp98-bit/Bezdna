@@ -114,11 +114,11 @@ export function createTitleStage(canvas) {
       gl_FragColor=vec4(1.,.79,.38,a*(1.-smoothstep(.03,.34,d)+.22*(1.-smoothstep(.04,1.,d))));}`
   }));
   motes.frustumCulled=false;scene.add(motes);
-  let dirty=true, aspect=1, pointer=null, startX, startAngle, greet=-10, lastFrame=-100, t=0;
+  let asleep=false, dirty=true, aspect=1, pointer=null, startX, startAngle, greet=-10, lastFrame=-100, t=0;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h)return;
+    if(asleep||!w||!h)return;
     renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(1500000/(w*h))));
     renderer.setSize(w,h,false);
     aspect=w/h;camera.left=-aspect/2;camera.right=aspect/2;
@@ -180,5 +180,10 @@ export function createTitleStage(canvas) {
     g.attributes.position.needsUpdate=g.attributes.pulse.needsUpdate=true;
     renderer.render(scene,camera);
   }
-  return {setLook,draw};
+  // Пока идёт игра, меню не видно: отдаём видеопамять его холста, а при возврате берём снова.
+  function sleep(v){
+    asleep=v;
+    if(v)renderer.setDrawingBufferSize(1,1,1);else resize();
+  }
+  return {setLook,draw,sleep};
 }

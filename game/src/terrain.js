@@ -131,6 +131,9 @@ export function terrainAt(x, z, y) {
     const height = sideFloor(x, z, y);
     if (height !== undefined) return height;
   }
+  // Долина луча — раньше всего остального: туннели выше −300 м, а рельеф над долиной ей не нужен.
+  // Его расчёт (outer.js) съедал треть работы процессора: по земле щупают и камера, и герой, и каждый бот.
+  if (uwSpace && y < -300) { const f = uwSpace(x, z, y); if (f !== undefined) return f === null ? heightAt(x, z) : f; }
   const h = heightAt(x, z);
   let noCave = false;
   for (const T of TUNNELS) {
@@ -150,7 +153,6 @@ export function terrainAt(x, z, y) {
     if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w) - 0.2) return mouthFloor(T, tt, w, f);
   }
   // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
-  if (uwSpace && y < -300) { const f = uwSpace(x, z, y); if (f !== undefined) return f === null ? h : f; }   // главная локация под пещерами
   if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
