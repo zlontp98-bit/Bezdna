@@ -43,7 +43,7 @@ function read(pieces) {
     for (let i = 0; i < A.length; i += 9) {
       const P = [0, 3, 6].map((k) => [A[i + k], A[i + k + 1], A[i + k + 2]]), [u, w] = [1, 2].map((k) => AX.map((m) => P[k][m] - P[0][m]));
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
-      if (l > 1e-6) tris.push({ t: p.t, P, color, area: l / 2, n: n.map((v) => v / l), d: AX.reduce((q, m) => q + n[m] / l * P[0][m], 0) });
+      if (l > 1e-6) tris.push({ t: p.t, P, color, lo: AX.map((m) => Math.min(P[0][m], P[1][m], P[2][m])), hi: AX.map((m) => Math.max(P[0][m], P[1][m], P[2][m])), area: l / 2, n: n.map((v) => v / l), d: AX.reduce((q, m) => q + n[m] / l * P[0][m], 0) });
     }
   }
   return { tris, boxes };
@@ -58,6 +58,7 @@ function fights(pieces) {
   tris.sort((a, b) => a.d - b.d);
   for (let i = 0; i < tris.length; i++) for (let j = i + 1; j < tris.length && tris[j].d - tris[i].d < 0.004; j++) {
     let a = tris[i], b = tris[j];
+    if (AX.some((m) => a.lo[m] > b.hi[m] + 0.01 || b.lo[m] > a.hi[m] + 0.01)) continue;   // далеко друг от друга
     if (a.color === b.color || a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < 0.9999) continue;
     if (a.area > b.area) [a, b] = [b, a];
     let seen = 0, all = 0;
