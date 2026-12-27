@@ -6,6 +6,7 @@ import { buildTemple } from './temple-view.js';
 
 export const VAULT_MS = 600000,
   SECRET_MS = 1200000;
+const spot = ([x, , z]) => [UW.CX + x, UW.CZ + z];
 const outside = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > HALF + 12;
 
 export class Temple {
@@ -64,14 +65,14 @@ export class Temple {
       if (!(s.bits & (1 << i)) && by(seal, 2.65)) return (this.target = { bit: 1 << i, icon: '✦', hint: 'Зажечь печать' });
     if (s.bits !== 3 && by(VAULT.door, 3)) return (this.target = { icon: '🔒', hint: this.guide });
     if (s.bits === 3 && !s.ready && by(VAULT.chest, 2.6))
-      return (this.target = { chest: true, icon: '🎁', hint: s.left ? 'Забрать остаток' : 'Открыть сундук' });
+      return (this.target = { chest: true, at: spot(VAULT.chest), icon: '🎁', hint: s.left ? 'Забрать остаток' : 'Открыть сундук' });
     for (const { id, door, chest } of SECRETS) {
       const r = s.rooms[id];
       if (!r && by(door, 2.4)) {
         const key = this.exp.inv?.count('temple_key') > 0;
-        return (this.target = { room: id, key, icon: key ? '🗝️' : '🔒', hint: key ? 'Открыть ключом' : 'Нужен ключ храма · Ищи в бочках' });
+        return (this.target = { room: id, key, at: spot(door), icon: key ? '🗝️' : '🔒', hint: key ? 'Открыть ключом' : 'Нужен ключ храма · Ищи в бочках' });
       }
-      if (r && !r.ready && by(chest, 2.6)) return (this.target = { room: id, chest: true, icon: '🎁', hint: 'Открыть тайный сундук' });
+      if (r && !r.ready && by(chest, 2.6)) return (this.target = { room: id, chest: true, at: spot(chest), icon: '🎁', hint: 'Открыть тайный сундук' });
     }
   }
   // Забрать содержимое. Что не влезло, остаётся в сундуке.

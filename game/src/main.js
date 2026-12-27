@@ -23,6 +23,7 @@ import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
 import { Workshop } from './workshop-ui.js';
 import { Salvage } from './salvage.js';
+import { Hold, openable } from './hold.js';
 import { cottonGeo } from './cotton.js';
 import { buildIron, ironGeo, planIronHills } from './iron.js';
 import { Survival } from './survival.js';
@@ -414,8 +415,9 @@ function updateHud(dt) {
   const loot = salvage.target?.stage === 'loot';
   const hint = creative.on ? '' : act === 'camp' ? campView.hint : act === 'mine' && mine.target.ore ? 'Железная руда' : act === 'cotton' ? 'Собрать хлопок' : act === 'fight' ? duel.hint : act === 'shoot' ? bow.hint : act === 'look' ? scope.hint : act === 'bomb' ? 'Заложить взрывчатку' : act === 'raid' ? base.raidHint : act === 'repair' ? 'Починить кирку' : act === 'remains' ? starter.remHint : act === 'expedition' ? expedition.actionHint : act === 'lift' ? lift.target.hint : act === 'salvage' ? (loot ? 'Подобрать добычу' : `Бочка · удерживай · ${salvage.target.hp}/3`)
     : act === 'workshop' ? ({ workshop:'Мастерская', recycle:'Переработка', research:'Исследования' })[town.station] : '';
-  if (el('contextHint').hidden !== !hint) el('contextHint').hidden = !hint;
-  setText('contextHint', hint);
+  const text = !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint;
+  if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
+  setText('contextHint', text);
   if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', chop: '🪓', mine: '⛏️', fight: '⚔️', raid: '💥', bomb: '💣', shoot: '🏹', look: '🔭' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
@@ -486,6 +488,19 @@ function toggleCraft(on = !campUI.open) {
   campUI.openCraft();
 }
 
+// Кружок висит над тем, что открываем (hold.js)
+const hold = new Hold(), ringAt = new THREE.Vector3();
+const things = () => ({ chest, starter, campView, survival, lift, expedition });
+function drawHold(box) {
+  setCls('openRing', 'on', !!box && hold.k > 0);
+  if (!box || !hold.k) return;
+  ringAt.set(box.x, player.pos.y + 0.9, box.z).project(camera);
+  const side = (v, max) => Math.max(60, Math.min(max - 60, v));
+  const ahead = ringAt.z < 1;
+  setCss('openRing', 'transform', `translate(${Math.round(side(ahead ? (ringAt.x + 1) / 2 * innerWidth : innerWidth / 2, innerWidth))}px,${Math.round(side(ahead ? (1 - ringAt.y) / 2 * innerHeight : innerHeight / 2, innerHeight))}px)`);
+  setCss('openFill', 'strokeDashoffset', (100 * (1 - hold.k)).toFixed(1));
+}
+
 function showDeath() {
   lift.leave();
   setPanelOpen(false);
@@ -496,6 +511,7 @@ function showDeath() {
   inv.onChange();
   input.keys.clear();
   input.chop = actHeld = false;
+  hold.cancel(); drawHold(null);
   mine.pending = deep.pending = wood.pending = null;
   campUI.death();
 }
@@ -977,6 +993,7 @@ function frame(now) {
   const inp = input.poll();
   inp.lookX /= scope.zoom; inp.lookY /= scope.zoom;   // в трубу поворачиваемся плавнее во столько же раз
   player.held = inv.held ? inv.held.id : null;
+  if (creative.on || falling) { hold.cancel(); drawHold(null); }
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
     if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
@@ -984,6 +1001,10 @@ function frame(now) {
     player.update(dt, inp, yaw);
     lift.after();
     rivals?.update(dt);
+    // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
+    const box = openable(act, things()), opened = hold.update(dt, inp.chop, inp.chop && !actHeld, box);
+    drawHold(box);
+    if (opened) input.chop = false;   // откроется окно, и отпускание кнопки может до неё не дойти
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
     base.strike(dt, act === 'raid' && inp.chop, !actHeld);
@@ -993,13 +1014,13 @@ function frame(now) {
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
     for (const c of cotton) c.update(act === 'cotton' && inp.chop && !actHeld);
-    chest.update(dt, act === 'chest' && inp.chop && !actHeld);
+    chest.update(dt, act === 'chest' && opened);
     town.update(dt);
     salvage.update(dt, act === 'salvage' && inp.chop, !actHeld);
     campUI.strike(dt, act === 'camp' && inp.chop);
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && actHeld && act==='expedition' && expedition.near?.shoot && inv.held?.id==='axe' && !expedition.vine && !expedition.chopDelay) expedition.act();
-    if (inp.chop && !actHeld) {
+    if (box ? opened : inp.chop && !actHeld) {
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'lift') { if (talkOpen) closeTalk(); else if (lift.act()) showTalk('lift'); }
       else if (act === 'workshop' && town.station) {
@@ -1531,7 +1552,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { coop, duel, bombs, bow, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
+    window.__game = { hold, coop, duel, bombs, bow, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;
