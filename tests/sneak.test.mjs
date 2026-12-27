@@ -27,7 +27,7 @@ test('Шаги крадущегося игрока не слышны, союзн
 });
 
 test('Кнопка «Красться»: бег и прыжок поднимают на ноги', () => {
-  const el = () => { const on = {}, cls = new Set(); return { on, cls, style: {}, addEventListener: (k, f) => { on[k] = f; }, classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)), add() {}, remove() {} } }; };
+  const el = () => { const on = {}, cls = new Set(); return { on, cls, style: { setProperty() {} }, addEventListener: (k, f) => { on[k] = f; }, classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)), add: (c) => cls.add(c), remove: (c) => cls.delete(c) }, }; };
   globalThis.addEventListener = () => {};
   const ui = Object.fromEntries(['stickEl', 'knobEl', 'jumpEl', 'runEl', 'grabEl', 'chopEl', 'crouchEl'].map((k) => [k, el()]));
   const input = new Input(el(), ui), tap = (k) => ui[k].on.pointerdown({ preventDefault() {}, stopPropagation() {} });
@@ -35,4 +35,21 @@ test('Кнопка «Красться»: бег и прыжок поднимаю
   tap('crouchEl'); let q = input.poll(); assert.deepEqual([q.crouch, q.sprint, ui.crouchEl.cls.has('on')], [true, false, true]);
   tap('jumpEl'); q = input.poll(); assert.deepEqual([q.crouch, q.jump, ui.crouchEl.cls.has('on')], [false, true, false]);
   tap('crouchEl'); tap('runEl'); q = input.poll(); assert.deepEqual([q.crouch, q.sprint], [false, true]);
+});
+
+test('Закреплённый бег: дотянул джойстик до замка и отпустил — бежит сам, касание слева останавливает', () => {
+  const el = () => { const on = {}, cls = new Set(); return { on, cls, style: { setProperty() {} }, addEventListener: (k, f) => { on[k] = f; }, classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)), add: (c) => cls.add(c), remove: (c) => cls.delete(c) } }; };
+  const win = {}, canvas = el();
+  globalThis.addEventListener = (k, f) => { win[k] = f; };
+  globalThis.innerWidth = 844; globalThis.document = { body: el() };
+  const ui = Object.fromEntries(['stickEl', 'knobEl', 'jumpEl', 'runEl', 'grabEl', 'chopEl', 'crouchEl'].map((k) => [k, el()]));
+  const input = new Input(canvas, ui), ev = (type, x, y) => ({ type, pointerType: 'touch', pointerId: 1, clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} });
+  const drag = (x, y, end = 'pointerup') => { canvas.on.pointerdown(ev('pointerdown', 150, 280)); win.pointermove(ev('pointermove', x, y)); win[end](ev(end, x, y)); const q = input.poll(); return [q.my, q.sprint]; };
+  assert.deepEqual(drag(150, 200), [0, false], 'не дотянул — стоит');
+  assert.deepEqual(drag(150, 150, 'pointercancel'), [0, false], 'касание прервано системой — не закрепляем');
+  assert.deepEqual(drag(155, 155), [1, true], 'бежит сам');
+  assert.ok(ui.stickEl.cls.has('auto'));
+  assert.deepEqual(drag(150, 280), [0, false], 'коснулся слева — стоит');
+  drag(150, 155); ui.crouchEl.on.pointerdown(ev('pointerdown', 0, 0));
+  assert.deepEqual([input.auto, input.crouch], [false, true]);
 });

@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.min.js';
 import { gripPoint } from './grove.js';
-import { SWING } from './swing.js';
+import { SWING, PLUCK_AT } from './swing.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
@@ -83,6 +83,20 @@ export function buildHands() {
     return tools[id];
   }
   for (const id of TOOL_IDS) held(id).visible = false; // собираем сразу, чтобы не дёрнулось при первом выборе
+
+  const boll = heldMesh('cotton', itemMat); // сорванная коробочка хлопка в левой руке
+  boll.position.copy(GRIP); boll.quaternion.copy(itemQ); boll.visible = false; H[0].hand.add(boll);
+  // Сорвать: рука тянется к кусту раскрытой, пальцы сжимаются, рывок на себя, коробочка — вниз, в сумку
+  function pluckPose(P, camera) {
+    _v.set(P.x, P.y, P.z).sub(camera.position).applyQuaternion(_qi.copy(camera.quaternion).invert());
+    // куст сбоку или за спиной — рука всё равно остаётся в кадре
+    const far = Math.max(.35, -_v.z), x = Math.max(-.27, Math.min(.06, _v.x / far * .55 - .03)), y = Math.max(-.2, Math.min(-.02, _v.y / far * .55 - .05));
+    const span = (a, b) => ease(Math.max(0, Math.min(1, (P.t - a) / (b - a))));
+    const go = span(0, .32), shut = span(.28, PLUCK_AT), tug = span(PLUCK_AT, .54), bag = span(.58, 1);
+    pose(0, -.33 + (x + .33) * go + .05 * tug - .06 * bag, -.4 + (y + .4) * go - .05 * tug - .36 * bag, -.3 - .3 * go + .13 * tug + .1 * bag,
+      -1.35 + .5 * go + .25 * tug - .5 * bag, -.23 - .2 * go, -.5 + .2 * go + .35 * tug, .42 - .36 * go + .7 * shut);
+    boll.visible = P.t > PLUCK_AT && P.t < .97;
+  }
 
   let t = 0, hangT = 0, color = -1, on = false;
   const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Quaternion(), new THREE.Quaternion()], wcurl = [0, 0], whook = [0, 0];
@@ -330,6 +344,8 @@ export function buildHands() {
       if (id) held(id);
       for (const k in tools) tools[k].visible = k === id && player.drawK > .02;
       let quick = false;
+      boll.visible = false;
+      if (player.pluck && !inWorld[0]) pluckPose(player.pluck, camera);
       if (id) {
         const sp = Math.min(1, (player.speed || 0) / 8.6) * (player.grounded ? 1 : .3), sw = Math.sin(player.gait + Math.PI) * sp;
         const lift = -.012 * Math.cos(player.gait * 2) * sp + Math.sin(t * 1.7) * .004 - .035 * (player.landT || 0) + (player.grounded ? 0 : .03);
@@ -403,7 +419,8 @@ export function buildHands() {
         } else {
           h.wmode = false;
           if (!h.init) { h.pos.copy(want[i]); h.q.copy(wrot[i]); h.init = true; }
-          h.pos.lerp(want[i], i ? kr : k); h.q.slerp(wrot[i], i ? kr : k);
+          const kh = i ? kr : player.pluck ? 1 - Math.exp(-dt * 34) : k;
+          h.pos.lerp(want[i], kh); h.q.slerp(wrot[i], kh);
           h.hand.position.copy(h.pos); h.hand.quaternion.copy(h.q);
         }
         // рука не длиннее руки: если зацепка дальше (стена далеко, узкая щель, камера отъехала) —

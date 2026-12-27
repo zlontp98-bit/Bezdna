@@ -4,6 +4,7 @@ export class Input {
     this.mx = 0; this.my = 0; this.lookX = 0; this.lookY = 0;
     this.jump = false; this.grab = false; this.sprint = false; this.sprintLock = false; this.chop = false; this.chopTap = false; // tap — короткое нажатие, доживает до кадра
     this.crouch = false; // крадёмся: кнопка или Z включает и выключает
+    this.auto = false;   // бег закреплён: герой бежит вперёд сам, пока не коснёшься экрана слева
     this.keys = new Set();
     this.touch = false;
     this.stick = null; this.look = null;
@@ -22,7 +23,10 @@ export class Input {
       this.touch = true;
       document.body.classList.add('touch');
       if (e.clientX < innerWidth * 0.42 && !this.stick) {
-        this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        this.setAuto(false);
+        // замок — над джойстиком, докуда палец дотянется
+        this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, lock: Math.max(100, Math.min(125, e.clientY - 34)) };
+        stickEl.style.setProperty('--lock', -this.stick.lock + 'px');
         stickEl.style.left = e.clientX + 'px'; stickEl.style.top = e.clientY + 'px';
         stickEl.classList.add('on');
       } else if (!this.look) {
@@ -39,6 +43,9 @@ export class Input {
         const R = 56;
         let dx = e.clientX - this.stick.x, dy = e.clientY - this.stick.y;
         const l = Math.hypot(dx, dy);
+        this.stick.armed = !this.crouch && dy < 24 - this.stick.lock && Math.abs(dx) < 44;
+        stickEl.classList.toggle('far', !this.crouch && dy < -R && Math.abs(dx) < -dy);
+        stickEl.classList.toggle('armed', this.stick.armed);
         if (l > R) { dx *= R / l; dy *= R / l; }
         this.jx = dx / R; this.jy = -dy / R;
         knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -51,9 +58,12 @@ export class Input {
     };
     const up = (e) => {
       if (this.stick && e.pointerId === this.stick.id) {
+        const lock = this.stick.armed && e.type === 'pointerup';
         this.stick = null; this.jx = this.jy = 0;
-        knobEl.style.transform = ''; stickEl.classList.remove('on');
+        knobEl.style.transform = '';
+        for (const c of ['on', 'far', 'armed']) stickEl.classList.remove(c);
         this.sprint = this.sprintLock;
+        if (lock) this.setAuto(true);
       }
       if (this.look && e.pointerId === this.look.id) this.look = null;
     };
@@ -72,7 +82,7 @@ export class Input {
       if (e.code.startsWith('Shift') && !e.repeat) this.setCrouch(false);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => this.release());
 
     const btn = (el, fn) => el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
     btn(ui.jumpEl, () => { this.jump = true; });
@@ -81,12 +91,22 @@ export class Input {
     btn(ui.chopEl, () => { this.chop = true; this.chopTap = true; });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) ui.chopEl.addEventListener(ev, () => { this.chop = false; });
     btn(ui.runEl, () => {
+      if (this.auto) { this.setAuto(false); return; }
       this.setRun(!this.sprintLock);
       if (this.sprintLock) this.setCrouch(false);
     });
     btn(ui.crouchEl, () => this.setCrouch(!this.crouch));
   }
 
+  // Отпустить всё, что держит героя в движении (открыли меню, погибли)
+  release() { this.keys.clear(); this.setAuto(false); }
+  // Закрепить бег: джойстик остаётся на экране с закрытым замком
+  setAuto(on) {
+    if (this.auto === on) return;
+    this.auto = on;
+    this.ui.stickEl.classList.toggle('auto', on);
+    if (on) this.setCrouch(false);
+  }
   setRun(on) {
     this.sprintLock = this.sprint = on;
     this.ui.runEl.classList.toggle('on', on);
@@ -96,13 +116,14 @@ export class Input {
     if (this.crouch === on) return;
     this.crouch = on;
     this.ui.crouchEl.classList.toggle('on', on);
-    if (on) this.setRun(false);
+    if (on) { this.setRun(false); this.setAuto(false); }
   }
 
   // вызывается раз в кадр
   poll() {
     const k = this.keys;
-    let x = this.jx, y = this.jy;
+    if (this.auto && (k.has('KeyW') || k.has('KeyS') || k.has('ArrowUp') || k.has('ArrowDown'))) this.setAuto(false);
+    let x = this.jx, y = this.auto ? 1 : this.jy;
     if (k.has('KeyW') || k.has('ArrowUp')) y += 1;
     if (k.has('KeyS') || k.has('ArrowDown')) y -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) x += 1;
@@ -111,7 +132,7 @@ export class Input {
     if (l > 1) { x /= l; y /= l; }
     this.mx = x; this.my = y;
     if (this.jump) this.setCrouch(false);
-    const sprint = !this.crouch && (this.sprint || k.has('ShiftLeft') || k.has('ShiftRight'));
+    const sprint = !this.crouch && (this.sprint || this.auto || k.has('ShiftLeft') || k.has('ShiftRight'));
     const out = { mx: x, my: y, jump: this.jump, grab: this.grab, sprint, crouch: this.crouch, chop: this.chop || this.chopTap || k.has('KeyF'), lookX: this.lookX, lookY: this.lookY };
     this.jump = false; this.grab = false; this.chopTap = false; this.lookX = 0; this.lookY = 0;
     return out;

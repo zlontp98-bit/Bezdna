@@ -9,7 +9,7 @@ import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
-import { SWING } from './swing.js';
+import { SWING, PLUCK, PLUCK_AT } from './swing.js';
 export { SWING };
 const _lp = new THREE.Vector3();
 
@@ -181,9 +181,11 @@ export function buildModel(look) {
     rig.add(b);
     back[id] = b;
   }
+  const boll = heldMesh('cotton', M);   // сорванная коробочка в левой руке
+  boll.position.set(0, -0.47, 0.03); boll.scale.setScalar(1.4); boll.visible = false; armL.add(boll);
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back };
+  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back, boll };
 }
 
 // мягкое свечение: точка, всегда повёрнутая к камере, складывается со сценой
@@ -1193,6 +1195,15 @@ export class Player {
     this.sliding = false; this.climbing = true; this.grounded = false; this.climbT0 = (this.climbT0 || 0) + 1; this.vel.set(0, 0, 0);
     return true;
   }
+  // Стик вперёд, а герой уже треть секунды стоит между двумя камнями: ухватиться не за что, поэтому он подпрыгивает сам.
+  notched(dt, mx, mz, ml) {
+    const p = this.pos, q = this.notch ||= { x: 0, z: 0, t: 0 };
+    if (!this.grounded || this.down || this.sliding || ml < 0.5 || !inValley(p.x, p.z, p.y) || Math.hypot(p.x - q.x, p.z - q.z) > 0.15) { q.x = p.x; q.z = p.z; q.t = 0; return false; }
+    if ((q.t += dt) < 0.35) return false;
+    q.t = 0;
+    const up = this.G(p.x + mx / ml * 0.75, p.z + mz / ml * 0.75) - p.y;
+    return !hitSolid && up > 0.5 && up < 5;
+  }
   footSlope() {
     const v = this.valleySlope();
     if (v !== null) return v;
@@ -1303,6 +1314,7 @@ export class Player {
       const a = ml > 0.3 ? Math.atan2(mx, mz) : this.facing;
       if (this.grabFace(Math.sin(a), Math.cos(a), 0.3)) { this.swimming = false; inp = { ...inp, grab: false }; } // это нажатие — «схватиться», а не «отпустить»
     }
+    if (this.notched(dt, mx, mz, ml)) this.jumpBuffer = 0.14;
     const wasClimb = this.climbing;
     if (this.ride) rideStep(this, dt, inp);
     else if (this.swimming) this.swimStep(dt, inp, mx, mz, wl);
@@ -1713,6 +1725,7 @@ export class Player {
 
     // взмах топором: замах назад-вверх и удар вперёд
     this.stowStep(dt);
+    this.pluckStep(dt);
     for (const k in m.tools) m.tools[k].visible = this.drawn === k && this.drawK > 0.35;
     { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
     for (const k in m.back) m.back[k].visible = this.held === k && !m.tools[k].visible;
@@ -1734,6 +1747,19 @@ export class Player {
       m.armR.rotation.x = -1.42 - kick; m.armR.rotation.z = -0.12;
       m.armL.rotation.x = -1.3 - kick; m.armL.rotation.z = 0.62;
     } else if (this.held in m.tools && this.grounded && !this.swimming) m.armR.rotation.x -= this.held === 'spear' ? 0.6 : 0.35;
+
+    // левая рука тянется к кусту, дёргает и убирает коробочку к поясу
+    const P = this.pluck;
+    m.boll.visible = !!P && P.t > PLUCK_AT && P.t < 0.9;
+    if (P) {
+      const up = Math.min(1, P.t / 0.3), k = up * up * (3 - 2 * up) * (1 - Math.max(0, (P.t - 0.6) / 0.4) ** 2), tug = Math.max(0, 1 - Math.abs(P.t - PLUCK_AT - 0.06) / 0.12);
+      m.armL.rotation.x += (-1.55 + 0.45 * tug - m.armL.rotation.x) * k;
+      m.armL.rotation.z += (0.3 - m.armL.rotation.z) * k;
+      rig.rotation.x += 0.22 * k;
+      let d = Math.atan2(P.x - p.x, P.z - p.z) - this.facing;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      if (ml < 0.05) this.facing += d * Math.min(1, dt * 12);
+    }
 
     // фонарик: пружина, которую дёргают разгон, торможение и прыжки
     const acc = (this.speed - prevSpeed) / Math.max(dt, 1e-3);
@@ -1825,8 +1851,17 @@ export class Player {
       if (!this.drawn || this.drawK <= 0) { this.drawn = want; this.drawK = 0; }
     } else if (want) this.drawK = this.swingT > 0 ? 1 : Math.min(1, this.drawK + dt / DRAW);
   }
+  // Рука тянется к кусту и срывает коробочку. Полез, поплыл или упал — бросил
+  pluckStep(dt) {
+    const P = this.pluck;
+    if (!P) return;
+    if (this.ride || this.climbing || this.mantle || this.swimming || this.down || Math.hypot(P.x - this.pos.x, P.z - this.pos.z) > 3) { this.pluck = null; return; }
+    P.t += dt / PLUCK;
+    if (P.pick && P.t >= PLUCK_AT) { const f = P.pick; P.pick = null; f(); }
+    if (P.t >= 1) this.pluck = null;
+  }
   respawn() {
-    this.ride = null; this.bellGrip = this.launchT = 0;
+    this.pluck = null; this.ride = null; this.bellGrip = this.launchT = 0;
     this.pos.copy(this.safe);
     this.viewPos.copy(this.pos);
     this.airT = this.safeT = this.jumpBuffer = this.climbCd = this.mantleCd = this.sail = this.spring = 0;

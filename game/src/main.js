@@ -371,7 +371,7 @@ function travel(point, direction, tilt) {
   yaw=direction; pitch=tilt; player.facing=direction-Math.PI;
   camSmDt=-1; camCur=camHold=camDist;
   camHoldT=camLift=camLiftGoal=camLiftT=0;
-  input.keys.clear();
+  input.release();
   expedition.update(0);
 }
 
@@ -516,7 +516,7 @@ function showDeath() {
   inv.open = false;
   inv.pick = -1;
   inv.onChange();
-  input.keys.clear();
+  input.release();
   input.chop = actHeld = false;
   hold.cancel(); drawHold(null);
   mine.pending = deep.pending = wood.pending = null;
@@ -530,7 +530,7 @@ function outOfBeam(p) {
 }
 function die() {
   const p = player.pos;
-  input.setCrouch(false);
+  input.setCrouch(false); input.release();
   // Если смерть застала в воздухе, сумка падает на опору или всплывает.
   // Над пропастью без дна оставляем на последнем доступном уступе.
   const floor = Math.max(groundAt(p.x,p.z,p.y), waterAt(p.x,p.z,p.y));
@@ -982,7 +982,7 @@ function frame(now) {
     botsView.update(dt, bots.peers, camera, player.pos, expedition.inside);
     savePlace(dt);
   }
-  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.poll(); return; }
+  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.setAuto(false); input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
     const [along, side] = tunLocal(t,p.x,p.z);
@@ -1008,6 +1008,7 @@ function frame(now) {
     lift.before(dt, inp);
     player.update(dt, inp, yaw);
     if (player.climbing || player.swimming || player.ride || player.down) input.setCrouch(false);
+    if (player.climbing || player.ride || player.down) input.setAuto(false);   // бежал сам и упёрся — дальше решает игрок
     lift.after();
     rivals?.update(dt);
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок

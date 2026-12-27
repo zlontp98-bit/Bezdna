@@ -133,7 +133,7 @@ function clip(poly, n, d) {
 }
 // ex, ey, ez — полуразмеры; tilt — насколько камень завалился набок; ry — поворот;
 // up — нормаль ровной макушки (плиты дорог), cap — на какой доле высоты она срезана.
-export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13, wall = false }) {
+export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap = 0.78, n = 13, wall = false, root = false }) {
   const pl = [], sup = (v) => hypot(ex * v[0], ey * v[1], ez * v[2]);
   const add = (x, y, z, k) => { const L = hypot(x, y, z), v = [x / L, y / L, z / L]; pl.push([v, sup(v) * k]); };
   // Крупные грани во все стороны, поэтому у камня есть и нависающие бока, и скошенный верх.
@@ -157,7 +157,16 @@ export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap =
   }, yaw = ([x, y, z]) => [x * c - z * s, y, x * s + z * c];
   for (const f of pl) f[0] = up ? yaw(f[0]) : turn(f[0]);
   if (up) { const L = hypot(...up); pl.push([yaw(up.map((v) => v / L)), (ey * cap) / L]); }
-  const big = 4 * max(ex, ey, ez), faces = [];
+  // root — камень врос в склон: книзу не сходится клином, навес остаётся лёгким
+  if (root) {
+    for (const f of pl) if (f[0][1] < 0) { const [a, b, c] = f[0], L = hypot(a, b * 0.4, c); if (L > 0.45) f[0] = [a / L, b * 0.4 / L, c / L]; }
+    pl.push([[0, -1, 0], ey]);
+  }
+  return facesOf(pl, 4 * max(ex, ey, ez));
+}
+// Плоскости [нормаль, расстояние от середины] → грани
+function facesOf(pl, big) {
+  const faces = [];
   for (let i = 0; i < pl.length; i++) {
     const [v, d] = pl[i], u = abs(v[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     let a = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = hypot(...a); a = a.map((t) => t / L);
@@ -166,11 +175,62 @@ export function rockFaces(Rn, { ex, ey, ez, tilt = 0.4, ry = 0, up = null, cap =
     for (let j = 0; j < pl.length && poly.length > 2; j++) if (j !== i) poly = clip(poly, pl[j][0], pl[j][1]);
     if (poly.length > 2) faces.push(poly);
   }
+  faces.planes = pl; faces.big = big;
   return faces;
+}
+// Расколоть камень щелью шириной gap поперёк направления ang: две половины со сдвигом от середины
+function cleave({ planes, big }, ang, gap, half) {
+  return [1, -1].map((s) => {
+    const n = [cos(ang) * s, 0, sin(ang) * s], o = n.map((t) => t * half);
+    return { o, faces: facesOf([...planes, [[-n[0], 0, -n[2]], -gap / 2]].map(([v, d]) => [v, d - v[0] * o[0] - v[2] * o[2]]), big) };
+  });
+}
+// Как далеко от оси камня его бок на высоте y в сторону t
+function flank({ planes }, t, y) {
+  let r = 1e9;
+  for (const [v, d] of planes) { const k = v[0] * cos(t) + v[2] * sin(t); if (k > 0.02) r = min(r, (d - v[1] * y) / k); }
+  return r;
+}
+// Скруглить камень: рёбра и углы обкатаны на ширину w, середины граней остаются на месте, поэтому верх плиты
+// по-прежнему ровный. Каждая грань делится на кольца от края к середине; крайние точки у соседних граней общие.
+function soften(faces, w, rings) {
+  const pl = faces.planes, out = [];
+  const over = (p, t) => {   // плавный максимум расстояний до граней: 0 — на скруглённой поверхности
+    let m = -1e9;
+    for (const [v, d] of pl) {
+      const q = (v[0] * p[0] + v[1] * p[1] + v[2] * p[2]) * t - d, h = max(0, w - abs(m - q)) / w;
+      m = max(m, q) + h * h * w * 0.25;
+    }
+    return m;
+  };
+  const pull = (p) => {
+    let a = 0.4, b = 1;
+    if (over(p, 1) < 0.02) return p;
+    for (let i = 0; i < 11; i++) { const t = (a + b) / 2; over(p, t) > 0 ? b = t : a = t; }
+    return p.map((c) => c * a);
+  };
+  for (const f of faces) {
+    const n = f.length, c = [0, 1, 2].map((k) => f.reduce((s, p) => s + p[k], 0) / n);
+    let r = 1e9;   // от середины грани до ближайшего края
+    for (let i = 0; i < n; i++) {
+      const a = f[i], b = f[(i + 1) % n], e = b.map((v, k) => v - a[k]), g = c.map((v, k) => v - a[k]), L = hypot(...e);
+      if (L > 1e-6) r = min(r, hypot(e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]) / L);
+    }
+    const s = w * 0.9 / max(r, 1e-6), steps = s > 0.7 ? [0] : rings > 1 ? [0, s * 0.4, s] : [0, s];
+    const ring = steps.map((q) => f.map((p) => pull(p.map((v, k) => v + (c[k] - v) * q))));
+    for (let q = 1; q < ring.length; q++) for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      out.push([ring[q - 1][i], ring[q - 1][j], ring[q][j]], [ring[q - 1][i], ring[q][j], ring[q][i]]);
+    }
+    const last = ring.at(-1);
+    if (steps.length > 1) out.push(last);
+    else { const m = pull(c); for (let i = 0; i < n; i++) out.push([last[i], last[(i + 1) % n], m]); }
+  }
+  return out;
 }
 // Грани → треугольники в месте установки. foot(x, z) — высота подложки: низ опорной плиты уходит в неё
 // (null — камень остаётся как есть, под его боком можно пройти).
-export function rockMesh(faces, x, y, z, foot, cell, rough) {
+export function rockMesh(faces, x, y, z, foot, cell, rough, round = 0) {
   const out = [], pull = ([a, b, c]) => {
     const p = [a + x, b + y, c + z];
     if (foot && b < 0) p[1] = min(p[1], foot(p[0], p[2]) - 3);
@@ -195,7 +255,7 @@ export function rockMesh(faces, x, y, z, foot, cell, rough) {
     const r = mid(c, a);
     split(a, p, r); split(p, b, q); split(r, q, c); split(p, q, r);
   };
-  for (const f of faces) {
+  for (const f of round ? soften(faces, round, round > 6 ? 2 : 1) : faces) {
     const P = f.map(pull);
     for (let i = 1; i < P.length - 1; i++) split(P[0], P[i], P[i + 1]);
   }
@@ -225,7 +285,8 @@ export function buildAlps(Rn, env) {
   };
   // Поставить глыбу верхом на высоту top. Дороги, балкон, карниз и свободные круги не трогаем.
   function drop(x, z, L, kind, topAt) {
-    const S = SHAPE[kind], ex = L * rnd(...S[0]), ez = L * rnd(...S[1]);
+    // скругление чуть убавляет камень, поэтому берём с запасом 6%
+    const S = SHAPE[kind], ex = L * 1.06 * rnd(...S[0]), ez = L * 1.06 * rnd(...S[1]);
     let ey = max(1.6, L * rnd(...S[2]));
     const ext = max(ex, ez, ey * 0.7), r = hypot(x, z), th = atan2(z, x);
     if (r > wall(th) - 2 || r - ext < 156 || freeAt(x, z, ext) < 0) return null;
@@ -235,11 +296,15 @@ export function buildAlps(Rn, env) {
     if (top - 1.55 * ey > base - 1.5) ey = (top - base + 1.5) / 1.55;
     const y = top - ey * 0.84;
     for (const [u, h, v] of cornice) if (hypot(u - x, v - z) < ext + 7 && top > h - 4) return null;
-    let ok = false;
-    for (let k = 0; k < 5 && !ok; k++)
-      ok = put(rockFaces(Rn, { ex, ey, ez, tilt: S[3], ry: Rn() * TAU, n: L > 30 ? 16 : L > 12 ? 13 : 10 }), x, y, z, L, { loose: true });
+    let ok = false, faces;
+    const crack = L > 30 && Rn() < 0.35;   // расколотый гигант: щель, по которой проходишь или лезешь враспор
+    for (let k = 0; k < 5 && !ok; k++) {
+      faces = rockFaces(Rn, { ex, ey, ez, tilt: S[3], ry: Rn() * TAU, n: L > 30 ? 16 : L > 12 ? 13 : 10, root: true });
+      if (crack) { const gap = rnd(2.4, 3.6); for (const h of cleave(faces, Rn() * TAU, gap, min(ex, ez) * 0.42)) if (h.faces.length > 3) ok = put(h.faces, x + h.o[0], y, z + h.o[2], L, { loose: true, held: 0.45 }) || ok; }
+      else ok = put(faces, x, y, z, L, { loose: true, held: 0.45 });
+    }
     if (!ok) return null;
-    const rock = { x, z, L, top, base, kind }; list.push(rock);
+    const rock = { x, y, z, L, top, base, kind, faces, crack }; list.push(rock);
     return rock;
   }
 
@@ -329,6 +394,35 @@ export function buildAlps(Rn, env) {
         const low = ground(u, v);
         drop(u, v, max(3.2, q), kind === 'spire' ? 'wall' : 'pile', () => low + (rock.top - low) * rnd(0.25, 0.95));
       }
+    }
+  }
+  // Путь на гиганта: полки по спирали вокруг его боков. На каждой можно встать и отдохнуть перед следующим рывком.
+  const giants = list.filter((o) => o.faces && o.L > 24);
+  for (const o of giants) {
+    const spin = Rn() < 0.5 ? 1 : -1; let t = Rn() * TAU;
+    for (let h = o.base + rnd(4, 7); h < o.top - 4; h += rnd(5, 7.5), t += spin * rnd(0.6, 1.1)) {
+      const r = flank(o.faces, t, h - o.y), u = o.x + cos(t) * r, v = o.z + sin(t) * r;
+      if (r < 3 || r > o.L || ground(u, v) > h - 2.5 || freeAt(u, v, 6) < 0) continue;
+      put(rockFaces(Rn, { ex: rnd(3.4, 5.4), ey: 2.6, ez: rnd(2.8, 3.8), up: [vary(0.08), 1, vary(0.08)], cap: 0.6, ry: t + PI / 2 + vary(0.3), n: 9 }), u, h - 1.5, v, 6, { loose: true, held: 0.25 });
+    }
+    // На макушке иногда лежит ещё камень, а на нём камень поменьше.
+    if (!o.crack && Rn() < 0.4) for (let L = o.L * rnd(0.22, 0.32), y = o.top, k = 0; L > 3.5 && k < 3; k++, L *= rnd(0.55, 0.7)) {
+      const ey = L * rnd(0.36, 0.5);
+      if (!put(rockFaces(Rn, { ex: L * 0.55, ey, ez: L * 0.48, tilt: 0.25, ry: Rn() * TAU, n: 11 }), o.x + vary(L * 0.15), y + ey * 0.55, o.z + vary(L * 0.15), L, { loose: true, held: 0.3 })) break;
+      y += ey * 1.45;
+    }
+  }
+  // Мосты: упавшая плита соединяет макушки двух соседних гигантов.
+  const used = new Set();
+  for (const a of giants) for (const b of giants) {
+    const d = hypot(a.x - b.x, a.z - b.z);
+    if (a.top > b.top || used.has(a) || used.has(b) || d < 24 || d > 54 || b.top - a.top > 7 || a.crack || b.crack) continue;
+    const t = atan2(b.z - a.z, b.x - a.x), y = a.top - 2.4, r = flank(a.faces, t, y - a.y), q = flank(b.faces, t + PI, y - b.y), gap = d - r - q;
+    if (r < 3 || q < 3 || gap < 5 || gap > 24) continue;
+    const m = r + gap / 2, x = a.x + cos(t) * m, z = a.z + sin(t) * m;
+    if (ground(x, z) > y - 7 || freeAt(x, z, 14) < 0) continue;
+    if (put(rockFaces(Rn, { ex: gap * 0.62 + 4, ey: 2.6, ez: rnd(3.2, 4.6), up: [vary(0.05), 1, vary(0.08)], cap: 0.6, ry: t, n: 12 }), x, y - 0.4, z, 12, { loose: true, held: 0.06 })) {
+      used.add(a); used.add(b); list.push({ x, z, L: gap, top: y + 1.2, kind: 'bridge' });
     }
   }
   // Кромки террас вокруг луга одеты камнем: глыбы разной ширины стоят вплотную, верх вровень с верхней травой
