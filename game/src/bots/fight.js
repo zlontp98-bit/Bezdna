@@ -16,11 +16,13 @@ const BOT_DMG = 0.65;         // бот бьёт слабее игрока те�
 const PAUSE = 0.22;           // передышка игрока между взмахами, с
 const CLOSE = 7;              // чужие боты ближе этого сцепятся, м
 const TRUCE = 8 * 60000;      // после драки боты столько не лезут в новую
+// Крадущегося героя бот не слышит, только видит: перед собой (по 60° в стороны) и вблизи
+const SEE = 14, SEE_LOW = 7, SEE_CONE = 0.5, LOW = 0.6;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-// нет ли между ними стены или закрытой двери
-export function sight(a, b) {
+// нет ли между ними стены или закрытой двери; h — на какой высоте смотрим на b
+export function sight(a, b, h = 1.1) {
   const n = Math.ceil(flat(a, b) / 0.2);
-  for (let i = 1; i < n; i++) if (solidObjectAt(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n + 1.1, a.z + (b.z - a.z) * i / n, 0, true)) return false;
+  for (let i = 1; i < n; i++) if (solidObjectAt(a.x + (b.x - a.x) * i / n, a.y + 1.1 + (b.y + h - a.y - 1.1) * i / n, a.z + (b.z - a.z) * i / n, 0, true)) return false;
   return true;
 }
 
@@ -100,16 +102,23 @@ export const Fights = {
     if (b.war && b.war.foe === foe && b.war.run === run) return;
     this.quit(b, run ? this.flee(b, foe) : this.fight(b, foe), { foe, run });
   },
+  // Замечает ли бот героя: идущего — слышит и видит вокруг, крадущегося — только перед собой. Вернёт расстояние или 1e9
+  spots(b) {
+    const p = b.av.pos, pl = this.player, me = pl.pos, d = flat(p, me), low = pl.sneaking;
+    if (this.hero.dead() || Math.abs(me.y - p.y) >= 3 || d >= (low ? SEE_LOW : SEE)) return 1e9;
+    if (low && (Math.sin(b.av.facing) * (me.x - p.x) + Math.cos(b.av.facing) * (me.z - p.z)) < d * SEE_CONE) return 1e9;
+    return sight(p, me, low ? LOW : 1.1) ? d : 1e9;
+  },
   // раз в секунду: не подошёл ли кто чужой вплотную
   notice(b) {
     const now = this.world.now(), bomb = !b.band && !b.war && !b.indoor && this.steady(b) && this.fuse(b.av.pos);
     if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z })); return; }
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
-    const p = b.av.pos, me = this.player.pos, H = this.hero, near = !H.dead() && Math.abs(me.y - p.y) < 3 && flat(me, p) < 14 && sight(p, me) ? flat(me, p) : 1e9;
+    const p = b.av.pos, H = this.hero, near = this.spots(b);
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
     // грабят дом игрока, а он рядом
     if (near < 9 && b.near && b.band?.me && now > (b.again || 0) && H.hp() > 25) { b.again = now + 15000; this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
-    if (near < 14 && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
+    if (near < SEE && b.near && (b.grudge > now ? now > (b.again || 0) : b.T.nosy && now > b.pickAt)) {
       b.again = now + 60000; b.pickAt = now + (5 + this.rnd() * 4) * 60000;
       if (H.hp() > 40 && this.rnd() < (b.grudge > now ? b.T.brave : 0.5)) { this.say(`${b.name} нападает на тебя!`); this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }
     }
