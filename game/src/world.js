@@ -181,7 +181,7 @@ class LocalAuthority {
   }
   handle(ev, now, emit) {
     if (ev.type === 'camp') {
-      const out = campRule(this.camp, ev, { me: this.me, now, pieces: this.base.pieces });
+      const out = campRule(this.camp, ev, { me: this.me, now, pieces: this.base.pieces, online: (id) => this.isOnline(id) });
       if (!out) return;
       this.save();
       emit(out);
@@ -440,6 +440,11 @@ class LocalAuthority {
       const done = (out) => emit({ ...out, by: b.by, at: now });
       for (const { p, part, dmg } of B.blast(this.base.pieces.filter((q) => this.isOnline(q.by)), b, RULES.bomb))
         if (this.base.pieces.includes(p)) this.damage(p, part, dmg, now, done);
+      // спальники рядом взрыв рвёт в клочья
+      for (const o of this.camp.objects.filter((q) => q.kind === 'bedroll' && this.isOnline(q.by) && Math.hypot(q.x - b.x, q.y - b.y, q.z - b.z) < RULES.bomb.r)) {
+        this.camp.objects.splice(this.camp.objects.indexOf(o), 1);
+        done({ type: 'camp', op: 'hit', obj: o, gone: true });
+      }
     }
     this.save();
   }

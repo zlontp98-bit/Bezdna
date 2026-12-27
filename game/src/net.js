@@ -9,6 +9,9 @@
 // одного сайта через BroadcastChannel (так игру вместе можно проверить на компьютере).
 
 export const MAX_PLAYERS = 4;
+const HIT_MS = 350, HIT_SLACK = 3; // чаще игрок бить не может; на сколько метров могла отстать картинка соседа
+// имя попадает в подсказки на экране: без знаков разметки
+const nick = (v) => String(v || 'Игрок').replace(/[<>&"]/g, '').slice(0, 16) || 'Игрок';
 const POS_MS = 125;
 
 // ---------- доставка ----------
@@ -93,6 +96,9 @@ export class Coop {
     this.onRoster = () => {}; this.onPose = () => {}; this.onToast = () => {}; this.onFound = () => {}; this.onLost = () => {};
     this.found = new Map();
     this.posT = 0; this.pingT = 0;
+    this.pvp = false;                 // драки между игроками, включает хозяин
+    this.onHit = () => {}; this.onPvp = () => {}; this.hp = null;
+    this.weapon = () => ({ dmg: 0, reach: 0 }); // чем бьют → урон и дальность (pvp.js)
     if (this.net) this.net.on = (kind, cid, data) => this.event(kind, cid, data);
   }
   get name() { return (this.store.get('bezdna.nick', '') || 'Игрок').slice(0, 16); }
@@ -103,6 +109,7 @@ export class Coop {
   // ---- хозяин ----
   startHost(world, me) {
     this.role = 'host'; this.world = world; this.meInfo = me;
+    this.pvp = this.store.get('bezdna.pvp', '') === '1';
     this.alone = world.auth.isOnline;
     world.auth.isOnline = (id) => this.alone(id) || this.peers.has(id);
     world.onOut = (out) => this.broadcast({ t: 'out', out });
@@ -113,12 +120,46 @@ export class Coop {
     this.net.stopHost();
     this.world.onOut = null;
     this.world.auth.isOnline = this.alone;
-    this.role = 'solo'; this.peers.clear(); this.onRoster();
+    this.role = 'solo'; this.pvp = false; this.peers.clear(); this.onRoster();
   }
   broadcast(m, except = 0) {
     const s = JSON.stringify(m);
     if (!except) { this.net.sendTo(0, s); return; }
     for (const p of this.peers.values()) if (p.cid !== except) this.net.sendTo(p.cid, s);
+  }
+  // Хозяин включил или выключил драки
+  setPvp(on) {
+    if (this.role !== 'host') return;
+    this.pvp = !!on;
+    this.store.set('bezdna.pvp', on ? '1' : '');
+    this.broadcast({ t: 'pvp', on: this.pvp });
+  }
+  // Удар игрока from по игроку to: хозяин проверяет, что драки включены и до цели можно достать
+  judge(from, to, tool, now = Date.now()) {
+    const me = this.world.me, a = from === me ? this.myPose() : this.peers.get(from)?.pose, b = to === me ? this.myPose() : this.peers.get(to)?.pose;
+    if (!this.pvp || from === to || !a || !b) return;
+    const last = this.blows ??= new Map();
+    if (now - (last.get(from) || 0) < HIT_MS || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > this.weapon(tool).reach + HIT_SLACK) return;
+    last.set(from, now);
+    if (to === me) this.onHit(this.peers.get(from), this.weapon(tool));
+    else this.net.sendTo(this.peers.get(to).cid, JSON.stringify({ t: 'hit', by: from, h: tool }));
+  }
+  strike(to, tool) {
+    if (this.role === 'host') this.judge(this.world.me, to, tool);
+    else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'hit', to, h: tool }));
+  }
+  // Нас победил игрок by: пусть узнают все
+  slain(by) {
+    if (this.role === 'host') this.fell(this.world.me, by);
+    else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'slain', by }));
+  }
+  fell(id, by) {
+    this.broadcast({ t: 'slain', id, by });
+    this.tellSlain(id, by);
+  }
+  tellSlain(id, by) {
+    const me = this.world.me, who = (q) => this.peers.get(q)?.name || 'Игрок';
+    this.onToast(id === me ? `⚔️ Тебя победил ${who(by)}` : by === me ? `⚔️ Ты победил: ${who(id)}` : `⚔️ ${who(by)} победил: ${who(id)}`);
   }
   roster() {
     const list = [{ id: this.world.me, name: this.name, color: this.meInfo.color }];
@@ -132,10 +173,10 @@ export class Coop {
       if (v && m.ver && v !== m.ver) { this.net.sendTo(cid, JSON.stringify({ t: 'refuse', why: 'version' })); setTimeout(() => this.net.kick(cid), 300); return; }
       if (this.peers.size >= MAX_PLAYERS - 1 && !this.peers.has(m.id)) { this.net.sendTo(cid, JSON.stringify({ t: 'refuse', why: 'full' })); setTimeout(() => this.net.kick(cid), 300); return; }
       const old = this.peers.get(m.id);
-      const p = { id: String(m.id), name: String(m.name || 'Игрок').slice(0, 16), color: +m.color || 0, cid, pose: null };
+      const p = { id: String(m.id), name: nick(m.name), color: +m.color || 0, cid, pose: null };
       this.peers.set(p.id, p);
       const host = this.live ? this.myPose() : null;
-      this.net.sendTo(cid, JSON.stringify({ t: 'welcome', now: W.now(), snap: W.auth.snapshot(W.now()), roster: this.roster(), hostPose: host, hostInside: !!this.inside }));
+      this.net.sendTo(cid, JSON.stringify({ t: 'welcome', now: W.now(), snap: W.auth.snapshot(W.now()), roster: this.roster(), pvp: this.pvp, hostPose: host, hostInside: !!this.inside }));
       this.broadcast({ t: 'roster', roster: this.roster() });
       if (!old) this.onToast(`👋 ${p.name} зашёл в игру`);
       this.onRoster();
@@ -145,10 +186,11 @@ export class Coop {
     if (!p) return;
     if (m.t === 'ev') W.fromGuest(p.id, m.ev);
     else if (m.t === 'pos') {
-      p.pose = m.p; p.held = m.h; p.e = m.e;
+      p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v;
       this.onPose(p);
-      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e }, cid);
-    }
+      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v }, cid);
+    } else if (m.t === 'hit') this.judge(p.id, String(m.to), String(m.h || ''));
+    else if (m.t === 'slain' && this.pvp) this.fell(p.id, String(m.by));
   }
 
   // ---- гость ----
@@ -162,14 +204,15 @@ export class Coop {
       this.net.join(addr);
     });
   }
-  leave() { if (this.role === 'guest') this.net.leave(); this.role = 'solo'; this.peers.clear(); }
+  leave() { if (this.role === 'guest') this.net.leave(); this.role = 'solo'; this.pvp = false; this.peers.clear(); }
   // Мир построен: подключаем его к хозяину
   attachGuest(world, welcome) {
     this.world = world;
     world.joinShared(welcome.snap, welcome.now, (ev) => this.net.send(JSON.stringify({ t: 'ev', ev })));
     this.setRoster(welcome.roster);
+    this.pvp = !!welcome.pvp;
     this.hostId = welcome.roster[0]?.id;
-    this.hostName = welcome.roster[0]?.name || 'хозяин';
+    this.hostName = nick(welcome.roster[0]?.name || 'хозяин');
     const early = this.early || [];
     this.early = null;
     for (const m of early) this.guestMsg(m);
@@ -181,7 +224,7 @@ export class Coop {
       if (r.id === this.world.me) continue;
       ids.add(r.id);
       const p = this.peers.get(r.id) || { pose: null };
-      Object.assign(p, r);
+      Object.assign(p, r, { name: nick(r.name) });
       if (!this.peers.has(r.id)) { this.peers.set(r.id, p); if (this.ready) this.onToast(`👋 ${p.name} зашёл в игру`); }
     }
     for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); this.onToast(`${p.name} вышел`); }
@@ -200,8 +243,12 @@ export class Coop {
     else if (m.t === 'roster') this.setRoster(m.roster);
     else if (m.t === 'pos') {
       const p = this.peers.get(m.id);
-      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; this.onPose(p); }
-    }
+      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; this.onPose(p); }
+    } else if (m.t === 'pvp') {
+      this.pvp = !!m.on; this.onPvp();
+      this.onToast(m.on ? '⚔️ Хозяин включил драки между игроками' : '🕊️ Хозяин выключил драки между игроками');
+    } else if (m.t === 'hit') { const p = this.peers.get(m.by); if (p && this.pvp) this.onHit(p, this.weapon(m.h)); }
+    else if (m.t === 'slain') this.tellSlain(m.id, m.by);
   }
 
   // ---- события доставки ----
@@ -250,6 +297,9 @@ export class Coop {
     if (this.posT > 0) return;
     this.posT = POS_MS;
     const msg = { t: 'pos', p: this.myPose(), h: this.player.held || null, e: inside ? 1 : 0 };
+    // здоровье видно соседям, только пока ранен и драки включены
+    const hp = this.pvp && this.hp ? Math.round(this.hp()) : 100;
+    if (hp < 100) msg.v = hp;
     if (this.role === 'host') this.broadcast({ ...msg, id: this.world.me });
     else this.net.send(JSON.stringify(msg));
   }

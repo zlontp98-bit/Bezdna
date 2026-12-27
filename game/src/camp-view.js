@@ -313,7 +313,7 @@ export class CampView {
     const t = this.target;
     if (t === this.spot && t) return t.why || (t.kind === 'bedroll' ? 'Постелить' : 'Поставить: ' + ITEMS[t.kind].name.toLowerCase());
     if (t?.kind === 'lostpack') return this.survival.isMine(t) ? 'Забрать рюкзак' : 'Обыскать рюкзак' + (t.who ? ' · ' + t.who : '');
-    if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? 'Чужой спальник' : t.kind === 'stash' ? 'Открыть чужой сундук' : ITEMS[t.kind].name + ' соседа') + (t.who ? ' · ' + t.who : '');
+    if (t && !this.survival.isMine(t)) return (t.kind === 'bedroll' ? (t.hp ? `Чужой спальник · ${Math.ceil(t.hp)}/100` : 'Сломать чужой спальник') : t.kind === 'stash' ? 'Открыть чужой сундук' : ITEMS[t.kind].name + ' соседа') + (t.who ? ' · ' + t.who : '');
     if (t?.kind === 'cargo') return 'Грузовой ящик';
     return t?.name || ITEMS[t?.kind]?.name || '';
   }
