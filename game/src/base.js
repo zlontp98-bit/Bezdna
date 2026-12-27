@@ -4,11 +4,12 @@ import { part, merge, propMaterial } from './flora.js';
 import { addBox, addMeshTop, removeSolid, blockedByStone, clearWay } from './solids.js';
 import { heightAt } from './terrain.js';
 import { UW, uwGround, uwCanBuild } from './underworld.js';
-import { iconHtml, withIcons, ITEMS } from './inventory.js';
+import { withIcons, ITEMS } from './inventory.js';
+import { BuildMenu, SLOTS, costHtml } from './build-menu.js';
 import { sfx } from './sound.js';
 import { SWING } from './player.js';
 
-// Стройка как в Rust: молоток в руке → внизу полоса деталей, по центру прицел, перед тобой «призрак» детали
+// Стройка как в Rust: молоток в руке → деталь выбирают в круге (build-menu.js), по центру прицел, перед тобой «призрак» детали
 // (зелёный — можно, красный — нельзя, причина подписана). Всё ставится сразу из досок, потом молотком
 // улучшается до камня. Сердце лагеря — центр базы: в круге 25 м строят только записанные в него.
 // Правила — в build/engine.js (их же потом возьмёт сервер), решает мир (world.js), тут — картинка, касания, опора.
@@ -171,50 +172,7 @@ export function pieceSolids(p, ground) {
   return out;
 }
 
-// ---------- значки для полосы деталей ----------
-const svg = (body) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
-const ICON = {
-  fnd: svg('<path d="M4 13l12-6 12 6-12 6z"/><path d="M4 13v6l12 6 12-6v-6M16 19v6"/>'),
-  wall: svg('<rect x="6" y="5" width="20" height="22"/><path d="M6 12h20M6 19h20M13 5v7M19 12v7M13 19v8"/>'),
-  doorway: svg('<path d="M5 27V5h22v22"/><path d="M12 27V12h8v15"/>'),
-  window: svg('<rect x="5" y="5" width="22" height="22"/><rect x="11" y="11" width="10" height="8"/>'),
-  floor: svg('<path d="M3 17l13-7 13 7-13 7z"/><path d="M9.5 13.5l13 7M16 10l13 7" opacity=".5"/>'),
-  stairs: svg('<path d="M4 27h6v-6h6v-6h6V9h6"/><path d="M4 27h24V9"/>'),
-  roof: svg('<path d="M3 17L16 6l13 11"/><path d="M7 14v12h18V14"/>'),
-  door: svg('<rect x="9" y="4" width="14" height="24" rx="1"/><circle cx="19" cy="16" r="1.4" fill="currentColor"/>'),
-  bars: svg('<rect x="6" y="6" width="20" height="20"/><path d="M11 6v20M16 6v20M21 6v20M6 16h20"/>'),
-  lock: svg('<rect x="8" y="14" width="16" height="13" rx="2"/><path d="M11 14v-4a5 5 0 0110 0v4"/><circle cx="16" cy="20" r="1.5" fill="currentColor"/>'),
-  heart: svg('<path d="M16 4l6 9-6 15-6-15z" fill="#ff8a66" stroke="#ffd2c2"/><path d="M8 28h16"/>'),
-};
-const SLOTS = [
-  { id: 'hammer', name: 'Улучшить' },
-  { id: 'fnd' }, { id: 'wall' }, { id: 'doorway', name: 'Проём' }, { id: 'window' }, { id: 'floor' }, { id: 'stairs' }, { id: 'roof' },
-  { id: 'door', addon: true }, { id: 'bars', addon: true }, { id: 'lock', addon: true }, { id: 'heart', name: 'Сердце' },
-];
-const costHtml = (c) => Object.keys(c).map((id) => `${withIcons(ITEMS[id].icon)} ${c[id]}`).join(' ');
 const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
-const CSS = `
-#bUi { display: none; } #bUi.on { display: block; }
-#bCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
-#bCross::before, #bCross::after { content: ''; position: absolute; background: rgba(255,255,255,.9); box-shadow: 0 0 3px rgba(0,0,0,.6); }
-#bCross::before { left: 10px; top: 0; width: 2px; height: 22px; } #bCross::after { top: 10px; left: 0; height: 2px; width: 22px; }
-#bInfo { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 14px; border-radius: 12px; font-size: 14px; text-align: center; max-width: 70vw; pointer-events: none; }
-#bInfo b { color: var(--accent); } #bInfo .bad { color: #ff8f8f; } #bInfo .ok { color: #9be59b; }
-#bUi.one { display: block; } #bUi.one #bBar, #bUi.one #bRot { display: none; }
-#bBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(96px, calc(env(safe-area-inset-bottom) + 90px)); display: flex; gap: 4px; padding: 5px; border-radius: 14px; max-width: calc(100vw - 430px); overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
-#bBar::-webkit-scrollbar { display: none; }
-#bBar button { flex: 0 0 auto; width: 58px; height: 64px; border-radius: 10px; background: rgba(255,255,255,.07); border: 2px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10px; line-height: 1.1; padding: 2px; color: #fff; }
-#bBar button.on { border-color: var(--accent); background: rgba(255,194,71,.18); }
-#bBar button svg, #bBar button img { width: 26px; height: 26px; } #bBar .c { opacity: .85; white-space: nowrap; } #bBar .c img.mi { width: 12px; height: 12px; vertical-align: -2px; }
-#bRot { position: absolute; right: max(122px, calc(env(safe-area-inset-right) + 100px)); bottom: max(184px, calc(env(safe-area-inset-bottom) + 170px)); width: 54px; height: 54px; border-radius: 50%; display: none; place-items: center; font-size: 26px; color: #fff; }
-#bRot.show { display: grid; }
-#bMenu { position: absolute; left: max(78px, calc(env(safe-area-inset-left) + 70px)); top: max(84px, calc(env(safe-area-inset-top) + 70px)); display: none; flex-direction: column; gap: 7px; padding: 10px; border-radius: 14px; width: 230px; }
-#bMenu.show { display: flex; } #bMenu .t { font-size: 13px; opacity: .9; text-align: center; }
-#bMenu button { padding: 9px 12px; line-height: 1.25; border-radius: 22px; font-size: 15px; font-weight: 700; background: rgba(255,255,255,.12); color: #fff; }
-#bMenu button.up { background: rgba(60,130,70,.85); } #bMenu button.del { background: rgba(140,60,50,.8); }
-#bMenu button:disabled { opacity: .45; } #bMenu img.mi { width: 16px; height: 16px; vertical-align: -3px; }
-#chop.bad { filter: grayscale(1) brightness(.75); }
-`;
 
 // Трещины на стене и двери: ломаные тёмные полосы с обеих сторон, чем слабее деталь, тем их больше
 const CRACK = [[[-0.5, 0.95], [-0.15, 0.7], [-0.3, 0.5], [0.1, 0.3]], [[0.6, 0.85], [0.3, 0.6], [0.55, 0.4], [0.3, 0.1]], [[-0.8, 0.45], [-0.45, 0.35], [-0.6, 0.15], [-0.2, 0.02]]];
@@ -281,7 +239,7 @@ export class Base {
       }
       if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
       if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
-      if (mine && ev.type === 'bPlaced') { sfx('build', 0.8); this.toast(`${B.PIECES[ev.piece.t].name} ✓`); }
+      if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g === 2 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
@@ -418,7 +376,7 @@ export class Base {
     }
     if (this.dirty || this.dirtyOf.size) this.rebuild();
     const held = this.inv.held && this.inv.held.id === 'hammer';
-    if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); this.slotSig = ''; }
+    if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); if (!held) this.menu.show(false); }
     this.act = ''; this.cand = null; this.target = null; this.raid = null;
     const o = camera.position, d = camera.getWorldDirection(new THREE.Vector3()), pl = this.player.pos;
     // что под прицелом (или прямо перед героем)
@@ -427,7 +385,7 @@ export class Base {
     const ready = !held && B.ADDONS[this.inv.held?.id] ? this.inv.held.id : '';
     const fits = ready && hit && this.addonFits(ready, hit);
     this.el.classList.toggle('one', !!ready);
-    if (ready && !fits) this.info(`<b>${B.ADDONS[ready].name}</b><br>${this.addonHint(ready)}`);
+    if (ready && !fits) this.menu.info(this.addonHint(ready), true);
     if (!held && !fits) {
       this.ghost.visible = false; this.showMenu(null);
       // дверь — открыть/закрыть, Сердце — поговорить
@@ -441,12 +399,13 @@ export class Base {
       return;
     }
     const S = this.S = fits ? { id: ready, addon: true, item: true } : SLOTS[this.slot];
-    this.rotEl.classList.toggle('show', S.id === 'stairs' || S.id === 'roof' || S.id === 'fnd' || S.id === 'heart');
+    this.menu.turn(!!S.turn);
+    if (held) this.menu.paint();
     if (S.id === 'hammer') {
       this.target = hit;
       this.showGhost(hit, 'sel');
       this.showMenu(hit);
-      this.info(hit ? `<b>${B.PIECES[hit.t].name}</b> · ${hit.t === 'heart' ? 'центр лагеря' : B.TIERS[hit.g].name} · прочность ${Math.ceil(B.partHp(hit, 'body'))}/${B.partMax(hit, 'body')}${hit.door ? ` · дверь ${Math.ceil(B.partHp(hit, 'door'))}/${B.partMax(hit, 'door')}` : ''} · опора ${Math.round((this.st.get(hit.id) || 0) * 100)}%` : 'Наведи прицел на деталь, чтобы улучшить или снести');
+      this.menu.info(hit ? '' : 'Наведи прицел на деталь, чтобы улучшить или снести', true);
       if (hit && (hit.door || hit.t === 'heart')) { this.act = hit.door ? 'door' : 'heart'; this.actPiece = hit; }
       return;
     }
@@ -473,13 +432,11 @@ export class Base {
     if (cand && !why && !this.canPay(cost)) why = 'Не хватает: ' + costText(this.missing(cost));
     this.cand = cand; this.why = why; this.cost = cost;
     this.showGhost(cand, why ? 'bad' : 'ok');
-    const name = S.addon ? B.ADDONS[S.id].name : B.PIECES[S.id].name;
-    this.info(`<b>${name}</b> · ${withIcons(costText(cost))}${S.addon || S.id === 'heart' ? '' : ' · доски'}<br>${why ? `<span class="bad">${withIcons(why)}</span>` : '<span class="ok">Можно ставить — жми ✔</span>'}`);
+    this.menu.info(why ? `<span class="bad">${withIcons(why)}</span>` : '', !cand);
     this.act = 'build';
   }
   addonFits(id, p) { return id === 'lock' ? !!p.door && !p.door.lock : p.t === B.ADDONS[id].on && !(id === 'door' ? p.door : p.bars); }
   addonHint(id) { return id === 'door' ? 'Наведи на пустой дверной проём' : id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка'; }
-  info(html) { if (html !== this._info) { this._info = html; this.infoEl.innerHTML = html; } }
 
   // деталь под прицелом: ближайшая, в которую упирается луч, и не дальше REACH от героя
   rayPiece(o, d) {
@@ -571,25 +528,13 @@ export class Base {
 
   // ---------- интерфейс ----------
   ui(hud) {
-    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    const el = this.el = document.createElement('div'); el.id = 'bUi';
-    el.innerHTML = '<div id="bCross"></div><div id="bInfo" class="glass"></div><div id="bMenu" class="glass"></div><div id="bBar" class="glass"></div><button id="bRot" class="glass" aria-label="Повернуть">↻</button>';
-    hud.appendChild(el);
-    this.infoEl = el.querySelector('#bInfo'); this.menuEl = el.querySelector('#bMenu'); this.barEl = el.querySelector('#bBar'); this.rotEl = el.querySelector('#bRot');
-    const stop = (e) => e.stopPropagation();
-    for (const x of [this.menuEl, this.barEl, this.rotEl]) { x.addEventListener('pointerdown', stop); x.addEventListener('touchstart', stop, { passive: true }); }
-    this.rotEl.addEventListener('click', () => { this.rotK = (this.rotK + 1) % 8; });
-    SLOTS.forEach((s, i) => {
-      const b = document.createElement('button');
-      const name = s.name || (s.addon ? B.ADDONS[s.id].name : B.PIECES[s.id].name);
-      const c = s.id === 'hammer' ? '' : costHtml(s.addon ? B.ADDONS[s.id].cost : B.cost(s.id));
-      b.innerHTML = `${s.id === 'hammer' ? iconHtml('hammer') : ICON[s.id]}<span>${name}</span><span class="c">${c}</span>`;
-      b.addEventListener('click', () => { this.slot = i; this.store.set('bezdna.bslot', String(i)); this.rotK = 0; this.paintBar(); });
-      this.barEl.appendChild(b);
+    this.menu = new BuildMenu({
+      hud, slot: this.slot, canPay: (c) => this.canPay(c),
+      onPick: (i) => { this.slot = i; this.store.set('bezdna.bslot', String(i)); this.rotK = 0; },
+      onTurn: () => { this.rotK = (this.rotK + 1) % 8; },
     });
-    this.paintBar();
+    this.el = this.menu.el; this.menuEl = this.menu.menuEl;
   }
-  paintBar() { [...this.barEl.children].forEach((b, i) => b.classList.toggle('on', i === this.slot)); }
   showMenu(p) {
     const me = this.world.me;
     if (!p) { if (this.menuSig !== '') { this.menuSig = ''; this.menuEl.classList.remove('show'); } return; }
@@ -602,10 +547,11 @@ export class Base {
     if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart' && p.g < B.STONE) { const c = B.cost(p.t, B.STONE); rows.push({ cls: 'up', html: `В камень · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g: B.STONE }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
-    const sig = p.id + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
+    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.door ? `<br>дверь ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
+    const sig = p.id + about + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
     if (sig === this.menuSig) return;
     this.menuSig = sig;
-    this.menuEl.innerHTML = `<div class="t">${priv ? '' : '🔒 Чужой лагерь: ты не записан в Сердце'}</div>`;
+    this.menuEl.innerHTML = `<div class="t">${about}${priv ? '' : '<br>🔒 Чужой лагерь: ты не записан в Сердце'}</div>`;
     for (const r of rows) {
       const b = document.createElement('button'); b.className = r.cls; b.innerHTML = r.html; b.disabled = !r.can;
       b.addEventListener('click', () => { r.run(); this.menuSig = 'x'; });
