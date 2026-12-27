@@ -4,7 +4,7 @@ import { SWING } from './swing.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { heldMesh, TOOL_IDS } from './held-items.js';
-import { buildHand, ARM } from './hand-mesh.js';
+import { buildHand, GRIP_Y, GRIP_Z } from './hand-mesh.js';
 
 // Руки героя от первого лица. Рисуются отдельным проходом после всего мира (своя сцена, буфер глубины
 // очищен), поэтому всегда поверх: не уходят под небо, воду, туман и стену, к которой прижат герой.
@@ -36,11 +36,13 @@ function skinMaterial(tinted) {
       varying vec3 vC; varying vec3 vN; varying vec3 vP; varying vec2 vF;
       void main(){
         vec3 n = normalize(vN), v = normalize(-vP), l = normalize(vec3(-0.42, 0.78, 0.48));
-        float w = smoothstep(-0.55, 0.85, dot(n, l));
-        // тень не серая, а гуще и теплее: цвет остаётся сочным, как у героя
-        vec3 c = vC * mix(vec3(${tinted ? '0.70, 0.53, 0.60' : '0.60, 0.58, 0.70'}), vec3(1.07, 1.05, 1.0), w);
-        c += vC * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.22;
-        c += vec3(1.0, 0.97, 0.9) * pow(max(dot(n, normalize(l + v)), 0.0), 26.0) * vF.y * 0.55;
+        // Мягкий свет сверху слева. Тень не серая, а гуще и теплее: цвет остаётся сочным, но форма читается.
+        float h = dot(n, l) * 0.5 + 0.5, w = smoothstep(0.12, 0.86, h);
+        vec3 c = vC * mix(vec3(${tinted ? '0.62, 0.42, 0.47' : '0.70, 0.68, 0.78'}), vec3(1.10, 1.07, 1.0), w);
+        // на границе тени цвет насыщеннее, по верхнему краю — отсвет неба
+        c *= mix(vec3(1.0), vec3(1.08, 0.94, 0.92), (1.0 - abs(w * 2.0 - 1.0)) * ${tinted ? '0.8' : '0.2'});
+        c += vec3(0.62, 0.72, 0.85) * pow(1.0 - max(dot(n, v), 0.0), 3.5) * smoothstep(-0.1, 0.9, n.y) * 0.30;
+        c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(l + v)), 0.0), 24.0) * vF.y * 0.55;
         gl_FragColor = vec4(mix(c, vC * 1.12, vF.x), 1.0);
       }`,
   });
@@ -51,14 +53,24 @@ export function buildHands() {
   const mat = skinMaterial(true), itemMat = skinMaterial(false);
   const root = new THREE.Group();
   hs.add(root);
-  const H = [buildHand(mat, -1), buildHand(mat, 1)], REACH = 0.7;
+  const H = [buildHand(mat, mat, -1), buildHand(mat, mat, 1)], REACH = 0.76, BEND = 1.0;
   // стальной наруч — только если герой в броне
-  for (const h of H) { h.arm.add(h.cuff = heldMesh('cuff', itemMat)); root.add(h.hand); h.c = 0.5; h.pos = new THREE.Vector3(); h.q = new THREE.Quaternion(); h.init = false; h.wpos = new THREE.Vector3(); h.wq = new THREE.Quaternion(); h.wmode = false; }
+  for (const h of H) { h.sleeve.add(h.steel = heldMesh('cuff', itemMat)); h.hook = 0;
+    // тень ладони на камне: без неё рука висит перед стеной, а не держится за неё
+    h.shade = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.4), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uA: { value: 0 } },
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vU; uniform float uA; void main(){ float r = length(vU); gl_FragColor = vec4(0.05, 0.04, 0.06, uA * pow(max(0.0, 1.0 - r), 1.4)); }',
+    }));
+    h.shade.position.set(0, 0.075, -0.04); h.shade.frustumCulled = false; h.hand.add(h.shade);
+     root.add(h.hand); h.c = 0.5; h.pos = new THREE.Vector3(); h.q = new THREE.Quaternion(); h.init = false; h.wpos = new THREE.Vector3(); h.wq = new THREE.Quaternion(); h.wmode = false; }
 
   // Рукоять лежит поперёк ладони: головка со стороны большого пальца, лезвие смотрит туда же, куда костяшки.
-  const GRIP = new THREE.Vector3(0, 0.074, -0.034), PALM = new THREE.Vector3(0.004, 0.066, -0.021);
+  const GRIP = new THREE.Vector3(0, GRIP_Y, GRIP_Z), PALM = new THREE.Vector3(0.002, 0.066, -0.0235);
+  const ROLL = -0.42; // лезвие повёрнуто в кулаке: запястье остаётся почти прямым
   const tools = {};
-  const toolQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1)));
+  const toolQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1)))
+    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), ROLL));
   // вещь на ладони: ладонь вверх, низ вещи на ней
   const itemQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1));
   function held(id) {
@@ -73,8 +85,8 @@ export function buildHands() {
   for (const id of TOOL_IDS) held(id).visible = false; // собираем сразу, чтобы не дёрнулось при первом выборе
 
   let t = 0, hangT = 0, color = -1, on = false;
-  const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Quaternion(), new THREE.Quaternion()], wcurl = [0, 0];
-  const pose = (i, x, y, z, rx, ry, rz, curl) => { want[i].set(x, y, z); wrot[i].setFromEuler(_e.set(rx, ry, rz)); wcurl[i] = curl; inWorld[i] = false; };
+  const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Quaternion(), new THREE.Quaternion()], wcurl = [0, 0], whook = [0, 0];
+  const pose = (i, x, y, z, rx, ry, rz, curl) => { want[i].set(x, y, z); wrot[i].setFromEuler(_e.set(rx, ry, rz)); wcurl[i] = curl; whook[i] = 0; inWorld[i] = false; };
   const inWorld = [false, false], wwant = [new THREE.Vector3(), new THREE.Vector3()], wwq = [new THREE.Quaternion(), new THREE.Quaternion()];
   const lock = [null, null];
   const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler();
@@ -106,7 +118,7 @@ export function buildHands() {
     const stride = -Math.cos(ph) * (my < -.3 ? -1 : 1);
     const sideStep = Math.abs(mx) > Math.abs(my);
     let side = (sideStep ? .27 : .235) * s + (sideStep ? Math.sign(mx) * .13 * stride : s * .045 * reach);
-    let up = -.009 + (sideStep ? .07 * reach : .213 * stride * Math.sign(my));
+    let up = -.009 + (sideStep ? .07 * reach : .175 * stride * Math.sign(my));
     // вис на месте: время от времени одна рука ищет зацепку рядом
     let feel = 0;
     if (amt < 0.15) {
@@ -120,14 +132,14 @@ export function buildHands() {
     const p = player.pos, bx = p.x + rx * side, by = p.y + 1.28 + up, bz = p.z + rz * side;
     // до стены на высоте руки: ладонь ложится на камень
     let d = 0.45;
-    for (let q = 0; q < 1.2; q += 0.04) {
+    for (let q = 0; q < 1.2; q += 0.02) {
       const qx = bx - nx * q, qz = bz - nz * q;
       if (rockAt(qx, qz, by + 0.05) || terrainAt(qx, qz, by + 0.05) > by + 0.05) { d = q; break; }
     }
     const lift = 0.105 * Math.max(reach, feel); // тянущаяся рука чуть отходит от камня
-    _v.set(bx - nx * (d - 0.035 - lift), by, bz - nz * (d - 0.035 - lift));
+    _v.set(bx - nx * (d - 0.052 - lift), by, bz - nz * (d - 0.052 - lift));
     // камень сбоку выпирает почти до глаз: кисть не прячется за край кадра и не раздувается, держим её на длине руки
-    const near = .4 + (_v.x - eye.x) * nx + (_v.z - eye.z) * nz;
+    const near = .47 + (_v.x - eye.x) * nx + (_v.z - eye.z) * nz;
     if (near > 0) { _v.x -= nx * near; _v.z -= nz * near; }
     // держащая рука не едет вместе с телом: стоит на месте, пока не потянется снова
     if (reach < .04 && feel < .05) {
@@ -137,13 +149,13 @@ export function buildHands() {
     } else lock[i] = null;
     wwant[i].copy(_v);
     // пальцы вверх и чуть к стене, ладонь — к стене (рука в своей системе смотрит ладонью в −z)
-    _y.set(-wx * .2 - rx * s * .25, 1, -wz * .2 - rz * s * .25).normalize();
+    _y.set(-wx * .08 - rx * s * .25, 1, -wz * .08 - rz * s * .25).normalize();
     _z.set(wx + nx, 0, wz + nz); _z.addScaledVector(_y, -_z.dot(_y)).normalize();
     _x.crossVectors(_y, _z);
     _m.makeBasis(_x, _y, _z);
     wwq[i].setFromRotationMatrix(_m);
     _q.setFromAxisAngle(_y, -0.15 * s); wwq[i].premultiply(_q);
-    wcurl[i] = .08 + .66 * (1 - Math.min(1, 1.65 * Math.max(reach, feel)));
+    whook[i] = 1 - .75 * Math.min(1, 1.65 * Math.max(reach, feel)); wcurl[i] = .05;
     inWorld[i] = true;
   }
 
@@ -162,41 +174,42 @@ export function buildHands() {
     _x.crossVectors(_y, _z);
     wwq[i].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
     // запястье сбоку под лианой, сама лиана проходит через кулак
-    wwant[i].addScaledVector(_y, -.088).addScaledVector(_z, .034);
-    wcurl[i] = Math.min(1, Math.max(.05, (age - .055 - .035 * i) * 13));
+    wwant[i].addScaledVector(_y, -GRIP_Y).addScaledVector(_z, -GRIP_Z);
+    whook[i] = 0; wcurl[i] = Math.min(1, Math.max(.05, (age - .055 - .035 * i) * 13));
     inWorld[i] = true;
   }
 
   // Поза вещи в камере: где хват, куда смотрят головка (u) и лезвие (b). Из неё считаем запястье.
   function holdTool(grip, u, b) {
     // точна головка, лезвие подстраивается
-    _x.copy(u).normalize().negate(); _y.copy(b).addScaledVector(_x, -b.dot(_x)).normalize();
+    _x.copy(u).normalize().negate(); _y.copy(b).addScaledVector(_x, -b.dot(_x)).normalize().applyAxisAngle(_x, -ROLL);
     _z.crossVectors(_x, _y);
     wrot[1].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
     want[1].copy(GRIP).applyQuaternion(wrot[1]).negate().add(grip);
-    wcurl[1] = 1; inWorld[1] = false;
+    wcurl[1] = 1; whook[1] = 0; inWorld[1] = false;
   }
   // Ключи движений: доля времени взмаха, хват, головка, лезвие. Удар приходится на 0.42 (SWING * 0.42).
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const REST = {
-    axe: [V(.235, -.225, -.5), V(-.2, .95, -.24), V(-.62, -.05, -.78)],
-    pickaxe: [V(.245, -.25, -.53), V(-.2, .94, -.28), V(-.74, -.05, -.67)],
-    hammer: [V(.235, -.2, -.5), V(-.2, .95, -.24), V(-.66, -.05, -.75)],
-    spear: [V(.24, -.2, -.42), V(-.2, .3, -.93), V(-.5, .8, .3)],
+    axe: [V(.262, -.165, -.5), V(-.2, .93, -.31), V(-.66, -.02, -.75)],
+    pickaxe: [V(.268, -.185, -.53), V(-.2, .92, -.34), V(-.74, -.05, -.67)],
+    hammer: [V(.262, -.16, -.5), V(-.2, .93, -.31), V(-.66, -.05, -.75)],
+    spear: [V(.262, -.175, -.45), V(-.27, .58, -.77), V(-.84, .1, -.5)],
   };
   const SWINGS = {
+    // Кисть при ударе остаётся ниже головки: предплечье всегда приходит снизу, от плеча.
     // топор — наискось, справа сверху налево
-    axe: [[.2, V(.31, .03, -.4), V(.42, .72, .55), V(-.35, .6, -.72)], [.42, V(.06, -.15, -.62), V(-.42, .28, -.86), V(-.66, -.68, -.3)],
-      [.56, V(.05, -.17, -.61), V(-.44, .24, -.86), V(-.64, -.7, -.3)]],
+    axe: [[.2, V(.32, .0, -.42), V(.4, .76, .5), V(-.4, .55, -.74)], [.42, V(.1, -.17, -.62), V(-.58, .42, -.7), V(-.62, -.62, -.48)],
+      [.56, V(.09, -.185, -.61), V(-.6, .38, -.7), V(-.6, -.66, -.46)]],
     // кирка — из-за головы прямо вниз
-    pickaxe: [[.2, V(.2, .09, -.36), V(.1, .55, .83), V(-.12, .83, -.55)], [.42, V(.11, -.17, -.62), V(-.16, .24, -.96), V(-.12, -.96, -.22)],
-      [.56, V(.12, -.15, -.6), V(-.15, .3, -.94), V(-.12, -.94, -.28)]],
+    pickaxe: [[.2, V(.22, .05, -.38), V(.1, .6, .79), V(-.14, .8, -.58)], [.42, V(.14, -.19, -.62), V(-.2, .5, -.84), V(-.16, -.84, -.5)],
+      [.56, V(.15, -.17, -.6), V(-.19, .56, -.8), V(-.18, -.8, -.55)]],
     // молоток — короткий удар от локтя
-    hammer: [[.2, V(.25, -.05, -.42), V(.1, .85, .5), V(-.35, .5, -.8)], [.42, V(.13, -.17, -.6), V(-.2, .3, -.93), V(-.2, -.93, -.26)],
-      [.54, V(.14, -.14, -.58), V(-.2, .42, -.88), V(-.2, -.88, -.38)]],
+    hammer: [[.2, V(.26, -.06, -.43), V(.1, .87, .48), V(-.38, .46, -.8)], [.42, V(.15, -.18, -.6), V(-.22, .56, -.8), V(-.24, -.8, -.54)],
+      [.54, V(.16, -.155, -.58), V(-.22, .64, -.74), V(-.26, -.72, -.62)]],
     // копьё — отвести и ткнуть
-    spear: [[.2, V(.27, -.13, -.22), V(-.24, .16, -.96), V(-.5, .8, .3)], [.42, V(.13, -.13, -.74), V(-.17, .1, -.98), V(-.5, .8, .3)],
-      [.55, V(.14, -.14, -.7), V(-.17, .11, -.98), V(-.5, .8, .3)]],
+    spear: [[.2, V(.29, -.15, -.27), V(-.27, .32, -.9), V(-.86, .3, -.3)], [.42, V(.16, -.15, -.72), V(-.2, .22, -.95), V(-.86, .4, -.1)],
+      [.55, V(.17, -.16, -.68), V(-.2, .24, -.95), V(-.86, .4, -.1)]],
   };
   // за спину: через плечо, головкой назад
   const BACK = [V(.3, -.03, -.42), V(.34, .8, .5), V(-.3, .55, -.76)], GONE = [V(.4, .3, .12), V(.25, -.1, .96), V(-.1, .98, .12)];
@@ -235,7 +248,7 @@ export function buildHands() {
       hangT = player.climbing ? hangT + dt : 0;
       if (!player.climbing) lock[0] = lock[1] = null;
       if (player.look.color !== color) { color = player.look.color; mat.uniforms.uTint.value.set(color); }
-      H[0].cuff.visible = H[1].cuff.visible = !!player.look.armor;
+      H[0].steel.visible = H[1].steel.visible = !!player.look.armor;
       for (let i = 0; i < 2; i++) {
         const s = i === 0 ? -1 : 1; // левая / правая
         if (player.ride) {
@@ -322,8 +335,8 @@ export function buildHands() {
           quick = f > 0;
           _y.set(-.42, .12 - .3 * down, -.9).normalize(); _z.set(.12, -1, -.18); _z.addScaledVector(_y, -_z.dot(_y)).normalize(); _x.crossVectors(_y, _z);
           wrot[1].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
-          want[1].set(.27 - .02 * sw, -.225 + lift + .06 * f - .4 * down, -.4 - .03 * sw - .14 * f + .15 * down);
-          wcurl[1] = .3; inWorld[1] = false;
+          want[1].set(.29 - .02 * sw, -.19 + lift + .06 * f - .4 * down, -.4 - .03 * sw - .14 * f + .15 * down);
+          wcurl[1] = .12; whook[1] = 0; inWorld[1] = false;
         }
       } else if (player.swingT > 0 && !inWorld[1]) {
         // пустой рукой: замах и толчок ладонью
@@ -365,18 +378,23 @@ export function buildHands() {
         }
         // рука не длиннее руки: если зацепка дальше (стена далеко, узкая щель, камера отъехала) —
         // кисть останавливается на вытянутой руке, а не тянется к стене «сосиской»
-        _y.set(.2 * (i === 0 ? -1 : 1), -.34, .02);
+        _y.set(.27 * (i === 0 ? -1 : 1), -.43, .04);
         // на лиане руки подняты: плечи ниже кадра, предплечье уходит за его край, а не обрывается на виду
         if (player.ride && inWorld[i]) _y.set(.3 * (i === 0 ? -1 : 1), -.62, -.12);
         _x.copy(h.hand.position).sub(_y);
         if (!player.ride && _x.length() > REACH) { h.hand.position.copy(_y).addScaledVector(_x.normalize(), REACH); h.pos.copy(h.hand.position); }
-        h.c += (wcurl[i] - h.c) * kc;
+        h.c += (wcurl[i] - h.c) * kc; h.hook += (whook[i] - h.hook) * kc;
+        h.shade.material.uniforms.uA.value = .5 * h.hook; h.shade.visible = h.hook > .02;
         // предплечье — от запястья к плечу (плечо чуть ниже и сбоку от глаз), где бы ни была кисть
         _v.copy(_y).sub(h.hand.position).applyQuaternion(_q.copy(h.hand.quaternion).invert());
-        const al = _v.length();
-        h.arm.quaternion.setFromUnitVectors(_down, _v.normalize());
-        h.arm.scale.set(1, Math.max(.3, al / ARM), 1);
-        h.curl(h.c);
+        const al = Math.max(.5, _v.length());
+        // запястье гнётся не сильнее, чем у человека: лишнее забирает поворот всего предплечья
+        _v.normalize();
+        const bend = _down.angleTo(_v);
+        if (bend > BEND) { _x.crossVectors(_down, _v).normalize(); _v.copy(_down).applyAxisAngle(_x, BEND); }
+        h.sleeve.quaternion.setFromUnitVectors(_down, _v);
+        h.arm.scale.y = al;
+        h.curl(h.c, h.hook);
       }
     },
   };

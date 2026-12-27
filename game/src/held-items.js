@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.min.js';
+import { LITE } from './shaders.js';
 
-// Вещи в руках: гранёные модели по мотивам значков инвентаря. Одна геометрия на вид первого и третьего лица.
+// Вещи в руках: объёмные модели по значкам инвентаря. Каменные головки топора, кирки и копья
+// вылеплены прямо из рисунка значка (stoneHead), поэтому в руке та же вещь, что на панели. Одна геометрия на вид первого и третьего лица.
 // Инструмент: рукоять вдоль +y (головка вверху), хват в начале координат, лезвие в сторону +x.
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
@@ -10,7 +12,7 @@ const { sin, cos, PI, abs, min, max, floor, hypot } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
 const rgb = (hex) => new THREE.Color(hex);
 const mix = (a, b, t) => a.clone().lerp(b, max(0, min(1, t)));
-const STONE = [rgb(0x5f5a6c), rgb(0x918c9e), rgb(0xcfcad8)], WOOD = [rgb(0x7d3f1d), rgb(0xb9682f), rgb(0xe09a55)];
+const STONE = [rgb(0x5f5a6c), rgb(0x918c9e), rgb(0xcfcad8)], WOOD = [rgb(0x6b3216), rgb(0xb8632c), rgb(0xe39a58)];
 const STEEL = [rgb(0x6d7787), rgb(0xa7b1c0), rgb(0xe6edf5)];
 
 class Model {
@@ -44,34 +46,6 @@ class Model {
       if (s > 0) this.face(m, b.p, a.p, cc, gloss); else this.face(m, a.p, b.p, cc, gloss);
     }
   }
-  // Пластина из сетки точек P[i][j] = [x, y, половина толщины]: перёд, зад и торец. Внутренние точки сбиты, как сколы.
-  slab(P, tone, { chip = 0.004, seed = 1, gloss = 0.25 } = {}) {
-    const n = P.length, m = P[0].length;
-    const side = (s) => P.map((row, i) => row.map(([x, y, t], j) => {
-      const k = seed + i * 13.7 + j * 5.3 + (s > 0 ? 0 : 71), edge = i === 0 || j === 0 || i === n - 1 || j === m - 1;
-      const q = edge ? 0 : chip;
-      return [x + (hash(k) - 0.5) * 2 * q, y + (hash(k + 1) - 0.5) * 2 * q, s * (t + (edge ? 0 : (hash(k + 2) - 0.35) * chip))];
-    }));
-    const F = side(1), B = side(-1);
-    const shade = (i, j, k) => tone(i / (n - 1), j / (m - 1), hash(seed + i * 3.1 + j * 7.7 + k));
-    for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) {
-      const flip = (i + j) % 2;
-      for (const [G, s] of [[F, 1], [B, -1]]) {
-        const a = G[i][j], b = G[i + 1][j], c = G[i + 1][j + 1], d = G[i][j + 1];
-        const T = flip ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]];
-        T.forEach(([u, v, w], k) => { const col = shade(i, j, k + s); if (s > 0) this.face(u, v, w, col, gloss); else this.face(u, w, v, col, gloss); });
-      }
-    }
-    const loop = [];
-    for (let i = 0; i < n; i++) loop.push([i, 0]);
-    for (let j = 1; j < m; j++) loop.push([n - 1, j]);
-    for (let i = n - 2; i >= 0; i--) loop.push([i, m - 1]);
-    for (let j = m - 2; j > 0; j--) loop.push([0, j]);
-    loop.forEach(([i, j], k) => {
-      const [p, q] = loop[(k + 1) % loop.length], a = F[i][j], b = F[p][q], c = B[p][q], d = B[i][j], col = mix(shade(i, j, 5), STONE[2], 0.35);
-      this.face(a, d, c, col, gloss); this.face(a, c, b, col, gloss);
-    });
-  }
   // готовая фигура three.js: paint(нормаль, номер грани) или цвет
   add(geo, m, paint, { gloss = 0, glow = 0, flat = false, chip = 0, seed = 1 } = {}) {
     if (chip) {
@@ -101,41 +75,137 @@ class Model {
 const M4 = (x, y, z, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 
-// продольные волокна и тёмные трещинки дерева
+// Дерево как на значках: крупные вытянутые волокна и тёмные трещины
 const grain = (t, a) => {
-  const f = 0.5 + 0.28 * sin(a * 3 + 2.4 * sin(t * 5)) + 0.22 * sin(a * 7 + t * 9);
-  const c = f < 0.5 ? mix(WOOD[0], WOOD[1], 0.35 + f * 1.3) : mix(WOOD[1], WOOD[2], (f - 0.5) * 1.3);
-  return sin(a * 5 + 1.7 * sin(t * 7)) > 0.93 ? mix(c, WOOD[0], 0.6) : c;
+  const w = a + 0.35 * sin(t * 9 + 1.3) + 0.2 * sin(t * 21);
+  const f = 0.5 + 0.3 * sin(w * 4) + 0.2 * sin(w * 9 + 4 * sin(t * 6));
+  const c = f < 0.5 ? mix(WOOD[0], WOOD[1], 0.45 + f * 1.1) : mix(WOOD[1], WOOD[2], (f - 0.5) * 1.5);
+  const crack = sin(w * 5 + 0.9) > 0.9 && sin(t * 17 + Math.round(w) * 2) > -0.3;
+  return mix(crack ? mix(c, WOOD[0], 0.85) : c, WOOD[2], t < 0.03 || t > 0.97 ? 0.4 : 0);
 };
 const rock = (u, v, h) => (h < 0.5 ? mix(STONE[0], STONE[1], 0.35 + h * 1.3) : mix(STONE[1], STONE[2], (h - 0.5) * 1.1));
-function handle(m, y0, y1, r) {
-  // к торцу рукоять расширяется, чтобы не выскальзывала
-  m.tube(y0, y1, 14, 12, (t) => r * (1 + 0.42 * Math.exp(-t * 9) - 0.08 * sin(PI * t) - (t < 0.02 ? 0.12 : 0)), grain, { x: (t) => 0.006 * sin(PI * t) });
+const HR = 0.0215; // радиус рукояти: пальцы смыкаются вокруг неё (hand-mesh.js)
+function handle(m, y0, y1, r = HR, knob = 1) {
+  // к торцу рукоять расширяется, как на значке, чтобы не выскальзывала
+  m.tube(y0, y1, 26, 20, (t) => r * (1 + 0.42 * Math.exp(-t * 8) + 0.16 * knob * Math.exp(-(1 - t) * 14)) * (t < 0.012 || t > 0.988 ? 0.86 : 1), grain, { flat: 1 });
 }
-const ring = (m, y, r, h = 0.03) => m.tube(y - h / 2, y + h / 2, 3, 12, (t) => r * (0.93 + 0.1 * sin(PI * t)), (t, a) => mix(WOOD[1], WOOD[2], 0.25 + 0.3 * sin(a * 3)), {});
+const ring = (m, y, r, h = 0.03) => m.tube(y - h / 2, y + h / 2, 6, 20, (t) => r * (0.88 + 0.14 * sin(PI * t) ** 0.4), (t, a) => mix(WOOD[1], WOOD[2], 0.25 + 0.3 * sin(a * 3) - (t < 0.1 || t > 0.9 ? 0.6 : 0)), { flat: 1 });
+
+// Головка из рисунка значка. Берём серый камень (без рукояти), сглаживаем край и надуваем в объём:
+// у края тонко, к рукояти толсто, грани чуть выступают там, где на рисунке светлее. Цвет — сам рисунок.
+// theta — поворот, чтобы рукоять встала вертикально; ax, ay — точка значка на оси рукояти; y — где она на рукояти;
+// px — размер точки значка, м; T — полутолщина у рукояти, м; thin — какой доли толщины остаётся к краю.
+const N = LITE ? 96 : 128;
+const HEADS = {
+  axe: { theta: 0.3912, ax: 0.452, ay: 0.262, y: 0.285, px: 0.36, T: 0.034, thin: 0.2, reach: 0.17 },
+  pickaxe: { theta: -0.0278, ax: 0.497, ay: 0.27, y: 0.345, px: 0.47, T: 0.036, thin: 0.35, reach: 0.21 },
+  spear: { theta: 0.707, ax: 0.71, ay: 0.235, y: 0.63, px: 0.6, T: 0.04, thin: 1, reach: 1 },
+};
+function stoneHead(data, o) {
+  const at = (i, j) => (i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i);
+  // серое и непрозрачное — камень
+  let mask = new Float32Array(N * N);
+  for (let k = 0; k < N * N; k++) {
+    const r = data[k * 4], g = data[k * 4 + 1], b = data[k * 4 + 2];
+    mask[k] = data[k * 4 + 3] > 120 && r - b < 26 + 0.12 * r ? 1 : 0;
+  }
+  // самый большой кусок; всё, что внутри него (заклёпка), тоже камень
+  const fill = (test) => {
+    const id = new Int32Array(N * N).fill(-1), size = [];
+    for (let k = 0; k < N * N; k++) {
+      if (id[k] >= 0 || !test(k)) continue;
+      const q = [k], n = size.length; id[k] = n;
+      for (let h = 0; h < q.length; h++) {
+        const x = q[h] % N, y = (q[h] / N) | 0;
+        for (const e of [at(x + 1, y), at(x - 1, y), at(x, y + 1), at(x, y - 1)]) if (e >= 0 && id[e] < 0 && test(e)) { id[e] = n; q.push(e); }
+      }
+      size.push(q.length);
+    }
+    return { id, size };
+  };
+  const st = fill((k) => mask[k] > 0), big = st.size.indexOf(max(...st.size));
+  const out = fill((k) => st.id[k] !== big), sea = out.id[0];
+  mask = mask.map((v, k) => (out.id[k] === sea ? 0 : 1));
+  const blur = (F, n) => { for (let q = 0; q < n; q++) { const G = F.slice(); for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const k = y * N + x; F[k] = (4 * G[k] + 2 * (G[k - 1] + G[k + 1] + G[k - N] + G[k + N]) + G[k - N - 1] + G[k - N + 1] + G[k + N - 1] + G[k + N + 1]) / 16; } } return F; };
+  const F = blur(mask.slice(), 2), W = Math.ceil(N * 0.075), D = new Float32Array(N * N), C = new Float32Array(N * N * 3), L = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = y * N + x;
+    if (F[k] < 0.02) continue;
+    let d = W, best = 1e9, from = k;
+    for (let v = -W; v <= W; v++) for (let u = -W; u <= W; u++) {
+      const e = at(x + u, y + v), l = hypot(u, v);
+      if (l < d && (e < 0 || F[e] < 0.5)) d = l;
+    }
+    D[k] = F[k] < 0.5 ? 0 : d;
+    // чёрный контур рисунка в объёме не нужен: у края берём цвет чуть изнутри
+    if (d < 3) { for (let v = -5; v <= 5; v++) for (let u = -5; u <= 5; u++) { const e = at(x + u, y + v), l = hypot(u, v); if (e >= 0 && l < best && F[e] > 0.97 && data[e * 4] + data[e * 4 + 1] + data[e * 4 + 2] > 200) { best = l; from = e; } } }
+    for (let q = 0; q < 3; q++) C[k * 3 + q] = min(1, (data[from * 4 + q] / 255) * 1.12 + 0.05);
+    L[k] = (C[k * 3] + C[k * 3 + 1] + C[k * 3 + 2]) / 3;
+  }
+  const soft = blur(L.slice(), 1), wide = blur(L.slice(), 8);
+  const co = cos(o.theta), si = sin(o.theta), px = o.px / N;
+  const place = (x, y) => { const u = (x + 0.5 - o.ax * N) * px, v = (o.ay * N - y - 0.5) * px; return [u * co - v * si, o.y + u * si + v * co]; };
+  const height = (k, X) => {
+    if (D[k] <= 0) return 0;
+    const e = 1 - D[k] / W, body = o.T * (1 - (1 - o.thin) * min(1, abs(X) / o.reach));
+    return body * Math.sqrt(1 - e * e) + max(-0.004, min(0.004, (soft[k] - wide[k]) * 0.022)) * min(1, D[k] / 4);
+  };
+  const pos = [], col = [], index = [], seen = new Map();
+  const vert = (key, side, make) => {
+    const k = key + (side < 0 ? 'b' : 'f');
+    if (!seen.has(k)) { const v = make(); seen.set(k, pos.length / 3); pos.push(v[0], v[1], v[2] * side); col.push(v[3], v[4], v[5]); }
+    return seen.get(k);
+  };
+  const corner = (x, y, side) => vert('c' + x + ',' + y, side, () => { const k = y * N + x, [X, Y] = place(x, y); return [X, Y, max(0.0008, height(k, X)), C[k * 3], C[k * 3 + 1], C[k * 3 + 2]]; });
+  // край общий у лица и изнанки, поэтому ребро гладкое
+  const cross = (x0, y0, x1, y1) => vert(x0 < x1 || y0 < y1 ? `e${x0},${y0},${x1},${y1}` : `e${x1},${y1},${x0},${y0}`, 1, () => {
+    const a = y0 * N + x0, b = y1 * N + x1, t = (0.5 - F[a]) / (F[b] - F[a]), [X, Y] = place(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), k = F[a] > F[b] ? a : b;
+    return [X, Y, 0, C[k * 3] * 0.95, C[k * 3 + 1] * 0.95, C[k * 3 + 2] * 0.95];
+  });
+  for (let y = 1; y < N - 2; y++) for (let x = 1; x < N - 2; x++) {
+    const Q = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]], on = Q.map(([a, b]) => F[b * N + a] >= 0.5);
+    if (!on.some(Boolean)) continue;
+    for (const side of [1, -1]) {
+      const P = [];
+      for (let q = 0; q < 4; q++) {
+        const a = Q[q], b = Q[(q + 1) % 4];
+        if (on[q]) P.push(corner(a[0], a[1], side));
+        if (on[q] !== on[(q + 1) % 4]) P.push(cross(a[0], a[1], b[0], b[1]));
+      }
+      for (let q = 1; q < P.length - 1; q++) index.push(P[0], side > 0 ? P[q] : P[q + 1], side > 0 ? P[q + 1] : P[q]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+  g.setIndex(index); g.computeVertexNormals();
+  const flat = g.toNonIndexed(), n = flat.attributes.position.count;
+  flat.setAttribute('aFx', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  flat.setAttribute('aGloss', new THREE.BufferAttribute(new Float32Array(n).fill(0.12), 1));
+  return flat;
+}
+// Значок грузится не сразу: до тех пор видна одна рукоять, потом головка добавляется в ту же геометрию.
+function loadHead(id, model, geometry) {
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, N, N);
+    model.merge(stoneHead(g.getImageData(0, 0, N, N).data, HEADS[id]));
+    const full = model.done();
+    for (const k in full.attributes) geometry.setAttribute(k, full.attributes[k]);
+  };
+  im.src = `./assets/items/${id}.png`;
+}
 
 const BUILD = {
   axe(m) {
-    handle(m, -0.15, 0.37, 0.0185);
-    const col = [[-0.062, -0.034, 0.03, 0.021], [-0.022, -0.042, 0.036, 0.029], [0.024, -0.042, 0.034, 0.027], [0.062, -0.07, 0.034, 0.018], [0.1, -0.105, 0.042, 0.01], [0.128, -0.132, 0.055, 0.0012]];
-    const P = col.map(([x, lo, hi, t], i) => [0, 0.27, 0.52, 0.76, 1].map((v) => [
-      x + (i > 2 ? (i - 2) * 0.0085 * (1 - (2 * v - 0.95) ** 2) : 0), 0.292 + lo + (hi - lo) * v, t * (v === 0 || v === 1 ? 0.55 : 1),
-    ]));
-    m.slab(P, (u, v, h) => (u > 0.75 ? mix(STONE[1], STONE[2], 0.55 + h * 0.45) : rock(u, v, h)), { chip: 0.006, seed: 3 });
-    for (const s of [-1, 1]) m.add(new THREE.SphereGeometry(1, 10, 6), M4(-0.004, 0.292, s * 0.029, 0.0135, 0.0135, 0.008), rgb(0xf0a63c), { gloss: 0.9 });
+    handle(m, -0.15, 0.375);
+    for (const s of [-1, 1]) m.add(new THREE.SphereGeometry(1, 14, 9), M4(-0.002, 0.285, s * 0.036, 0.0145, 0.0145, 0.009), rgb(0xe8963a), { gloss: 0.9 });
   },
-  pickaxe(m) {
-    handle(m, -0.17, 0.405, 0.0195);
-    const P = [];
-    for (let i = 0; i <= 12; i++) {
-      const s = i / 6 - 1, a = abs(s), h = 0.041 * (1 - a ** 1.7) + 0.0035, t = 0.031 * (1 - a ** 1.4) + 0.0025;
-      P.push([0, 0.34, 0.68, 1].map((v) => [s * 0.225 * (1 - 0.06 * a), 0.345 - 0.135 * a ** 1.9 + (v * 2 - 1) * h - a * a * (v < 0.5 ? 0.004 : 0), t * (v === 0 || v === 1 ? 0.5 : 1)]));
-    }
-    m.slab(P, (u, v, h) => mix(rock(u, v, h), STONE[2], abs(u * 2 - 1) > 0.8 ? 0.6 : v > 0.6 ? 0.22 : 0), { chip: 0.006, seed: 11 });
-    ring(m, 0.287, 0.028, 0.034);
-  },
+  pickaxe(m) { handle(m, -0.17, 0.415); ring(m, 0.292, 0.037, 0.034); },
   hammer(m) {
-    handle(m, -0.14, 0.3, 0.018);
+    handle(m, -0.14, 0.3, HR, 0);
     const oct = (h, c) => [[h, h - c], [h - c, h], [c - h, h], [-h, h - c], [-h, c - h], [c - h, -h], [h - c, -h], [h, c - h]];
     const cuts = [[-0.088, 0.029], [-0.08, 0.037], [-0.045, 0.037], [-0.04, 0.032], [0.04, 0.032], [0.045, 0.037], [0.08, 0.037], [0.088, 0.029]];
     const R = cuts.map(([x, h]) => oct(h, 0.011).map(([y, z]) => [x, 0.275 + y, z]));
@@ -151,13 +221,9 @@ const BUILD = {
     ring(m, 0.232, 0.026, 0.022);
   },
   spear(m) {
-    handle(m, -0.42, 0.62, 0.0165);
-    const w = [[0.6, 0.02, 0.016], [0.635, 0.043, 0.024], [0.685, 0.05, 0.024], [0.74, 0.036, 0.018], [0.8, 0.02, 0.011], [0.862, 0.0015, 0.001]];
-    const P = w.map(([y, h, t]) => [1, 0.36, -0.36, -1].map((v) => [h * v, y - (abs(v) === 1 ? 0.004 : 0), t * (abs(v) === 1 ? 0.12 : 1)]));
-    m.slab(P, (u, v, h) => mix(rock(u, v, h), STONE[2], v < 0.2 || v > 0.6 ? 0.35 : 0), { chip: 0.005, seed: 23 });
-    ring(m, 0.598, 0.024, 0.036);
+    handle(m, -0.42, 0.53, 0.0195, 0); ring(m, 0.515, 0.032, 0.036);
     // обмотка под ладонью
-    m.tube(-0.075, 0.075, 12, 12, (t) => 0.0195 + 0.0015 * sin(t * TAU * 6), (t) => mix(rgb(0x6b3b2a), rgb(0xa8623c), 0.5 + 0.5 * sin(t * TAU * 6)));
+    m.tube(-0.075, 0.075, 40, 18, (t) => 0.0205 + 0.0014 * sin(t * TAU * 7), (t) => mix(rgb(0x6b3b2a), rgb(0xa8623c), 0.5 + 0.5 * sin(t * TAU * 7)), { flat: 1 });
   },
   charge(m) {
     m.add(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3), M4(0, 0.045, 0, 0.1, 0.08, 0.08), (y, i) => mix(rgb(0x8a4f2c), rgb(0xbd7a48), hash(i)), { flat: true, chip: 0.1 });
@@ -249,7 +315,7 @@ const BUILD = {
   glub(m) {
     for (let i = 0; i < 4; i++) m.add(new THREE.CylinderGeometry(0.032, 0.032, 0.011, 18), M4(0.006 * sin(i * 2), 0.007 + i * 0.012, 0.005 * cos(i * 3)), i % 2 ? rgb(0x3fa7a0) : rgb(0x6fd8c8), { gloss: 0.9 });
   },
-  cuff: (m) => m.tube(-0.17, -0.055, 8, 18, (t) => 0.043 - 0.007 * t + (t < 0.12 || t > 0.88 ? 0.004 : 0), (t) => (t < 0.12 || t > 0.88 ? STEEL[2] : STEEL[1]), { flat: 1, gloss: 0.9 }),
+  cuff: (m) => m.tube(-0.17, -0.045, 8, 18, (t) => 0.046 - 0.006 * t + (t < 0.12 || t > 0.88 ? 0.004 : 0), (t) => (t < 0.12 || t > 0.88 ? STEEL[2] : STEEL[1]), { flat: 1, gloss: 0.9 }),
   ration(m) {
     box(m, 0, 0.032, 0, 0.105, 0.062, 0.075, rgb(0xd9b98a)); box(m, 0, 0.033, 0, 0.018, 0.068, 0.081, rgb(0xb5483a)); box(m, 0, 0.033, 0, 0.111, 0.068, 0.016, rgb(0xb5483a));
   },
@@ -272,12 +338,12 @@ function pouch(m, color = 0xd9b45a) {
 }
 Model.prototype.merge = function (g) {
   const A = g.attributes;
-  this.pos.push(...A.position.array); this.nor.push(...A.normal.array); this.col.push(...A.color.array); this.fx.push(...A.aFx.array); this.gloss.push(...A.aGloss.array);
+  for (const [to, from] of [[this.pos, A.position], [this.nor, A.normal], [this.col, A.color], [this.fx, A.aFx], [this.gloss, A.aGloss]]) for (const v of from.array) to.push(v);
 };
 
 const cache = {};
 export function heldGeometry(id) {
-  if (!cache[id]) { const m = new Model(); (BUILD[id] || pouch)(m); cache[id] = m.done(); }
+  if (!cache[id]) { const m = new Model(); (BUILD[id] || pouch)(m); cache[id] = m.done(); if (HEADS[id]) loadHead(id, m, cache[id]); }
   return cache[id];
 }
 export function heldMesh(id, material) {
