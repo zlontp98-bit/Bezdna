@@ -124,7 +124,7 @@ export function buildMoths(scene, plan) {
         float far = smoothstep(30.0, 40.0, distance(c, cameraPosition));
         p = mix(p, c, far);                       // вдали крылья сходятся в точку — мотылёк тает
         vC = mix(vec3(0.75, 0.95, 1.0), vec3(1.0, 0.85, 0.55), step(0.6, aB.x));
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vC;

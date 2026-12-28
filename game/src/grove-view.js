@@ -54,7 +54,7 @@ function groveMaterial() {
         vC = applyFog(c,w);
         // Цвет сока под той же дымкой, что и кора рядом.
         vSap = mix(vec3(.46,.15,.72)*(.45+.75*dot(c,vec3(.4))),vC,1.-exp(-.0036*length(eye)));
-        gl_Position = projectionMatrix*viewMatrix*vec4(w,1.);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(w,1.));
       }`,
     fragmentShader: `
       // Подтёки сока на стволе. 64 дорожки по окружности (около метра каждая), в дорожке
@@ -587,7 +587,7 @@ function foliageMaterial() {
       w.x+=.1*sin(.83*uTime+.45*w.z+.2*w.y);
       eye=w-cameraPosition;
       vC=applyFog((color*.76+vec3(.17,.18,.12))*instanceColor*1.22,w);
-      gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
+      gl_Position=projectionMatrix * (viewMatrix * vec4(w,1.));
     }`,
     fragmentShader: `
     varying vec3 vC;

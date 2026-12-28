@@ -86,7 +86,7 @@ function cliffs(group, model) {
       `
     attribute vec3 tint;
     varying vec3 w,n,k;
-    void main(){w=position;n=normal;k=tint;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}
+    void main(){w=position;n=normal;k=tint;gl_Position=projectionMatrix * (viewMatrix * vec4(w,1.));}
   `,
       haze +
         `
@@ -341,7 +341,7 @@ function garden(group, model, rand) {
     void main(){
       w=position;v=tint;
       w.x+=smoothstep(.36,1.,v.g)*.052*sin(1.75*uTime+w.z+w.y);
-      gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
+      gl_Position=projectionMatrix * (viewMatrix * vec4(w,1.));
     }
   `,
       haze + `varying vec3 v;void main(){ gl_FragColor=vec4(air(v),1.); }`
@@ -424,7 +424,7 @@ export function buildRiftView(scene, model) {
     new T.PlaneGeometry(90, 64),
     shader(
       `
-    varying vec3 w;void main(){ w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }
+    varying vec3 w;void main(){ w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix * (viewMatrix * vec4(w,1.)); }
   `,
       haze +
         `

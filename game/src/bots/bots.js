@@ -21,6 +21,7 @@ import { caveBounds } from '../cave.js';
 import { groundAt, wallBetween } from '../solids.js';
 import { limbPoint } from '../mother-tree.js';
 import { SITES } from '../workshop.js';
+import { sfx } from '../sound.js';
 import { valleySite } from '../valley-sites.js';
 import { ROADS } from '../valley-alps.js';
 import { TEMPLE_FLOOR } from '../valley-plan.js';

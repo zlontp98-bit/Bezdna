@@ -332,7 +332,7 @@ const beastMaterial = () => mat({
       vK = aK; vM = aM; vL = position;
       int a = int(aB.x + 0.5), b = int(aB.y + 0.5);
       vec3 p = mix(turn(uQ[a], position) + uT[a], turn(uQ[b], position) + uT[b], aB.z), n = mix(turn(uQ[a], normal), turn(uQ[b], normal), aB.z);
-      vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * n; gl_Position = projectionMatrix * viewMatrix * w;
+      vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * n; gl_Position = projectionMatrix * (viewMatrix * w);
     }`,
   fragmentShader: /* glsl */ `
     uniform float uHit, uK; varying vec3 vW, vN, vK, vL; varying vec2 vM;
