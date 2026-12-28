@@ -126,14 +126,18 @@ export function thornLayout(cx, cz, ground, taken, spans) {
 export function registerThorns(list) {
   for (const { vines } of list)
     for (const v of vines) {
-      if (!v.solid) continue;
       for (let i = 0; i + 1 < v.rings.length; i += 2) {
+        // тонкий завиток твёрдый, пока он толще руки; его кончик не мешает
+        if (!v.solid && v.rings[i].r < 0.16) break;
         const part = v.rings.slice(i, i + 3), full = [];
         for (let k = 1; k < part.length; k++)
           for (let j = 0; j < SIDES; j++) {
             const n = (j + 1) % SIDES, a = part[k - 1].row, b = part[k].row;
             full.push(...a[j], ...b[j], ...a[n], ...a[n], ...b[j], ...b[n]);
           }
+        // Торцы звена закрываем: у отвесного стебля сверху видны только они, без них он внутри пустой
+        for (const { row } of [part[0], part[part.length - 1]])
+          for (let j = 1; j + 1 < SIDES; j++) full.push(...row[0], ...row[j], ...row[j + 1]);
         addMeshTop([], 0.2, { climb: true, roof: true, slope: false, full });
       }
     }
