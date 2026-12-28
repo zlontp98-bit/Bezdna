@@ -9,6 +9,7 @@
 // одного сайта через BroadcastChannel (так игру вместе можно проверить на компьютере).
 
 export const MAX_PLAYERS = 4;
+const PUSH_MS = 1000, PUSH_FAR = 3.2; // толчок со стены: не чаще и не дальше (shove.js)
 const HIT_MS = 350, HIT_SLACK = 3; // чаще игрок бить не может; на сколько метров могла отстать картинка соседа
 // имя попадает в подсказки на экране: без знаков разметки
 const nick = (v) => String(v || 'Игрок').replace(/[<>&"]/g, '').slice(0, 16) || 'Игрок';
@@ -97,7 +98,7 @@ export class Coop {
     this.found = new Map();
     this.posT = 0; this.pingT = 0;
     this.pvp = false;                 // драки между игроками, включает хозяин
-    this.onHit = () => {}; this.onBolt = () => {}; this.onPvp = () => {}; this.hp = null;
+    this.onHit = () => {}; this.onPush = () => {}; this.onBolt = () => {}; this.onPvp = () => {}; this.hp = null;
     this.weapon = () => ({ dmg: 0, reach: 0 }); // чем бьют → урон и дальность (pvp.js)
     if (this.net) this.net.on = (kind, cid, data) => this.event(kind, cid, data);
   }
@@ -148,6 +149,20 @@ export class Coop {
     if (this.role === 'host') this.judge(this.world.me, to, tool);
     else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'hit', to, h: tool }));
   }
+  // Толкнуть игрока to, пока он лезет: удержится ли, решает его телефон (pvp.js)
+  push(to) {
+    if (this.role === 'host') this.judgePush(this.world.me, to);
+    else if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'push', to }));
+  }
+  judgePush(from, to, now = Date.now()) {
+    const me = this.world.me, a = from === me ? this.myPose() : this.peers.get(from)?.pose, b = to === me ? this.myPose() : this.peers.get(to)?.pose;
+    if (!this.pvp || from === to || !a || !b || b[18] !== 2) return;
+    const last = this.pushes ??= new Map();
+    if (now - (last.get(from) || 0) < PUSH_MS || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > PUSH_FAR + HIT_SLACK) return;
+    last.set(from, now);
+    if (to === me) this.onPush(this.peers.get(from));
+    else this.net.sendTo(this.peers.get(to).cid, JSON.stringify({ t: 'push', by: from }));
+  }
   // Выстрел: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz], k — что летит: '' болт, 'fire' горящий, 'molotov', 'flame' струя огнемёта
   shot(b, k = '') {
     const m = { t: 'bolt', b: b.map(r3), k, e: this.inside ? 1 : 0 };
@@ -197,6 +212,7 @@ export class Coop {
       this.onPose(p);
       this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v }, cid);
     } else if (m.t === 'hit') this.judge(p.id, String(m.to), String(m.h || ''));
+    else if (m.t === 'push') this.judgePush(p.id, String(m.to));
     else if (m.t === 'bolt') { this.seeBolt(m); this.broadcast(m, cid); }
     else if (m.t === 'slain' && this.pvp) this.fell(p.id, String(m.by));
   }
@@ -256,6 +272,7 @@ export class Coop {
       this.pvp = !!m.on; this.onPvp();
       this.onToast(m.on ? '⚔️ Хозяин включил драки между игроками' : '🕊️ Хозяин выключил драки между игроками');
     } else if (m.t === 'hit') { const p = this.peers.get(m.by); if (p && this.pvp) this.onHit(p, this.weapon(m.h)); }
+    else if (m.t === 'push') { const p = this.peers.get(m.by); if (p && this.pvp) this.onPush(p); }
     else if (m.t === 'bolt') this.seeBolt(m);
     else if (m.t === 'slain') this.tellSlain(m.id, m.by);
   }
@@ -298,7 +315,7 @@ export class Coop {
       r3(m.rig.rotation.x), r3(m.rig.rotation.z), r3(m.rig.position.y),
       r3(m.armL.rotation.x), r3(m.armL.rotation.z), r3(m.armR.rotation.x), r3(m.armR.rotation.z),
       r3(m.legL.rotation.x), r3(m.legR.rotation.x), r3(m.head.rotation.x), r3(m.head.rotation.z), R.visible ? 1 : 0,
-      pl.sneaking || pl.climbing || pl.swimming || pl.airT > 0.3 ? 1 : 0];   // последнее: шагов не слышно (крадётся, лезет, плывёт)
+      pl.climbing ? 2 : pl.sneaking || pl.swimming || pl.airT > 0.3 ? 1 : 0];   // последнее: шагов не слышно (1 — крадётся или плывёт, 2 — лезет по стене)
   }
   tick(dt, inside) {
     this.inside = !!inside; this.live = true; // герой уже в мире, его место настоящее

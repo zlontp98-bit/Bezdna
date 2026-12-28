@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.min.js';
 import { gripPoint } from './grove.js';
-import { SWING, PLUCK_AT } from './swing.js';
+import { SWING, PLUCK_AT, SHOVE_T } from './swing.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
@@ -409,6 +409,13 @@ export function buildHands() {
         quick = true;
         const f = 1 - player.swingT / SWING, push = f < .2 ? -f / .2 : f < .42 ? -1 + 2 * ((f - .2) / .22) : 1 - (f - .42) / .58;
         pose(1, .2 - .05 * push, -.2 + .05 * push, -.42 - .13 * push, -.75, -.1, -.2, .7);
+      }
+      if (player.shoveT > 0) {
+        // толчок: обе ладони вперёд; на стене — одна, вторая держится, а с вещью в руке — левая
+        quick = true;
+        const f = 1 - player.shoveT / SHOVE_T, push = f < .25 ? -f / .25 : f < .45 ? -1 + 2 * ((f - .25) / .2) : 1 - (f - .45) / .55;
+        const tool = player.drawn && !player.climbing;
+        for (const i of player.climbing ? [player.shoveSide > 0 ? 0 : 1] : tool ? [0] : [0, 1]) pose(i, (.17 - .04 * push) * (i ? 1 : -1), -.16 + .05 * push, -.42 - .15 * push, -.75, i ? -.1 : .1, i ? -.2 : .2, .1);
       }
       const k = 1 - Math.exp(-dt * 17), kc = 1 - Math.exp(-dt * (player.ride || player.climbing ? 32 : 14));
       const kr = quick || (id && out < 1) ? 1 - Math.exp(-dt * 70) : k;

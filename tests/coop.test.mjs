@@ -143,3 +143,23 @@ test('Драка игроков: болт достаёт издалека, вы�
   assert.deepEqual(hits.host, [[guest.me, 60]]);
   assert.deepEqual(seen, [[60, 1, 0, -75, 0, 0]]);
 });
+
+test('Толчок со стены: доходит только до того, кто лезет рядом, и только при включённых драках', async () => {
+  const { host, guest, hc, gc, step, flush, go } = await fighters(), got = [];
+  hc.onPush = (p) => got.push(['host', p.id]); gc.onPush = (p) => got.push(['guest', p.id]);
+  const climb = (c, on) => { const was = c.myPose; c.myPose = () => { const p = was(); p[18] = on; return p; }; };
+  climb(gc, 2); step();
+  hc.push(guest.me); flush();
+  assert.equal(got.length, 0, 'драки выключены');
+  hc.setPvp(true); flush();
+  hc.push(guest.me); gc.push(host.me); flush();
+  assert.deepEqual(got, [['guest', host.me]], 'хозяин не лезет — его не столкнуть');
+  hc.push(guest.me); flush();
+  assert.equal(got.length, 1, 'не чаще раза в секунду');
+  go(12); step(); hc.pushes.clear();
+  hc.push(guest.me); flush();
+  assert.equal(got.length, 1, 'издалека не достать');
+  climb(hc, 2); go(1.5); step();
+  gc.push(host.me); flush();
+  assert.deepEqual(got[1], ['host', guest.me]);
+});

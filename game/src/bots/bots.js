@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
 import { Hunters } from './hunter.js';
+import { Shovers } from './shover.js';
 import { Perches } from './perch.js';
 import { floorAt, firmFirst, rests, lane } from './sites.js';
 import { boost, stepFx } from '../fish.js';
@@ -104,7 +105,7 @@ export class Bots {
   constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], animals = () => [], iron = [], arrow = () => null, crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, rnd = Math.random }) {
     Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, animals, iron, arrow, bolts: [], crack, shake, raids, rnd });
     // игрок глазами ботов: hurt(урон), dead(), hp()
-    this.hero = { name: 'ты', av: { pos: player.pos }, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
+    this.hero = { name: 'ты', av: player, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
     // мини-данжи (последнее число в записи) боты не обирают: они для игрока
     this.barrels = SITES.map((q, i) => ({ ...valleySite(q), i })).filter((q) => q.x !== undefined && SITES[q.i][4] === undefined && !(q.y > UW.Y0 + TEMPLE_FLOOR + 12));   // на третий этаж храма боту не подняться
@@ -229,7 +230,7 @@ export class Bots {
   place(b, x, y, z) {
     const a = b.av;
     a.pos.set(x, y, z); a.vel.set(0, 0, 0); a.safe.copy(a.pos); a.viewPos.copy(a.pos); a.fallTop = y;
-    a.grounded = true; a.climbing = false; a.face = a.mantle = a.down = null; a.sliding = false; a.fell = false; a.landHurt = 0;
+    a.grounded = true; a.climbing = false; a.face = a.mantle = a.down = a.loose = a.jolt = null; a.sliding = false; a.fell = false; a.landHurt = 0;
   }
 
   // ---------- мир ----------
@@ -1251,7 +1252,8 @@ export class Bots {
       if (b.near) { a.update(DT, still, 0); return; }
       a.web = null;
     }
-    let inp = b.esc > 0 ? this.escape(b) : b.mind.next().value;
+    this.shoving(b);
+    let inp = a.loose && b.near && !a.grounded && !a.climbing ? this.clutch(b) : b.esc > 0 ? this.escape(b) : b.mind.next().value;
     b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');
     if (b.near && inp) {
       const x = a.pos.x, y = a.pos.y, z = a.pos.z;
@@ -1260,6 +1262,7 @@ export class Bots {
       this.watch(b, slow, inp);
       b.mile += Math.hypot(a.pos.x - x, a.pos.z - z);
       if (a.landHurt > 0) { if (a.landHurt > 8) this.diary.note('fall', b, a.pos, `−${Math.round(a.landHurt)} здоровья`); b.hp -= a.landHurt; b.rest = 0; a.landHurt = 0; }
+      this.landed(b);
       if (a.fell || a.pos.y < UW.Y0 - 30) { b.hp = 0; a.fell = false; }
     } else { b.frozen = b.esc = 0; this.pose(b, !inp); }
     // убитый падает на спину, раненый вздрагивает
@@ -1367,4 +1370,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Shovers);

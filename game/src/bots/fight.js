@@ -121,6 +121,7 @@ export const Fights = {
   },
   // раз в секунду: не подошёл ли кто чужой вплотную
   notice(b) {
+    if (this.jostle(b)) return;
     const now = this.world.now(), free = !b.band && !b.war && !b.indoor && this.steady(b), bomb = free && this.danger(b.av.pos);
     if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z }, bomb.until ? 'огня' : 'взрывчатки')); return; }
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
@@ -166,6 +167,12 @@ export const Fights = {
       }
       const d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
+      if (bored <= 20 && this.reaches(b, foe)) {   // враг лезет на стену рядом: сталкивает
+        stuck = 0; this.face(b, q);
+        if (cd <= 0 && this.heave(b, foe)) { cd = 1.3 + this.rnd() * (0.5 + b.T.clumsy * 0.6); calm(); }
+        yield { ...REST };
+        continue;
+      }
       // паук или зверь замахнулся: ловкий бот успевает отскочить от укуса, неуклюжий чаще терпит
       if (foe.lunging) {
         if (dodge === null) dodge = this.rnd() > 0.2 + b.T.clumsy * 0.3;
