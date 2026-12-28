@@ -91,3 +91,13 @@ test('На стыках разных материалов дом тоже не �
     assert.ok(area < 0.05, `дом ${k}: ${area.toFixed(3)} м² — ${top(list)}`);
   }
 });
+
+// Щель тоньше точки экрана рассыпается в пунктир и рябит: серединка под обшивкой должна уметь светлеть (код 9, flora.js)
+test('Под полом и стенами серединка с кодом 9, щели между рядами попадают на целые числа', () => {
+  for (const g of [1, 2, 3]) for (const [t, pitch] of [['fnd', g === 1 ? 0.3 : g === 2 ? 0.75 : 1], ['floor', g === 1 ? 0.3 : g === 2 ? 0.75 : 1], ['wall', 0], ['tfloor', 0], ['hatch', 0]]) {
+    const parts = pieceParts({ id: 'q', t, g, x: 0, y: 0, z: 0, r: 0 }, null), cores = parts.filter((q) => q.attributes.aFx.array[2] > 8.5);
+    assert.ok(cores.length, `${t} уровень ${g}: нет серединки с кодом 9`);
+    for (const q of cores) { const k = (q.attributes.aFx.array[2] - 9) * 100; assert.ok(k > 1 && k < 40, `${t} ${g}: светлеет в ${k} раз`); }
+    if (pitch) { const q = cores.at(-1), P = q.attributes.position, U = q.attributes.uv; for (let i = 0; i < P.count; i++) assert.ok(Math.abs(U.getX(i) - (P.getX(i) + 1.5) / pitch) < 1e-4, t); }
+  }
+});

@@ -150,35 +150,45 @@ function buildProp(defines = {}) {
           vec3 bk = texture2D(uBark, vL.xy).rgb;
           alb = bk * (0.74 + 0.46*smoothstep(0.0, 1.25, vL.z));
         }
-        if (vStone > 8.5) alb *= mix(vL.x, 1.0, 1.0 - smoothstep(12.0, 30.0, cd));   // щели в стене дома: вдали не рябят
+        if (vStone > 8.5) {
+          // щели между досками: тоньше точки экрана они рассыпались бы в пунктир, там серединка светлеет до цвета обшивки
+          vec2 px = fwidth(vL.xy);                                      // сколько рядов и метров в одной точке экрана
+          float r = abs(fract(vL.x + 0.5) - 0.5);                       // 0 — щель вдоль ряда, иначе торцевой стык
+          float foot = r < 0.055 ? px.x * 0.3 : px.y;
+          alb *= mix(1.0, (vStone - 9.0) * 100.0, smoothstep(0.009, 0.018, foot));
+        }
         else if (vStone > 5.5) {
           // Дом (build/look.js): vL.x и vL.y — место на доске или камне, целая часть — его номер
           float near = 1.0 - smoothstep(14.0, 34.0, cd), t = fract(vL.y), id = floor(vL.y);
           if (vStone < 6.5) {
             // доска: длинные волокна, редкие сучки, светлая верхняя кромка и тёмный край
             float u = vL.x + id * 3.7, bend = vnoise(vec2(u * 0.9, id * 5.0)) * 0.16;
+            // рисунок мельче точки экрана не рисуем: он бы рябил
+            float w = fwidth(vL.y), fine = near * (1.0 - smoothstep(0.012, 0.03, w)), mid = near * (1.0 - smoothstep(0.04, 0.10, w));
             float g1 = vnoise(vec2(u * 0.7, (t + bend) * 13.0 + id * 17.0)), g2 = vnoise(vec2(u * 2.4, (t + bend) * 46.0 + id * 7.0));
             float cell = floor(u / 1.7), kh = fract(sin(cell * 12.99 + id * 78.2) * 437.58);
             vec2 kd = vec2((fract(u / 1.7) - 0.2 - 0.6 * kh) * 1.7 / 0.075, (t - 0.25 - 0.5 * fract(kh * 7.3)) / 0.16);
             float kr = length(kd), knot = step(0.80, kh) * (1.0 - smoothstep(0.7, 1.15, kr));
-            float wood = 0.72 + 0.44 * g1 + 0.20 * g2;
-            wood = mix(wood, 0.62 + 0.12 * sin(kr * 9.0), knot);
+            float wood = 0.72 + 0.44 * mix(0.5, g1, mid) + 0.20 * mix(0.5, g2, fine);
+            wood = mix(wood, 0.62 + 0.12 * sin(kr * 9.0), knot * mid);
             alb *= mix(1.02, wood, near);
-            alb *= mix(0.62, 1.0, smoothstep(0.0, 0.07, min(t, 1.0 - t))) * (1.0 + 0.14 * near * smoothstep(0.80, 0.90, t));
+            // край доски шире точки экрана; где щель уже не видна, он темнее и держит линию
+            alb *= mix(1.0 - mix(0.38, 0.75, smoothstep(0.02, 0.07, w)) * 0.07 / (0.07 + w), 1.0, smoothstep(0.0, 0.07 + w, min(t, 1.0 - t))) * (1.0 + 0.14 * near * smoothstep(0.80, 0.90, t));
           } else if (vStone > 7.5) {
             // железный лист: полосы проката, заклёпки у края, ржавчина от швов
             vec2 q = fract(vL.xy); float e = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)), id2 = floor(vL.x) * 3.1 + id * 7.7;
             float sheen = vnoise(vec2(q.x * 26.0 + id2, q.y * 3.0)), rust = vnoise(vW.xy * 1.7 + vW.z * 1.3 + id2) * (1.0 - smoothstep(0.0, 0.3, e));
             alb *= 0.86 + 0.26 * mix(0.5, sheen, near) + 0.12 * (0.5 + 0.5 * sin((vW.y + vW.x * 0.4 + vW.z * 0.3) * 2.2));
             alb = mix(alb, vec3(0.42, 0.22, 0.12), 0.75 * smoothstep(0.42, 0.75, rust));
-            alb *= mix(0.6, 1.0, smoothstep(0.0, 0.04, e));
+            { float w = max(fwidth(vL.x), fwidth(vL.y)); alb *= mix(1.0 - 0.4 * 0.04 / (0.04 + w), 1.0, smoothstep(0.0, 0.04 + w, e)); }
           } else {
             vec3 an = abs(vLN);
             vec2 plane = an.y > max(an.x, an.z) ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);
             vec3 rock = texture2D(uStoneA, plane * 0.42 + floor(vL.xy) * 0.37).rgb;
             vec2 q = fract(vL.xy); float e = min(min(q.x, 1.0 - q.x) * 1.7, min(q.y, 1.0 - q.y));
             alb *= mix(vec3(1.0), rock * 1.75 + 0.12, 0.85);
-            alb *= mix(0.6, 1.0, smoothstep(0.0, 0.055, e)) * (1.0 + 0.22 * near * smoothstep(0.80, 0.9, q.y) * smoothstep(0.03, 0.1, q.x) * smoothstep(0.97, 0.9, q.x));
+            float w = max(fwidth(vL.x), fwidth(vL.y));
+            alb *= mix(1.0 - 0.4 * 0.055 / (0.055 + w), 1.0, smoothstep(0.0, 0.055 + w, e)) * (1.0 + 0.22 * near * smoothstep(0.80, 0.9, q.y) * smoothstep(0.03, 0.1, q.x) * smoothstep(0.97, 0.9, q.x));
           }
         } else if (vStone > 4.5 && vStone < 5.5) {
           // Подушка мха, к краю темнее, чем сверху.
