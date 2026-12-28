@@ -91,7 +91,7 @@ export const Raids = {
   wealth(o) { return o.slots.reduce((n, s) => n + (s?.n || 0), 0); },
   // самый выгодный сундук и дорога к нему
   prize(b, id, have = b.inv.charge || 0) {
-    const all = this.pieces().filter((p) => p.by === id), ground = (x, z) => { const y = uwGround(x, z); return y === null || this.nav.height(this.nav.cell(x, z)) > 1e8 ? null : y; };
+    const all = this.pieces().filter((p) => p.by === id), ground = (x, z) => this.land(null, x, z);
     let best = null;
     for (const o of this.world.auth.camp.objects) {
       if (o.kind !== 'stash' || o.by !== id || !uwInside(o.x, o.z, o.y + 1) || !this.wealth(o)) continue;
@@ -116,7 +116,9 @@ export const Raids = {
     if (!best) return;
     const { box } = best.P, p = b.av.pos, a = Math.atan2(p.z - box.z, p.x - box.x);
     b.busy = true; b.av.held = b.arms; b.doing = 'изучает чужой дом: ' + best.name;
-    if (!(yield* this.go(b, box.x + Math.cos(a) * 17, box.z + Math.sin(a) * 17, 5))) return;
+    // в горах в семнадцати метрах от дома может быть обрыв: тогда смотрит от самого входа
+    const [x, z] = [box.x + Math.cos(a) * 17, box.z + Math.sin(a) * 17], open = Math.abs(this.nav.height(this.nav.cell(x, z)) - box.y) < 6;
+    if (!(yield* this.go(b, open ? x : best.P.out[0], open ? z : best.P.out[2], open ? 5 : 7))) return;
     this.face(b, box);
     yield* this.wait(5 + this.rnd() * 4, 'осматривается');
     if (b.hp <= 0 || this.banded()) return;
@@ -354,7 +356,7 @@ export const Raids = {
     try {
       b.busy = true; b.doing = 'чинит дом'; b.av.held = 'hammer';
       const [x, , z] = this.porch(b);
-      if (flat(b.av.pos, w) > 5.5) { const l = flat(w, b.spot) || 1, k = (l + 4) / l; if (!(yield* this.go(b, ...(l > 0.5 ? [b.spot.x + (w.x - b.spot.x) * k, b.spot.z + (w.z - b.spot.z) * k] : [x, z]), 1.6))) yield* this.go(b, x, z, 2); }
+      if (flat(b.av.pos, w) > 5.5) { const l = flat(w, b.spot) || 1, k = (l + 4) / l; if (!(yield* this.go(b, ...(l > 0.5 && !b.home.yard ? [b.spot.x + (w.x - b.spot.x) * k, b.spot.z + (w.z - b.spot.z) * k] : [x, z]), 1.6))) yield* this.go(b, x, z, 2); }
       if (b.hp <= 0) return true;
       yield* this.swing(b, 'hammer', w, 2);
       if (this.pieces().some((q) => q.id === w.id && q.hp) && this.act(b, { type: 'bRepair', id: w.id })) { b.mended = (b.mended || 0) + 1; b.mendAt = 0; }

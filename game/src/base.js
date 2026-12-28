@@ -3,9 +3,10 @@ import * as B from './build/engine.js';
 import { part, merge, propMaterial } from './flora.js';
 import { pieceParts, wallRects, SPIRAL, STEPS, HATCH, hatchFloor } from './build/look.js';
 export { pieceParts, wallRects };
-import { addBox, addMeshTop, removeSolid, blockedByStone, clearWay } from './solids.js';
+import { addBox, addMeshTop, removeSolid, clearWay } from './solids.js';
 import { heightAt } from './terrain.js';
-import { UW, uwGround, uwCanBuild } from './underworld.js';
+import { UW } from './underworld.js';
+import { canBuildAt, footAt } from './build/zones.js';
 import { withIcons, ITEMS } from './inventory.js';
 import { BuildMenu, SLOTS, costHtml } from './build-menu.js';
 import { sfx } from './sound.js';
@@ -20,13 +21,9 @@ import { SWING } from './player.js';
 // Передаём слой каждой детали отдельно. Старые дома на поверхности
 // остаются на своём месте, их можно открыть или разобрать.
 function buildGround(x,z,y) {
-  return y < -300 ? uwGround(x,z) ?? y-.45 : heightAt(x,z);
+  return y < -300 ? footAt(x,y,z) : heightAt(x,z);
 }
-export function residence(x,z,y) {
-  if (y > -350 || !UW.ready) return 'Дома строят на полянах Долины луча';
-  if (Math.hypot(x-UW.CX-100,z-UW.CZ)<6) return 'Место прибытия. Отойди на 8 м к лучу';
-  return uwCanBuild(x,y,z) ? '' : 'Выбери поляну в 80–145 м от луча, в стороне от дорог';
-}
+export const residence = (x, z, y) => canBuildAt(x, y, z);
 
 // ---------- опора для героя ----------
 export function pieceSolids(p, ground) {
@@ -34,8 +31,10 @@ export function pieceSolids(p, ground) {
   const box = (lx, lz, hx, hz, top, bottom, r = p.r) => { const [dx, dz] = B.rot(lx, lz, p.r); out.push(addBox(p.x + dx, p.z + dz, hx, hz, r, top, bottom)); };
   const slab = (local, under) => out.push(addMeshTop(local.flatMap(([x, y, z]) => { const [dx, dz] = B.rot(x, z, p.r); return [p.x + dx, p.y + y, p.z + dz]; }), 0.1, { under }));
   const tri = [[-s / 2, 0, -B.TR], [s / 2, 0, -B.TR], [0, 0, 2 * B.TR]];
-  if (p.t === 'fnd') box(0, 0, s / 2, s / 2, p.y, B.groundRange(p, ground).min - 2);
-  else if (p.t === 'tfnd') slab(tri, B.groundRange(p, ground).min - 2);
+  // свисающий с ветки или скалы фундамент снизу открыт: под ним можно пройти
+  const base = () => { const g = B.groundRange(p, ground); return g.hang ? Math.min(g.min, p.y - 0.6) : g.min - 2; };
+  if (p.t === 'fnd') box(0, 0, s / 2, s / 2, p.y, base());
+  else if (p.t === 'tfnd') slab(tri, base());
   else if (p.t === 'floor') box(0, 0, s / 2, s / 2, p.y, p.y - B.FL);
   else if (p.t === 'tfloor') slab(tri, p.y - B.FL);
   else if (p.t === 'troof') slab(tri.flatMap((a, i) => { const b = tri[(i + 1) % 3]; return [[a[0], 0.12, a[2]], [b[0], 0.12, b[2]], [0, B.TH + 0.12, 0]]; }), p.y - 0.02);
@@ -122,7 +121,7 @@ export class Base {
         this.alarm(ev.piece, mine);
       }
       if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
-      if (mine && ev.cost) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
+      if (mine && ev.cost && !this.inv.free) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
       if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
@@ -194,6 +193,16 @@ export class Base {
   addSolids(p) { const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
   dropSolids(id) { for (const s of this.solids.get(id) || []) removeSolid(s); this.solids.delete(id); }
 
+  // стоит ли над этим местом дом: дереву и камню тут уже не вырасти
+  covers(o) {
+    for (const p of this.pieces.values()) if (Math.abs(p.x - o.x) < 2.6 && Math.abs(p.z - o.z) < 2.6 && p.y > o.y - 1 && p.y < o.y + 7) return true;
+    return false;
+  }
+  // Встали большие деревья: дома на ветках узнают свою опору
+  reground() {
+    for (const p of this.pieces.values()) if (p.y < -300) { this.dropSolids(p.id); this.addSolids(p); this.geo.delete(p.id); }
+    this.dirty = true;
+  }
   // У каждого хозяина своя сетка: сосед ставит стену — пересобирается только его дом
   rebuild() {
     const owners = this.dirty ? null : this.dirtyOf;
@@ -235,22 +244,16 @@ export class Base {
     // герой внутри детали
     const [lx, lz] = B.rot(pl.x - b.x, pl.z - b.z, -b.r);
     if (Math.abs(lx) < b.hx + 0.25 && Math.abs(lz) < b.hz + 0.25 && pl.y + 1.7 > b.y - b.hy && pl.y < b.y + b.hy - 0.05) return 'Ты стоишь на этом месте';
-    // деревья, валуны, палатка — круги из player.cells (то, обо что герой и сам ударяется)
-    if (p.y > -300 && b.y - b.hy < heightAt(b.x, b.z) + 9) {
-      const kx = (b.x / 8) | 0, kz = (b.z / 8) | 0;
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        for (const c of this.player.cells.get((kx + i) + ',' + (kz + j)) || []) {
-          if (c.off) continue;
-          const [cx, cz] = B.rot(c.x - b.x, c.z - b.z, -b.r);
-          const qx = Math.max(-b.hx, Math.min(b.hx, cx)), qz = Math.max(-b.hz, Math.min(b.hz, cz));
-          if ((cx - qx) ** 2 + (cz - qz) ** 2 < (c.r * 0.8) ** 2) return 'Мешает дерево или камень';
-        }
-      }
-      if (blockedByStone(b.x, b.z, Math.min(b.hx, b.hz))) return 'Мешают камни руин';
+    // деревья, кусты руды, бочки — круги из player.cells (то, обо что герой и сам ударяется). Пень не мешает
+    for (let i = ((b.x - 2.5) / 8) | 0; i <= (((b.x + 2.5) / 8) | 0); i++) for (let j = ((b.z - 2.5) / 8) | 0; j <= (((b.z + 2.5) / 8) | 0); j++) for (const c of this.player.cells.get(i + ',' + j) || []) {
+      if (c.off || c.y0 === undefined || c.y1 < b.y - b.hy || c.y0 > b.y + b.hy) continue;
+      const [cx, cz] = B.rot(c.x - b.x, c.z - b.z, -b.r);
+      const qx = Math.max(-b.hx, Math.min(b.hx, cx)), qz = Math.max(-b.hz, Math.min(b.hz, cz));
+      if ((cx - qx) ** 2 + (cz - qz) ** 2 < (c.r * 0.8) ** 2) return 'Мешает дерево или камень: сначала сруби или разбей';
     }
     return '';
   }
-  canPay(c) { for (const id in c) if (this.inv.count(id) < c[id]) return false; return true; }
+  canPay(c) { return this.inv.canPay(c); }
   missing(c) { const m = {}; for (const id in c) { const n = c[id] - this.inv.count(id); if (n > 0) m[id] = n; } return m; }
 
   // ---------- каждый кадр ----------
@@ -309,7 +312,7 @@ export class Base {
     const all = [...this.pieces.values()];
     let cand = null, why = '', cost;
     if (pl.y > -350 || pl.y < UW.Y0-3) {
-      why = 'Дома строят на полянах Долины луча';
+      why = 'Дома строят внизу, в Долине луча';
       cost = S.item ? { [S.id]: 1 } : B.cost(S.id);
     } else if (S.addon) {
       cost = { [S.id]: 1 };
@@ -382,13 +385,13 @@ export class Base {
     if (!B.isFnd(t)) return null;
     // свободный фундамент: где луч встретил землю (в пределах досягаемости), иначе — в 3.5 м перед героем
     let gx = pl.x - Math.sin(yaw) * 3.5, gz = pl.z - Math.cos(yaw) * 3.5;
-    const ground = (x,z) => buildGround(x,z,pl.y);
+    let gy = pl.y;
     for (let tt = 0.5; tt < 30; tt += 0.25) {
       const x = o.x + d.x * tt, y = o.y + d.y * tt, z = o.z + d.z * tt;
-      if (y <= ground(x, z)) { if (Math.hypot(x - pl.x, z - pl.z) < B.REACH) { gx = x; gz = z; } break; }
+      if (y <= buildGround(x, z, y)) { if (Math.hypot(x - pl.x, z - pl.z) < B.REACH) { gx = x; gz = z; gy = y; } break; }
     }
     if (Math.hypot(gx - pl.x, gz - pl.z) < 2.4) { const a = Math.atan2(gx - pl.x, gz - pl.z); gx = pl.x + Math.sin(a) * 2.4; gz = pl.z + Math.cos(a) * 2.4; }
-    return B.freeFoundation(gx, gz, yaw + this.rotK * Math.PI / 4, ground, t);
+    return B.freeFoundation(gx, gz, yaw + this.rotK * Math.PI / 4, buildGround, t, gy);
   }
   showGhost(p, kind) {
     if (!p) { this.ghost.visible = false; return; }

@@ -157,6 +157,7 @@ export class Inventory {
     this.pick = -1; // выбранная ячейка
     this.open = false;
     this.onChange = null;
+    this.free = false; // режим админа: материалы, Глуб и ключи не нужны и не тратятся
     this.load();
   }
 
@@ -211,10 +212,15 @@ export class Inventory {
   remove(id, n = 1) {
     if (take(this.slots, id, n) < n) this.changed();
   }
+  // Хватает ли на цену и её оплата. В режиме админа всё бесплатно
+  price(cost) { return this.free ? {} : cost; }
+  has(id, n = 1) { return this.free || this.count(id) >= n; }
+  canPay(cost) { return Object.keys(cost).every((id) => this.has(id, cost[id])); }
+  pay(cost) { return this.exchange(this.price(cost), {}); }
   // Расход может освободить место для результата даже в полном рюкзаке.
   planCraft(id, cost, n = 1) {
     if ((ITEMS[id].max === 1 && this.count(id)) || (id === 'backpack' && this.pack)) return { have: true };
-    return this.planExchange(cost, { [id]: n });
+    return this.planExchange(this.price(cost), { [id]: n });
   }
   planExchange(cost, reward) {
     const slots = this.slots.map(s => s && { ...s });
@@ -250,6 +256,7 @@ export class Inventory {
   }
   strikePick(tool, toast) {
     if (!tool || this.held !== tool || tool.id !== 'pickaxe' || !durability(tool)) return false;
+    if (this.free) return true;
     tool.hp = durability(tool) - 1;
     this.changed();
     if (!tool.hp) toast('Кирка сломалась · открой крафт для ремонта');
@@ -262,7 +269,7 @@ export class Inventory {
   repair(index) {
     const tool = this.slots[index];
     if (tool?.id !== 'pickaxe' || durability(tool) >= PICK_MAX) return false;
-    const plan = this.planExchange(REPAIR, {});
+    const plan = this.planExchange(this.price(REPAIR), {});
     if (!plan.slots) return false;
     plan.slots[index].hp = PICK_MAX;
     return this.applyPlan(plan);

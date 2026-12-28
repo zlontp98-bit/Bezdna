@@ -72,7 +72,7 @@ export class Duel {
 export const Fights = {
   friends(a, b) { return a.home === b.home || (!!a.clan && a.clan === b.clan); },
   // на дереве, скале или в прыжке не дерутся
-  steady(b) { const p = b.av.pos, g = uwInside(p.x, p.z, p.y + 1) ? uwGround(p.x, p.z) : null; return !b.av.climbing && !b.hidden && !b.gone && (g === null || p.y - g < 3.5); },
+  steady(b) { const p = b.av.pos, g = this.aloft(b) ? this.land(b.home, p.x, p.z) ?? p.y : uwInside(p.x, p.z, p.y + 1) ? uwGround(p.x, p.z) : null; return !b.av.climbing && !b.hidden && !b.gone && (g === null || p.y - g < 3.5); },
   // бросить текущее дело: прежний генератор закрывается сам и отпускает занятые деревья и двери
   quit(b, next, war = null) {
     b.mind.return();
@@ -144,7 +144,7 @@ export const Fights = {
   // Шаг к точке напрямик; вдали от игрока — скольжением. false — напрямик не пройти
   *toward(b, q, sprint, back = false) {
     const p = b.av.pos, d = flat(p, q) || 1, s = back ? -1 : 1, dx = (q.x - p.x) / d * s, dz = (q.z - p.z) / d * s;
-    const inside = uwInside(p.x, p.z, p.y + 1), y = !b.near && inside ? this.nav.height(this.nav.cell(p.x + dx, p.z + dz)) : groundAt(p.x + dx * 1.2, p.z + dz * 1.2, p.y + 1.2);
+    const inside = uwInside(p.x, p.z, p.y + 1), y = !b.near && inside && !this.aloft(b) ? this.nav.height(this.nav.cell(p.x + dx, p.z + dz)) : groundAt(p.x + dx * 1.2, p.z + dz * 1.2, p.y + 1.2);
     if (y < p.y - 4 || y > p.y + 3) { yield { mx: 0, my: 0, jump: false, grab: false, sprint: false, yaw: 0, why: 'дерётся' }; return false; }
     if (!b.near) { p.set(p.x + dx * 5.4 * DT, Math.abs(y - p.y) < 1.5 ? p.y + (y - p.y) * 0.2 : y, p.z + dz * 5.4 * DT); b.av.facing = Math.atan2(dx, dz); yield null; return true; }
     yield { mx: 0, my: 1, jump: b.av.grounded && y > p.y + 0.7, grab: false, sprint, yaw: Math.atan2(-dx, -dz) };
@@ -154,6 +154,7 @@ export const Fights = {
     const W = weapon(b.arms), p = b.av.pos, hero = foe === this.hero;
     b.war = { foe, run: false }; b.busy = true; b.av.held = b.arms;
     b.doing = 'дерётся: ' + foe.name;
+    const calm = () => { if (!hero || !this.hero.god?.()) bored = 0; };   // бессмертного бьёт 20 секунд и бросает
     let cd = 0.1 + this.rnd() * 0.3, bored = 0, side = this.rnd() < 0.5 ? 1 : -1, stuck = 0, dodge = null;
     while (b.hp > 0 && !this.over(foe)) {
       if (!this.brave(b, foe)) { yield* this.flee(b, foe); return; }
@@ -166,9 +167,9 @@ export const Fights = {
       }
       const d = flat(p, q), dy = Math.abs(p.y - q.y);
       cd -= DT; bored += DT;
-      if (this.reaches(b, foe)) {   // враг лезет на стену рядом: сталкивает
+      if (bored <= 20 && this.reaches(b, foe)) {   // враг лезет на стену рядом: сталкивает
         stuck = 0; this.face(b, q);
-        if (cd <= 0 && this.heave(b, foe)) { cd = 1.3 + this.rnd() * (0.5 + b.T.clumsy * 0.6); bored = 0; }
+        if (cd <= 0 && this.heave(b, foe)) { cd = 1.3 + this.rnd() * (0.5 + b.T.clumsy * 0.6); calm(); }
         yield { ...REST };
         continue;
       }
@@ -181,13 +182,13 @@ export const Fights = {
       if (d > (bow ? SHOT.far : 34) || bored > 20 || dy > (bow ? SHOT.high : 9)) break;   // убежал или не достать
       if (bow && d > SHOT.near) {
         const hits = b.hits;
-        if (yield* this.snipe(b, foe)) { stuck = 0; if (b.hits !== hits) bored = 0; continue; }
+        if (yield* this.snipe(b, foe)) { stuck = 0; if (b.hits !== hits) calm(); continue; }
       } else b.av.held = b.arms;
       // втроём на одного не бьют: третий ждёт в стороне
       const queue = this.list.filter((c) => c.war?.foe === foe && !c.war.run).indexOf(b) > 1;
       if (d < W.reach * 0.85 && dy < 1.8 && !queue) {
         stuck = 0;
-        if (cd <= 0) { cd = 0.6 + this.rnd() * (0.4 + b.T.clumsy * 0.5); if (yield* this.lunge(b, foe, W)) bored = 0; continue; }
+        if (cd <= 0) { cd = 0.6 + this.rnd() * (0.4 + b.T.clumsy * 0.5); if (yield* this.lunge(b, foe, W)) calm(); continue; }
         // между ударами ходит боком и чуть отступает
         if (b.frozen > 0.3 || this.rnd() < 0.02) { side = -side; b.frozen = 0; }
         yield* this.circle(b, q, d, side);

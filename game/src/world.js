@@ -253,8 +253,8 @@ class LocalAuthority {
         emit({ type: 'recycled', what, reward, by: this.me });
       } else if (ev.action === 'research') {
         const study = STUDIES[what], known = this.known[this.me] || [];
-        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what) || !reachable(what, known)) return;
-        if (!this.inv.exchange(study.cost, {})) return;
+        if (!Object.hasOwn(STUDIES, what) || study.level > level || known.includes(what) || !(this.inv.free || reachable(what, known))) return;
+        if (!this.inv.pay(study.cost)) return;
         this.known[this.me] = [...known, what];
         this.save();
         emit({ type: 'researched', what, by: this.me, known: this.known[this.me].slice() });
@@ -396,6 +396,7 @@ class LocalAuthority {
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
       if (p.t === 'hatch') p.door = { open: true };   // крышка люка
+      if (B.isFnd(p.t) && B.leans(p, env.ground)) p.hang = 1;   // уберут соседа — упадёт
       all.push(p);
       return done({ type: 'bPlaced', piece: B.pack(p), cost: ev.item && RULES.recipes[p.t] ? { [p.t]: 1 } : B.cost(p.t) });
     }

@@ -247,7 +247,10 @@ export function shootSkin(n, emit) {
   return path.map(([r, v]) => center(r, v));
 }
 
+// роща, которая сейчас стоит в долине: по ней правила стройки знают гнёзда и лианы (build/zones.js)
+export let grove = null;
 export function registerGrove(layout) {
+  grove = layout;
   for (const n of layout.nodes) {
     if (!n.kind) continue;
     const full = [];
