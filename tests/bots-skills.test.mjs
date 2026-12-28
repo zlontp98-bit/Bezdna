@@ -14,3 +14,11 @@ test('Каждый рецепт игры записан в умения бото
     if (SKILLS[id]) assert.equal(typeof Bots.prototype[SKILLS[id]], 'function', `${id}: у ботов нет ${SKILLS[id]}`);
   }
 });
+
+test('Звук подключён в каждом файле ботов, где он звучит', async () => {
+  const fs = await import('node:fs'), dir = new URL('../game/src/bots/', import.meta.url);
+  for (const f of fs.readdirSync(dir)) {
+    const t = fs.readFileSync(new URL(f, dir), 'utf8');
+    if (/\bsfx\(/.test(t)) assert.match(t, /import \{[^}]*\bsfx\b[^}]*\} from '\.\.\/sound\.js'/, f);
+  }
+});

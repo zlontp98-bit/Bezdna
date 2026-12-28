@@ -139,7 +139,7 @@ function bridgeMaterial() {
           p.x += sin(uTime * 1.1 + aW.z * 20.0) * k; p.z += cos(uTime * 0.9 + aW.z * 17.0) * k;
         }
         vW = p; vN = normal; vA = aW;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec4 vA;

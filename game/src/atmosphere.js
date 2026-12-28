@@ -13,7 +13,7 @@ export function buildSky(scene) {
       varying vec3 vD;
       void main(){
         vD = position;
-        vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
+        vec4 p = projectionMatrix * (viewMatrix * vec4(position + cameraPosition, 1.0));
         gl_Position = vec4(p.xy, p.w * 0.99999, p.w); // у самой дальней плоскости, но не на ней
       }`,
     fragmentShader: /* glsl */ `
@@ -57,7 +57,7 @@ export function buildClouds(scene) {
       void main(){
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vW = wp.xyz; vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        gl_Position = projectionMatrix * (viewMatrix * wp);
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vN; varying vec3 vW;
@@ -103,7 +103,7 @@ export function buildMist(scene) {
           vP = position.xz;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vW = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+          gl_Position = projectionMatrix * (viewMatrix * wp);
         }`,
       fragmentShader: /* glsl */ `
         uniform float uA;
@@ -208,7 +208,7 @@ export function buildShafts(scene) {
         vec3 right = normalize(cross(axis, toCam));
         vec3 p = aA.xyz + right * position.x * aB.x + axis * position.y * aB.y * 0.5;
         vUv = position.xy; vPh = aA.w; vW = p;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec2 vUv; varying float vPh; varying vec3 vW;

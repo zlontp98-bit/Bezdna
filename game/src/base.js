@@ -190,7 +190,8 @@ export class Base {
     pl.swingT = this.cd = SWING;
     this.blow = { id: p.id, tool, t: HIT_AT };
   }
-  addSolids(p) { const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
+  // прежние преграды детали сначала убираем: забытая копия осталась бы невидимой стеной после взрыва
+  addSolids(p) { this.dropSolids(p.id); const l = pieceSolids(p, this.env.ground); for (const s of l) s.base = true; this.solids.set(p.id, l); }
   dropSolids(id) { for (const s of this.solids.get(id) || []) removeSolid(s); this.solids.delete(id); }
 
   // стоит ли над этим местом дом: дереву и камню тут уже не вырасти
@@ -200,7 +201,7 @@ export class Base {
   }
   // Встали большие деревья: дома на ветках узнают свою опору
   reground() {
-    for (const p of this.pieces.values()) if (p.y < -300) { this.dropSolids(p.id); this.addSolids(p); this.geo.delete(p.id); }
+    for (const p of this.pieces.values()) if (p.y < -300) { this.addSolids(p); this.geo.delete(p.id); }
     this.dirty = true;
   }
   // У каждого хозяина своя сетка: сосед ставит стену — пересобирается только его дом
@@ -260,9 +261,7 @@ export class Base {
   update(dt, camera, yaw) {
     if (!this.loadedValley && UW.ready) {
       this.loadedValley = true;
-      for (const p of this.pieces.values()) if (p.y < -300) {
-        this.addSolids(p); this.geo.delete(p.id); this.dirty = true;
-      }
+      this.reground();
     }
     if (this.dirty || this.dirtyOf.size) this.rebuild();
     const held = this.inv.held && this.inv.held.id === 'hammer';
