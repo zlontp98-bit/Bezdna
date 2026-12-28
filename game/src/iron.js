@@ -57,7 +57,7 @@ export function buildIron(scene, list, geo, rockGeo, material, cell = 64) {
 
 // Тропы, по которым ходят боты: глыба на них не встаёт
 const trail = new Set();
-function onTrail(x, y, z, r) {
+export function onTrail(x, y, z, r) {
   if (!trail.size) for (const p of Object.values(ROUTES)) for (const q of p) trail.add(Math.round(q[0]) + ',' + Math.round(q[2]) + ',' + Math.round(q[1] / 6));
   const R = Math.ceil(r), yy = y / 6;
   for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (const h of [Math.floor(yy), Math.ceil(yy)])

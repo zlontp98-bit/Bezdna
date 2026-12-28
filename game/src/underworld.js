@@ -27,12 +27,14 @@ const f2 = (x, z, o = 3) => fbm2(x, z, o) * 0.5 + 0.5;   // 0..1
 
 // ---- план ----
 // Стык с пещерой: конец нижнего хода у x = JX (cave2.js), пол там −353 м. Щель в стене идёт от центра на запад.
-export const JX = -64, J_FLOOR = -353;
+// Ход до балкона рисует пещера (minegen/finale.js), он выходит аркой у x = GATE_X. Долина начинается чуть раньше:
+// под арку в стене вырезана ниша до x = JX. Раньше щель до x = −64 рисовала карта высот, и сетки не сходились.
+export const JX = -8;
 const R = 470, CEIL = 205, EXT = VALLEY_EXT;
 export const UW = { R, Y0: -526, CX: VALLEY.x, CZ: VALLEY.z, ready: false };
 export const VALLEY_LAYER = 5;
 // UW.CX = JX + R + 46: щель кончается на 46 м за краем — там стык с ходом пещеры
-const ENTRY_TH = Math.PI, BAL_Y = 178, SLOT_HW = 6.5, SLOT_H = 9;
+const ENTRY_TH = Math.PI, BAL_Y = 178;
 const MTN = [
   { th: 0.0, w: 0.62, peaks: [[0, 395, 178, 82], [-0.3, 330, 100, 55], [0.32, 345, 125, 60], [0.12, 285, 60, 42]] },
   { th: 2.05, w: 0.55, peaks: [[0.08, 395, 160, 76], [-0.25, 340, 90, 50], [0.28, 320, 72, 45]] },
@@ -63,13 +65,10 @@ function slotAt(x, z) {
   // вход: вдоль оси на запад, от балкона до стыка с пещерой
   if (x < 0) {
     const u = -x, v = z, rw = wallR(ENTRY_TH);
-    if (u > rw - 46 && Math.abs(v) < SLOT_HW + 7) {
-      const t = sm(rw - 10, R + 46, u), fl = BAL_Y + (J_FLOOR - UW.Y0 - BAL_Y) * t;
-      const side = Math.abs(v) - SLOT_HW + 1.2 * (f2(u * 0.2, v * 0.2 + 1) - 0.5);
-      if (u > rw - 30) return [fl + Math.max(0, side) * 3.0, fl + SLOT_H + 1.5 * f2(u * 0.15, 7)];
-    }
     // балкон: выступ из стены 16 м и полка, вырубленная в стене к югу — с неё начинается карниз
     if (u > rw - 46 && u < rw + 2 && v > -24 - 3 * f2(u * 0.1, 5) && v < 11 + 3 * f2(u * 0.1, 3)) return [BAL_Y, 1e9];
+    // ниша под каменную арку хода: её края закрыты глыбами арки, пол лежит под полом хода
+    if (u >= rw + 2 && u < UW.CX - JX + 3 && Math.abs(v) < 10.5) return [BAL_Y - 4, BAL_Y + 19];
   }
   for (const E of EXITS) {
     if (E.y === null) continue;
@@ -296,11 +295,10 @@ function pileMountains(Rn) {
   const cornice = [];
   for (let th = CORN.th0; th <= CORN.th1; th += 0.02) { const y = cornY(th), r = cornR(th, y) - CORN.w / 2; cornice.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
   buildAlps(Rn, { ground, ring: ringL, wall: wallR, put, cornice, R, stand: (x, z) => Math.max(ground(x, z), rockTop(x, z)), keep: markLane });
-  // разобранный завал у входа (прикрывает стык с ходом пещеры) и валуны-ориентиры на лугу
+  // валуны-ориентиры на лугу
   const boulder = (x, z, s, y, flat) => put(rockFaces(Rn, { ex: s * 1.3, ey: s * flat, ez: s, tilt: 0.3, ry: Rn() * TAU }), x, y, z, s, { foot: true });
-  const rwE = wallR(ENTRY_TH);
-  for (const [u, v, s] of [[R + 40, -10, 2.6], [R + 40, 10, 2.8], [R + 30, -10, 2.4], [R + 30, 10.5, 2.6], [rwE - 20, -9, 2.6], [rwE - 18, 9, 2.2]])
-    boulder(-u, v, s, ground(-u, v) - s * 0.3, 1);
+  // глыбы у входа теперь ставит пещера (finale.js); случайность тратим по-старому, чтобы валуны на лугу не сдвинулись
+  for (const s of [2.6, 2.8, 2.4, 2.6, 2.6, 2.2]) rockFaces(Rn, { ex: s * 1.3, ey: s, ez: s, tilt: 0.3, ry: Rn() * TAU });
   for (let n = 0, t = 0; n < 60 && t < 4000; t++) {
     const x = (Rn() * 2 - 1) * R, z = (Rn() * 2 - 1) * R, r = Math.hypot(x, z);
     if (r < 158 || r > 330 || ground(x, z) > ringL(x, z) + 1) continue;
@@ -738,11 +736,13 @@ export const UW_FALL_Y = UW.Y0 - 40;
 
 // ---- каждый кадр: видна ли локация, туман и свет ----
 const _v = new THREE.Vector3();
+const PEEK_X = -92;   // западнее изгиб хода закрывает долину целиком: её не рисуем
 export function uwTick(cam) {
   if (!group) return false;
   const inside = uwInside(cam.x, cam.z, cam.y);
-  const near = cam.y < -300 && cam.x > JX - 160 && Math.abs(cam.z - UW.CZ) < EXT + 60 && cam.x < UW.CX + EXT + 60;
+  const near = cam.y < -300 && cam.x > PEEK_X && Math.abs(cam.z - UW.CZ) < EXT + 60 && cam.x < UW.CX + EXT + 60;
   group.visible = near;
+  U.uFin.value.z = near ? 1 : 0;
   if (U.uUW) U.uUW.value.set(UW.CX, UW.CZ, EXT * Math.SQRT2, inside ? 1 : 0);   // до углов карты: щель у свода видна издалека
   return inside;
 }

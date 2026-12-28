@@ -16,14 +16,16 @@ import { buildCave2, ANCHORS, PLAN2 } from './minegen/cave2.js';
 import { bindGrid, sparseJob } from './minegen/sparse.js';
 import { U, mat, LITE } from './shaders.js';
 import { inLiftMouth } from './lift-plan.js';
-const UW_JX = -64;   // стык с главной локацией (underworld.js JX)
+import { VALLEY_LAYER } from './underworld.js';
+import { FIN, GATE_X, PASS } from './minegen/finale.js';
+import { finaleDecor } from './finale-decor.js';
 
 // Пещера одна на всех: seed выбран заранее, проверен ботом (все узлы проходятся пешком)
 export const CAVE_SEED = 3, CELL = 1.2, CHUNK = 30;
 export const MINE_LIGHTS = [];
 export const PIT = { x: 0, z: 0, rx: 1, rz: 1, ca: 1, sa: 0, cloud: -1e9 };
 let W = null, G = null, group = null;
-let job, parts, field, material, workerPending = false, workerProgress = 0;
+let decor = null, job, parts, field, material, workerPending = false, workerProgress = 0;
 const meshes = [];
 
 // ---- ход туннеля у устья: форма хода игры (terrain.js: раструб-грот у озера, дальше обычный ход) ----
@@ -118,8 +120,40 @@ function caveMaterial() {
       uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
       uniform vec4 uHint[8];   // верхние выходы: x, y, z, радиус — светящийся мох у кромки
       uniform float uHintMode;
+      uniform sampler2D uRockMtn;
       varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
       float tri(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy*s).r*w.x + texture2D(t, p.xz*s).r*w.y + texture2D(t, p.xy*s).r*w.z; }
+      // Последний зал и ход к лучу (minegen/finale.js): холодный свет со дна разлома, тёплый — от ворот.
+      // Ближе к балкону сухой камень переходит в породу долины, на полу появляются мох и трава.
+      vec3 finRock(vec3 c, vec3 alb, float t, vec3 n, float ao, float up){
+        if (vW.y > -250.0 || vW.z < -262.0 || vW.x > 34.0 || vW.x < -262.0) return c;
+        float zone = smoothstep(-262.0, -244.0, vW.z) * smoothstep(-250.0, -262.0, vW.y);
+        float hall = 1.0 - smoothstep(-116.0, -96.0, vW.x);
+        vec3 a = alb * 3.0;                                      // порода светлее: цвет дают лампы, а не она сама
+        vec3 lit = mix(vec3(0.075,0.115,0.175), vec3(0.150,0.230,0.290), n.y*0.5 + 0.5);
+        // ворота зала: свет выходит из хода и ложится на всё, что к нему повёрнуто
+        vec3 l = vec3(-100.0, -337.0, -207.0) - vW; float d2 = dot(l, l);
+        lit += vec3(1.25,0.86,0.46) * hall * max(dot(n, l * inversesqrt(d2)) * 0.85 + 0.15, 0.0) * 2.0 / (1.0 + d2 / 1500.0);
+        // разлом: бирюзовое свечение снизу, гаснет к верху столбов
+        float deep = smoothstep(-313.0, -366.0, vW.y) * hall * smoothstep(-228.0, -218.0, vW.z) * smoothstep(-182.0, -192.0, vW.z);
+        lit += vec3(0.05,0.62,0.66) * deep * deep * (0.95 - 0.45*n.y);
+        // ход: свет идёт из долины, с каждым метром ярче
+        float g = smoothstep(-112.0, 0.0, vW.x);
+        lit += vec3(0.16,0.19,0.18) * (1.0 - hall) * (0.5 + g);
+        lit += mix(vec3(0.95,0.70,0.40), vec3(0.95,0.86,0.60), g) * (1.0 - hall) * (0.42 + 0.75*g) * max(dot(n, normalize(vec3(1.0, 0.45, 0.12))) * 0.7 + 0.35, 0.0);
+        vec3 r = c * mix(1.0, 0.35, g) + a * lit * (0.35 + 0.65*ao);
+        float k = smoothstep(-64.0, -8.0, vW.x);
+        if (k > 0.0) {
+          float broad = vnoise(vW.xz * 0.06 + vW.y * 0.09), pat = vnoise(vW.xz * 0.5 + vW.y * 0.2);
+          vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
+          float rk = mix(texture2D(uRockMtn, (w.x > w.z ? vW.zy : vW.xy) / 9.0).g, texture2D(uRockMtn, vW.xz / 9.0).g, w.y) / 0.5;
+          vec3 st = mix(vec3(0.31,0.33,0.33), vec3(0.40,0.36,0.31), broad) * mix(0.55, 1.25, rk);
+          vec3 gr = uwGrass(vW.xz) * mix(0.72, dot(texture2D(uGrass, vW.xz / 6.0).rgb, vec3(0.33)) / 0.38, 0.75) * 0.95;
+          st = mix(st, gr, smoothstep(0.62, 0.8, n.y + (pat - 0.5) * 0.5 + (k - 1.0) * 0.55) * mix(0.35, 0.78, broad));
+          r = mix(r, st * uwLight(n, vW, mix(0.35, 0.8, k)) * mix(0.35, 1.0, k) * (0.45 + 0.55*ao), k);
+        }
+        return mix(c, r, zone);
+      }
       void main(){
         vec3 n = normalize(vN);
         if (!gl_FrontFacing) n = -n;
@@ -189,6 +223,7 @@ function caveMaterial() {
           c = mix(c, vec3(0.09, 0.32, 0.25) * (0.7 + 0.5 * sp), k * 0.35 * (0.3 + 0.7*sp));
           c += vec3(0.12, 0.75, 0.52) * k * sp * (0.85 + 0.15*sin(uTime*1.3 + vW.x));
         }
+        c = finRock(c, alb, t, n, ao, up);
         gl_FragColor = vec4(applyFog(c, vW), 1.0);
       }`,
   });
@@ -345,6 +380,7 @@ export function caveTick(ms) {
       setMineSpace(caveSpace);
       buildMines.meshes = meshes;
       buildMines.stats.chunks = meshes.length;
+      decor = finaleDecor(W.field, PASS, VALLEY_LAYER); group.add(decor.green, decor.dust);
       console.log('> пещера готова', JSON.stringify(buildMines.stats));
       return true;
     }
@@ -363,11 +399,23 @@ export function* mineParts(W, J) {
     const a = idx[t] * 3, b1 = idx[t + 1] * 3, c1 = idx[t + 2] * 3;
     const cx = (pos[a] + pos[b1] + pos[c1]) / 3, cy = (pos[a + 1] + pos[b1 + 1] + pos[c1 + 1]) / 3, cz = (pos[a + 2] + pos[b1 + 2] + pos[c1 + 2]) / 3;
     if (Math.hypot(cx, cz) < 90 && inTube(cx, cy, cz, Math.max(pos[a + 1], pos[b1 + 1], pos[c1 + 1]))) continue;
-    if (cx > UW_JX + 6 && cy < -335 && Math.abs(cz + 205) < 30) continue;   // конец нижнего хода: дальше щель главной локации (underworld.js)
+    if (cy < -300 && W.finale.outside(cx, cy, cz)) continue;   // за воротами рисует долина (underworld.js)
     if (inLiftMouth(cx, cy, cz)) continue;   // сюда выходит штольня станции «Подъёмника»
     const key = Math.floor((cx - b.x[0]) / CHUNK) + ',' + Math.floor((cy - b.y[0]) / CHUNK) + ',' + Math.floor((cz - b.z[0]) / CHUNK);
     let l = buckets.get(key); if (!l) buckets.set(key, l = []);
     l.push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  // в последнем зале свет яркий, и тень щелей на глубоких изломах ложилась квадратами по клеткам сетки:
+  // сглаживаем её по соседним вершинам
+  for (let pass = 0; pass < 3; pass++) {
+    const sum = new Float32Array(ao.length), cnt = new Uint16Array(ao.length);
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t], b1 = idx[t + 1], c1 = idx[t + 2];
+      if (!W.finale.inside(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2])) continue;
+      const s = ao[a] + ao[b1] + ao[c1]; sum[a] += s; sum[b1] += s; sum[c1] += s; cnt[a] += 3; cnt[b1] += 3; cnt[c1] += 3;
+    }
+    for (let v = 0; v < ao.length; v++) if (cnt[v]) ao[v] = sum[v] / cnt[v];
+    yield null;
   }
   const slick = new Set((W.plan.domes || []).map((d) => d.id));
   const remap = new Int32Array(pos.length / 3).fill(-1);
@@ -399,13 +447,16 @@ function installPart({p, q, ab, ix}) {
   m.userData.mine = true; m.userData.r = g.boundingSphere.radius;
   m.userData.corr = nearCorridor(m.position, m.userData.r);
   m.layers.set(1);                                    // слой «под землёй» (main.js setupZones: L_UNDER)
+  const c = m.position, R = m.userData.r;
+  m.userData.fin = c.y - R < FIN.y[1] && c.z + R > (c.x < -190 ? -290 : -243) && c.x > FIN.x[0] && c.x - R < FIN.x[1] && c.z < FIN.z[1] + 10;
+  if (m.userData.gate = c.y < -310 && c.x > -125 && c.x < 40 && Math.abs(c.z + 205) < 50) m.layers.enable(VALLEY_LAYER);   // арку и ход видно из долины
   group.add(m); meshes.push(m);
   m.visible = false;
 }
 // дальние куски не рисуем: в пещере темно и дымно, дальше ~100 м всё равно ничего не видно.
 // Кроме прямых ходов от озера: вдоль них взгляд от входа уходит на 130 м и дальше, и на месте
 // невидимых кусков просвечивало светлое небо — «белые пятна в воздухе» в глубине хода (05.12)
-const VIEW = LITE ? 85 : 115, VIEW_CORR = 190;
+const VIEW = LITE ? 85 : 115, VIEW_CORR = 190, VIEW_FIN = 150;   // последний зал виден насквозь
 const CORR = [[ANCHORS.A.mouth, ANCHORS.A.end, ...PLAN2.lines.L1.slice(1, 4)], [ANCHORS.B.mouth, ANCHORS.B.end, ...PLAN2.lines.L2.slice(1, 3)]];
 function nearCorridor(c, r) {
   for (const L of CORR) for (let i = 0; i + 1 < L.length; i++) {
@@ -416,7 +467,16 @@ function nearCorridor(c, r) {
   return false;
 }
 export function caveCull(cam) {
-  for (const m of meshes) m.visible = cam.y < -120 && m.position.distanceTo(cam) - m.userData.r < (m.userData.corr ? VIEW_CORR : VIEW);
+  // последний зал и ход к лучу: камера входит в него с юга, от верхнего зала, — воздух меняется плавно
+  const box = cam.x > FIN.x[0] && cam.x < GATE_X && cam.y > FIN.y[0] && cam.y < (cam.x < -206 ? -284 : -254) && cam.z < FIN.z[1];
+  const k = box ? Math.min(1, Math.max(0, (cam.z + 262) / (cam.x < -200 ? 20 : 8))) : 0;
+  U.uFin.value.x = k; U.uFin.value.y = GATE_X;
+  const view = k > 0 ? VIEW_FIN : VIEW;
+  if (decor) { decor.dust.visible = k > 0 && cam.x < -96; decor.green.visible = cam.y < -300 && cam.x > -112 && Math.hypot(cam.x + 20, cam.z + 200) < 130; }
+  for (const m of meshes) {
+    const d = m.position.distanceTo(cam) - m.userData.r;
+    m.visible = cam.y < -120 && d < (m.userData.gate && cam.x > GATE_X ? 430 : m.userData.corr ? VIEW_CORR : m.userData.fin ? view : VIEW);
+  }
 }
 
 // камень ли в точке мира (по сетке поля)
