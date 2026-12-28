@@ -28,12 +28,19 @@ export class Kit {
   c(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
   put(geo, color, m, o = {}) { this.out.push(part(geo, color, { m: this.P.clone().multiply(o.pre ? o.pre.clone().multiply(m) : m), stone: o.stone || 0, glow: o.glow || 0 })); }
   box(w, h, d, color, x, y, z, o = {}) { this.put(o.geo || boxG, color, mat4(x, y, z, o.ry, o.rx, V(w, h, d)), o); }
-  // тёмная серединка стены видна в щелях. Вдали щель тоньше точки экрана и рябила бы, поэтому там она цвета обшивки (код 9)
-  core(g, w, h, d, x, y, z) {
-    const a = new THREE.Color(CORE[g]), b = new THREE.Color(SKIN[g][0]), geo = boxG.clone(), uv = geo.attributes.uv, m = (c) => c.r + c.g + c.b;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.8 * m(b) / m(a), 0);
-    this.put(geo, CORE[g], mat4(x, y, z, 0, 0, V(w, h, d)), { stone: 9 });
+  // Тёмная серединка видна в щелях обшивки. Щель тоньше точки экрана рассыпалась бы в пунктир и рябила, поэтому там
+  // серединка светлеет до цвета обшивки (код 9, flora.js; дробная часть — во сколько раз). uv: x — поперёк рядов,
+  // целое число на щели между рядами, y — метры вдоль ряда. ax — ось поперёк рядов, org — первая щель, pitch — шаг рядов
+  gaps(g, geo, m, ax, org, pitch, at = [0, 0, 0], S = [1, 1, 1], color = CORE[g]) {
+    const a = new THREE.Color(color), b = new THREE.Color(SKIN[g][0]), sum = (c) => c.r + c.g + c.b, P = geo.attributes.position, uv = new Float32Array(P.count * 2);
+    for (let i = 0; i < P.count; i++) {
+      const c = [P.getX(i), P.getY(i), P.getZ(i)].map((v, k) => at[k] + v * S[k]);
+      uv[i * 2] = (c[ax] - org) / pitch; uv[i * 2 + 1] = c[0] + c[1] + c[2] - c[ax];
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.put(geo, color, m, { stone: 9 + 0.008 * sum(b) / sum(a) });
   }
+  core(g, w, h, d, x, y, z, ax, org, pitch) { this.gaps(g, boxG.clone(), mat4(x, y, z, 0, 0, V(w, h, d)), ax, org, pitch, [x, y, z], [w, h, d]); }
   // доска: рисунок дерева вдоль самой длинной стороны (или along)
   wood(w, h, d, color, x, y, z, o = {}) {
     const S = [w, h, d], ax = o.along ?? S.indexOf(Math.max(...S)), g = (o.geo || boxG).clone(), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, id = Math.floor(this.rnd() * 60), at = this.rnd() * 9;
@@ -82,7 +89,7 @@ function fill(k, g, x0, x1, y0, y1, odd) {
   const w = x1 - x0, h = y1 - y0, th = B.WT, cx = (x0 + x1) / 2;
   if (w < 0.02 || h < 0.02) return;
   const low = 0.015 + odd * 0.015 + (g - 1) * 0.005;   // верх серединки у стен угла и у разных материалов на разной высоте
-  k.core(g, w, h - 0.03 - low, th - 0.024, cx, (y0 + y1) / 2 - low / 2, 0);
+  k.core(g, w, h - 0.03 - low, th - 0.024, cx, (y0 + y1) / 2 - low / 2, 0, ...(g === 1 ? [1, y0, 0.25] : g === 2 ? [1, y0, 0.375] : [0, x0, w / Math.max(1, Math.round(w / 0.3))]));
   if (g === 1) for (let y = y0; y < y1 - 0.02; y += 0.25) {
     // длинный ряд — из двух досок, стык у каждого ряда свой
     const hh = Math.min(0.25, y1 - y), m = w > 2 ? x0 + w * (0.25 + 0.5 * k.rnd()) : x1;
@@ -121,7 +128,7 @@ function posts(k, p, all, g, h) {
 }
 function post(k, g, x, y0, h) {
   if (g !== 2) { k.trim(g, 0.3, h - 0.026, 0.3, x, y0 + h / 2 - 0.005, 0); return; }
-  k.box(0.32, h - 0.07, 0.32, MORTAR, x, y0 + h / 2 - 0.027, 0);
+  k.core(g, 0.32, h - 0.07, 0.32, x, y0 + h / 2 - 0.027, 0, 1, y0, 0.375);
   for (let y = 0, i = 0; y < h - 0.05; y += 0.375, i++) { const s = i % 2 ? 0.35 : 0.39, hh = Math.min(0.375, h - y); k.block(s, hh - 0.046, s, QUOIN[i % 2], x, y0 + y + hh / 2, 0, y + 0.375 < h - 0.05 ? { geo: SIDES } : {}); }
 }
 const beam = (k, g, w, h, x, y, d) => k.trim(g, w, h, d, x, y, 0, { along: 0 });
@@ -164,7 +171,7 @@ function door(k, p) {
 // ---------- пол и фундамент ----------
 function deck(k, g, th) {
   const s = B.S;
-  k.box(s, th - 0.024, s, CORE[g], 0, -th / 2, 0);
+  k.core(g, s, th - 0.024, s, 0, -th / 2, 0, 0, -s / 2, g === 1 ? 0.3 : g === 2 ? s / 4 : s / 3);
   if (g === 1) for (let i = 0; i < 10; i++) {
     const x = -s / 2 + 0.15 + i * 0.3, m = s * (k.rnd() * 0.5 - 0.25);
     for (const [a, b] of [[-s / 2, m - 0.006], [m + 0.006, s / 2]]) k.wood(0.285, th, b - a, k.c(WOOD), x, -th / 2, (a + b) / 2, { geo: LID, along: 2 });
@@ -187,7 +194,7 @@ function triDeck(k, g, th) {
   }
   const v = [], P = TRI; for (const [y, f] of [[-e, 1], [-th + e, 0]]) { const t = P.map(([x, z]) => [x, y, z]); v.push(...(f ? [t[0], t[2], t[1]] : t).flat()); }
   for (let i = 0; i < 3; i++) { const [a, b] = [P[i], P[(i + 1) % 3]], t = [[a[0], -e, a[1]], [b[0], -e, b[1]], [b[0], -th + e, b[1]], [a[0], -th + e, a[1]]]; v.push(...t[0], ...t[1], ...t[2], ...t[0], ...t[2], ...t[3]); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); k.put(geo, CORE[g], new THREE.Matrix4());
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); k.gaps(g, geo, new THREE.Matrix4(), 2, -TR, TR / 3);
 }
 // ---------- крыша ----------
 // nb(lx, lz, dr) — есть ли такой же скат в соседней клетке: у края крыши — свес и доска, у соседа — ничего лишнего
@@ -196,7 +203,7 @@ function roof(k, g, nb) {
   const on = (f, up) => [B.RH / 2 + f * B.RH + up * c, f * s - up * sn];
   const left = !nb(-s, 0, 0), right = !nb(s, 0, 0), eave = !nb(0, -s, 0) && !nb(0, -s, Math.PI) && !nb(0, -s, 'down'), x0 = -s / 2 - (left ? 0.22 : 0), x1 = s / 2 + (right ? 0.22 : 0), low = eave ? 0.3 : 0;
   const len = L + low, mid = -low / 2 / L;
-  k.box(x1 - x0 - 0.05, 0.05, len, WOOD_D, (x0 + x1) / 2, ...on(mid, 0.04), { rx: -a });
+  k.gaps(rib, boxG.clone(), mat4((x0 + x1) / 2, ...on(mid, 0.04), 0, -a, V(x1 - x0 - 0.05, 0.05, len)), 2, -len / 2, len / Math.round(len / 0.3), [0, 0, 0], [x1 - x0 - 0.05, 0.05, len], WOOD_D);
   for (let i = 0, n = Math.round(len / 0.3); i < n; i++) k.mat(rib, x1 - x0 - 0.034, 0.065, len / n - 0.016, k.c(SKIN[rib]), (x0 + x1) / 2, ...on((-low + (i + 0.5) * len / n) / L - 0.5, 0.04), { rx: -a, along: 0, geo: LID });   // потолок изнутри
   for (const x of [-0.75, 0.75]) k.trim(rib, 0.12, 0.12, L - 0.1, x, ...on(0, -0.04), { rx: -a });   // стропила
   const rows = Math.round(len / 0.38), l = len / rows;
@@ -285,7 +292,7 @@ export function pieceParts(p, ground, all = []) {
     // столбик на общем углу фундаментов тоже один
     const first = (x, z) => { const [dx, dz] = B.rot(Math.sign(x) * s / 2, Math.sign(z) * s / 2, p.r); return !all.some((q) => q.id !== p.id && q.t === 'fnd' && q.g !== 2 && q.by === p.by && Math.abs(q.y - p.y) < 0.02 && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && before(q, p) && B.corners(q).some(([cx, cz]) => Math.hypot(cx - p.x - dx, cz - p.z - dz) < 0.05)); };
     if (p.t === 'fnd') {
-      k.box(s - 0.06, depth, s - 0.06, CORE[g], 0, -depth / 2 - 0.05, 0);
+      k.core(g, s - 0.06, depth, s - 0.06, 0, -depth / 2 - 0.05, 0, 1, -0.13, g === 1 ? 0.3 : 0.4);
       for (let i = 0; i < 4; i++) if (open(...B.rot(0, s / 2, i * Q))) skirt(k, g, depth, s - 0.07, mat4(...B.rot(0, s / 2 - 0.025, i * Q).flatMap((v, j) => j ? [0, v] : [v]), i * Q));
       if (g !== 2) for (const x of [-1.42, 1.42]) for (const z of [-1.42, 1.42]) if (first(x, z)) k.trim(g, 0.24, depth, 0.24, x, -depth / 2 - 0.03, z);
       deck(k, g, 0.12);
@@ -339,8 +346,8 @@ export const hatchFloor = () => { const s = B.S / 2, h = HATCH; return [[-s, h.x
 function hatch(k, g, p) {
   const th = B.FL, h = HATCH, mx = (h.x0 + h.x1) / 2, w = h.x1 - h.x0;
   for (const [x0, x1, z0, z1] of hatchFloor()) {
-    k.box(x1 - x0, th - 0.024, z1 - z0, CORE[g], (x0 + x1) / 2, -th / 2, (z0 + z1) / 2);
     const n = Math.max(1, Math.round((x1 - x0) / 0.3)), l = (x1 - x0) / n;
+    k.core(g, x1 - x0, th - 0.024, z1 - z0, (x0 + x1) / 2, -th / 2, (z0 + z1) / 2, 0, x0, l);
     for (let i = 0; i < n; i++) k.mat(g, l - 0.012, th, z1 - z0 - 0.006, k.c(SKIN[g]), x0 + (i + 0.5) * l, -th / 2, (z0 + z1) / 2, { geo: LID, along: 2 });
   }
   for (const z of [-1, 1]) k.trim(g, w + 0.16, th + 0.06, 0.08, mx, -th / 2 + 0.01, z * (h.z + 0.03));
