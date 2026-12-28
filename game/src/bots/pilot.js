@@ -38,7 +38,9 @@ export const Pilots = {
       const ex = p.x + dx * edge, ez = p.z + dz * edge, goal = Math.max(20, far * Math.cos(turn) - edge);
       for (const tan of [FLAT, 0.24, STEEP]) {
         const land = this.descent(ex, y, ez, dx, dz, tan);
-        if (!land) continue;
+        // сел бы на самый гребень: soar держится до 2.8 м выше этой прямой, и унесёт дальше, чем проверено
+        const over = land && this.descent(ex, y, ez, dx, dz, tan, 2.8);
+        if (!over || Math.hypot(over.x - land.x, over.z - land.z) > 25) continue;
         const miss = Math.hypot(land.x - x, land.z - z);
         if (N.height(N.cell(land.x, land.z)) > 1e8 || nearLake(land.x, land.z) || miss > far - 25) continue;
         if (!best || miss < best.miss) best = { ...land, ex, ey: y, ez, a, tan, miss, goal };
@@ -47,10 +49,10 @@ export const Pilots = {
     }
     return best;
   },
-  // Прямая вниз от края: где коснётся земли. null — задевает камень, дерево или дом, или улетает за край долины
-  descent(ex, ey, ez, dx, dz, tan) {
+  // Прямая вниз от края: где коснётся земли. null — задевает камень, дерево или дом, или улетает за край долины. lift — насколько выше обычного летит
+  descent(ex, ey, ez, dx, dz, tan, lift = 0) {
     for (let d = 1; d < 420; d += 0.7) {
-      const x = ex + dx * d, z = ez + dz * d, y = ey + 0.4 - Math.max(0, d - 2) * tan - Math.min(2.6, d * 0.5);
+      const x = ex + dx * d, z = ez + dz * d, y = ey + 0.4 + lift - Math.max(0, d - 2) * tan - Math.min(2.6, d * 0.5);
       if (!uwInside(x, z, y + 2) || inBeam({ x, y, z })) return null;
       const g = groundAt(x, z, y + 0.3);
       if (g >= y - 0.1) return g < y + 1 && ey - g > HIGH && !hit(x, g + 1.2, z) ? { x, y: g, z } : null;

@@ -5,6 +5,8 @@ import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
 import { Hunters } from './hunter.js';
 import { Pilots } from './pilot.js';
+import { Perches } from './perch.js';
+import { floorAt, firmFirst, rests, lane } from './sites.js';
 import { boost, stepFx } from '../fish.js';
 import { FINDS, findBow } from '../finds.js';
 import { FOOD } from '../vitals.js';
@@ -51,15 +53,16 @@ const inTemple = (p) => Math.max(Math.abs(p.x - UW.CX), Math.abs(p.z - UW.CZ)) <
 // Характеры. houses — какие дома умеет, tier — до чего улучшает, carry — сколько брёвен копит за ходку,
 // roam — как часто гуляет, trip — как часто уходит на другие уровни (доля дел), stock — запас, после которого отдыхает,
 // clumsy — как часто ошибается: срывается, хватает не тот инструмент, ставит не ту стену. nosy — чужих не сторонится и сам нападает,
+// where — где селится, если живёт сам или главный в команде: 'hill' — в горах, 'tree' — на ветке большого дерева, иначе на поляне,
 // brave — смелость: 0 — всегда убегает, 1 — дерётся до конца. raid — водит ли в рейды и как часто, spear — делает себе копьё (остальные дерутся топором)
 export const TRAITS = {
   builder: { name: 'строитель', houses: ['hall', 'manor', 'keep', 'villa'], tier: 3, bars: true, lock: true, carry: 18, roam: 0.12, trip: 0.01, stock: 300, clumsy: 0.4, brave: 0.55 },
   gatherer: { name: 'собиратель', houses: ['quad', 'hall', 'post', 'cottage'], tier: 2, lock: true, carry: 24, roam: 0.14, trip: 0.035, stock: 500, clumsy: 0.6, brave: 0.45 },
   raider: { name: 'задира', houses: ['fort', 'quad', 'star'], tier: 2, lock: true, carry: 15, roam: 0.25, trip: 0.03, stock: 300, clumsy: 1, nosy: true, brave: 1, raid: 1, spear: true, bow: true },
-  loner: { name: 'одиночка', houses: ['bunker', 'nook', 'den', 'star'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7, raid: 0.5, spear: true, bow: true },
-  coward: { name: 'трусишка', houses: ['bunker', 'fort', 'star'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.08, trip: 0.01, stock: 250, clumsy: 0.9, brave: 0 },
-  climber: { name: 'скалолаз', houses: ['den', 'nook', 'post', 'cottage'], tier: 1, lock: true, carry: 12, roam: 0.4, trip: 0.07, stock: 200, clumsy: 0.4, brave: 0.5, spear: true },
-  tower: { name: 'башенник', houses: ['post', 'keep'], tier: 3, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4, spear: true },
+  loner: { name: 'одиночка', where: 'hill', houses: ['bunker', 'nook', 'den', 'star'], tier: 2, bars: true, lock: true, carry: 12, roam: 0.16, trip: 0.035, stock: 300, clumsy: 0.5, brave: 0.7, raid: 0.5, spear: true, bow: true },
+  coward: { name: 'трусишка', where: 'hill', houses: ['bunker', 'fort', 'star'], tier: 2, bars: true, lock: true, carry: 9, roam: 0.08, trip: 0.01, stock: 250, clumsy: 0.9, brave: 0 },
+  climber: { name: 'скалолаз', where: 'tree', houses: ['den', 'nook', 'post', 'cottage'], tier: 1, lock: true, carry: 12, roam: 0.4, trip: 0.07, stock: 200, clumsy: 0.4, brave: 0.5, spear: true },
+  tower: { name: 'башенник', where: 'hill', houses: ['post', 'keep'], tier: 3, bars: true, lock: true, carry: 18, roam: 0.18, trip: 0.02, stock: 300, clumsy: 0.7, brave: 0.6, raid: 0.4, spear: true },
 };
 const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep', 'fort', 'villa'] };
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
@@ -114,6 +117,7 @@ export class Bots {
     this.taken = new Map();       // дерево или камень → бот, который к нему идёт
     this.peers = new Map();       // для RemotePlayers: рисует их так же, как друзей по Wi-Fi
     this.pace = SEARCH; this.order = [];
+    this.meadowTop = UW.Y0 + 12;   // выше — уже горы
     this.acc = 0; this.saveT = 0; this.budget = 0;
     this.stage = new THREE.Group();   // собственные модели физики в сцену не попадают
     let old = {};
@@ -129,17 +133,21 @@ export class Bots {
     // арбалет делают только самые смелые
     const brave = (c) => TRAITS[c.trait]?.brave || 0;
     this.archers = new Set(cast.filter((c) => TRAITS[c.trait]?.bow).sort((p, q) => brave(q) - brave(p)).slice(0, ARCHERS).map((c) => c.id));
-    // дома первой версии сносим: соседи переезжают в новые, по гайдам, и сразу строят на столько же
-    // чья поляна ушла под озеро — тоже переезжает
-    const moved = new Map(), wet = (g) => { const s = bases[g[0].id]?.spot; return !!s && nearLake(s.x, s.z, 9); };
-    for (const g of groups) if (old.v !== 2 || wet(g)) { for (const c of g) moved.set(c.id, this.moveOut(c.id, kept[c.id])); if (wet(g)) delete bases[g[0].id].spot; }
-    const homes = groups.map((g) => bases[g[0].id]?.spot).filter(Boolean);
-    const hearts = world.auth.base.pieces.filter((p) => p.t === 'heart');
-    const spots = pickSpots(groups.length - homes.length, this.nav, trees, [...homes, ...hearts], rnd);
+    // дома первой версии сносим: соседи переезжают в новые, по гайдам, и сразу строят на столько же.
+    // До третьей версии все жили на полянах: кому положено, один раз перебираются в горы и на дерево. Чья поляна ушла под озеро — тоже переезжает
+    const moved = new Map(), wet = (g) => { const s = bases[g[0].id]?.spot; return !!s && nearLake(s.x, s.z, 9); }, where = (g) => TRAITS[g[0].trait]?.where || '';
+    for (const g of groups) if (!(old.v >= 2) || wet(g) || (old.v === 2 && where(g))) {
+      for (const c of g) moved.set(c.id, this.moveOut(c.id, kept[c.id]));
+      if ((wet(g) || where(g)) && bases[g[0].id]) delete bases[g[0].id].spot;
+    }
+    const busy = [...groups.map((g) => bases[g[0].id]?.spot).filter(Boolean), ...world.auth.base.pieces.filter((p) => p.t === 'heart')];
+    const sites = new Map(), take = (g, q) => { if (q) { sites.set(g, q); busy.push(q.spot); } };
+    for (const g of groups) if (where(g) && !bases[g[0].id]?.spot) take(g, this.findSite(where(g), this.styles(g), busy));
+    const rest = groups.filter((g) => !bases[g[0].id]?.spot && !sites.has(g)), spots = pickSpots(rest.length, this.nav, trees, busy, rnd);
     for (const g of groups) {
-      const spot = bases[g[0].id]?.spot || spots.shift();
+      const site = sites.get(g), spot = bases[g[0].id]?.spot || site?.spot || spots.shift();
       if (!spot) continue;   // места не хватило — этих ботов не будет
-      const H = this.settleIn(g, spot, bases[g[0].id]);
+      const H = this.settleIn(g, spot, { ...bases[g[0].id], ...(site && { house: site.house, mirror: site.mirror }) });
       for (const c of g) this.list.push(this.make(c, H, moved.has(c.id) ? { ...kept[c.id], pos: null } : kept[c.id]));
       const work = g.reduce((n, c) => n + (moved.get(c.id) || 0), 0);
       if (work) this.grow(H, work);
@@ -151,8 +159,9 @@ export class Bots {
   }
 
   // Дом и всё, что у жильцов общее. Стройка, двери и сундуки идут от имени первого из них
+  styles(group) { return TEAM_HOUSES[Math.min(3, group.length)] || (TRAITS[group[0].trait] || TRAITS.gatherer).houses; }
   settleIn(group, spot, s = {}) {
-    const [c] = group, T = TRAITS[c.trait] || TRAITS.gatherer, list = TEAM_HOUSES[Math.min(3, group.length)] || T.houses;
+    const [c] = group, T = TRAITS[c.trait] || TRAITS.gatherer, list = this.styles(group);
     const H = {
       id: c.id, name: c.team || c.name, T, spot, mates: [], house: PLANS[s.house] ? s.house : list[(this.rnd() * list.length) | 0], mirror: s.mirror ?? this.rnd() < 0.5,
       flaw: s.flaw ?? (this.rnd() < T.clumsy * 0.7 ? (this.rnd() * 12) | 0 : -1), open: s.open || 0, known: s.known || (s.study ? ['charge'] : []), denials: 0, pause: 0, full: false, builder: null, guest: null,
@@ -179,20 +188,14 @@ export class Bots {
   }
   plan(H) {
     const y = this.floorOf(H);
-    H.steps = houseSteps(H.house, H.spot, y, { ...H.T, flaw: H.flaw, mirror: H.mirror });
+    H.steps = firmFirst(houseSteps(H.house, H.spot, y, { ...H.T, flaw: H.flaw, mirror: H.mirror })).filter((s) => !(H.spot.bare && s.p?.t === 'steps'));
     H.entry = entry(H.house, H.spot, y, H.mirror);
+    this.yardOf(H);
   }
   // верх фундаментов: как у стоящих, а у нового дома — по самой высокой земле под ним
   floorOf(H) {
-    const { x, z, r } = H.spot, old = this.world.auth.base.pieces.find((p) => B.isFnd(p.t) && p.by === H.id && dist(p, H.spot) < 14);
-    if (old) return old.y;
-    let y = -1e9;
-    const [w, d] = layout(H.house).half;
-    for (let i = -w; i <= w; i++) for (let j = -d; j <= d; j++) {
-      const [dx, dz] = B.rot(i * B.S, j * B.S, r);
-      y = Math.max(y, B.freeFoundation(x + dx, z + dz, r, uwGround).y);
-    }
-    return y;
+    const { x, y, z } = H.spot, old = this.world.auth.base.pieces.find((p) => B.isFnd(p.t) && p.by === H.id && dist(p, H.spot) < 14);
+    return old ? old.y : y ?? floorAt(H.house, H.spot, H.mirror, uwGround(x, z) + 0.5);
   }
   // Съезжает из старого дома: детали и сундук убирает, запас уносит. Возвращает, сколько дел было вложено в дом
   moveOut(id, s) {
@@ -218,7 +221,12 @@ export class Bots {
     this.camp(b, { op: 'fold', id: o.id });
     delete b.inv.stash;
   }
-  porch(b) { const [dx, dz] = B.rot(1 - 1.4 * Math.max(0, b.home.mates.indexOf(b)), 8.5, b.spot.r), x = b.spot.x + dx, z = b.spot.z + dz; return [x, uwGround(x, z), z]; }
+  porch(b) {
+    const Y = b.home.yard;
+    if (Y) return [...Y[Math.max(0, b.home.mates.indexOf(b)) % Y.length]];
+    const [dx, dz] = B.rot(1 - 1.4 * Math.max(0, b.home.mates.indexOf(b)), 8.5, b.spot.r), x = b.spot.x + dx, z = b.spot.z + dz;
+    return [x, uwGround(x, z), z];
+  }
   place(b, x, y, z) {
     const a = b.av;
     a.pos.set(x, y, z); a.vel.set(0, 0, 0); a.safe.copy(a.pos); a.viewPos.copy(a.pos); a.fallTop = y;
@@ -467,6 +475,13 @@ export class Bots {
   // y — высота цели: без неё считаем, что она на земле
   *walk(b, x, z, reach, y) {
     const a = b.av, p = a.pos;
+    if (this.upstairs(b, x, z, y)) {   // домой на дерево
+      if (this.aloft(b)) yield* this.exit(b); else if (!(yield* this.mount(b))) return false;
+      if (b.hp <= 0) return false;
+      if (Math.hypot(x - p.x, z - p.z) < reach) return true;
+      return yield* this.trek(b, [[x, this.land(b.home, x, z) ?? b.spot.y, z]], true);
+    }
+    if (this.aloft(b)) { yield* this.dismount(b); if (b.hp <= 0) return false; }
     if (y !== undefined && inTemple({ x, y, z })) {
       if (!inTemple(p) && !(yield* this.walk(b, ...GATE, 2))) return false;
       return yield* this.halls(b, [x, y, z], Math.max(1.2, reach));
@@ -554,7 +569,7 @@ export class Bots {
     try { return yield* this.visit(b, what); } finally { if (H.guest === b) H.guest = null; b.indoor = false; b.goal = ''; }
   }
   *visit(b, what) {
-    const { way, out: n, ok, box } = this.indoors(b);
+    const H = b.home, { way, out: n, ok, box } = this.indoors(b);
     if (!ok) return false;
     const mid = (w) => [w.door.x, w.door.y, w.door.z], held = b.av.held, [d0] = way;
     // место перед дверью: если там камень или куст, чуть в стороне
@@ -562,9 +577,9 @@ export class Bots {
     for (const [k, w] of [[1.9, 0], [2.7, 0], [1.9, 1], [1.9, -1], [2.7, 1.2], [2.7, -1.2]]) {
       const q = [d0.door.x + n[0] * k - n[1] * w, 0, d0.door.z + n[1] * k + n[0] * w];
       out ||= q;
-      if (this.nav.height(this.nav.cell(q[0], q[2])) < 1e8) { out = q; break; }
+      if (this.land(H, q[0], q[2]) !== null) { out = q; break; }
     }
-    out[1] = uwGround(out[0], out[2]);
+    out[1] = this.land(H, out[0], out[2]) ?? uwGround(out[0], out[2]);
     b.doing = b.goal || 'идёт к сундуку'; b.goal = '';
     if (!(yield* this.go(b, out[0], out[2], 1.2))) { b.away = this.world.now() + 300000; return false; }
     b.av.held = null;
@@ -765,7 +780,7 @@ export class Bots {
     b.doing = kind === 'log' ? 'идёт за деревом' : kind === 'iron' ? 'идёт за рудой' : 'идёт за камнем';
     const tool = b.av.held = kind === 'log' ? 'axe' : 'pickaxe';
     try {
-      const ok = yield* this.go(b, t.x, t.z, r);
+      const ok = yield* this.go(b, t.x, t.z, r, t.y);
       if (!ok || Math.abs(b.av.pos.y - t.y) > 3.5) { this.blind.set(t.id, now + 600000); return; }
       if (!this.ready(kind, t)) return;   // игрок успел раньше
       b.doing = kind === 'log' ? 'рубит дерево' : kind === 'iron' ? 'добывает руду' : 'бьёт камень';
@@ -815,7 +830,8 @@ export class Bots {
     b.av.held = 'hammer';
     if (dist(p, t) > 5.5) {
       const l = dist(t, b.spot) || 1, k = (l + 4) / l;
-      const [x, z] = l > 0.5 ? [b.spot.x + (t.x - b.spot.x) * k, b.spot.z + (t.z - b.spot.z) * k] : this.porch(b).filter((_, i) => i !== 1);
+      let [x, z] = [b.spot.x + (t.x - b.spot.x) * k, b.spot.z + (t.z - b.spot.z) * k];
+      if (l < 0.5 || (b.home.yard && !(Math.abs(this.land(b.home, x, z) - b.home.yard[0][1]) < 3))) [x, , z] = this.porch(b);   // на склоне и на ветке дом не обойти кругом
       if (!(yield* this.go(b, x, z, 1.4))) { yield* this.go(b, ...this.porch(b).filter((_, i) => i !== 1), 2); if (dist(p, b.spot) > 16) return; }
     }
     if (s.stage && this.saving(b, s)) return;   // пока шёл, запас могли украсть или потратить
@@ -841,8 +857,10 @@ export class Bots {
     H.denials = 0; H.pause = this.world.now() + 600000;
     if (this.near(b).some((p) => p.by === H.id)) return;
     const hearts = this.pieces().filter((p) => p.t === 'heart');
-    const [spot] = pickSpots(1, this.nav, this.trees, [...this.bases.filter((q) => q !== H).map((q) => q.spot), ...hearts], this.rnd);
+    const busy = [...this.bases.filter((q) => q !== H).map((q) => q.spot), ...hearts], site = this.findSite(H.T.where, this.styles(H.mates), busy);
+    const spot = site?.spot || pickSpots(1, this.nav, this.trees, busy, this.rnd)[0];
     if (!spot) return;
+    if (site) { H.house = site.house; H.mirror = site.mirror; }
     H.spot = spot; H.pause = 0;
     this.plan(H);
   }
@@ -857,14 +875,15 @@ export class Bots {
     yield* this.fidget(b, 6 + this.rnd() * 6);
   }
   *roam(b) {
-    const k = this.rnd(), others = this.bases.filter((H) => !this.friends(b, H.mates[0]));
+    const k = this.rnd(), others = this.bases.filter((H) => !H.lane && !this.friends(b, H.mates[0]));
     b.av.held = this.rnd() < 0.5 ? b.arms : null;
     if (this.giants.length && this.rnd() < (b.trait === 'climber' ? 0.75 : 0.55)) yield* this.climbTree(b);
     else if (b.trait === 'climber' ? k < 0.7 : k < 0.25) yield* this.hike(b);
     else if (k < 0.75 && others.length && b.T.nosy) {   // задиры ходят смотреть на чужие дома, остальные к чужим не суются
       const H = others[(this.rnd() * others.length) | 0], a = Math.atan2(b.av.pos.z - H.spot.z, b.av.pos.x - H.spot.x);
       b.doing = 'разглядывает чужой дом: ' + H.name;
-      if (yield* this.go(b, H.spot.x + Math.cos(a) * 16, H.spot.z + Math.sin(a) * 16, 4)) { this.face(b, H.spot); yield* this.wait(4 + this.rnd() * 6); }
+      const [x, z] = H.yard ? [H.yard[0][0], H.yard[0][2]] : [H.spot.x + Math.cos(a) * 16, H.spot.z + Math.sin(a) * 16];
+      if (yield* this.go(b, x, z, 4)) { this.face(b, H.spot); yield* this.wait(4 + this.rnd() * 6); }
     } else {
       b.doing = 'гуляет у храма';
       const a = this.rnd() * Math.PI * 2, r = 62 + this.rnd() * 14;
@@ -907,6 +926,9 @@ export class Bots {
     const cave = ['bal', 'J', 'well', 'mouth'], way = end === 'silk' ? cave : end === 'well' ? cave.slice(0, 3) : [...cave, end === 'lake' ? 'lake' : 'station'];
     b.doing = { well: 'идёт в пещеры', station: 'идёт на станцию', lake: 'идёт к озеру', top: 'поднимается на луг', silk: 'идёт за нитками' }[end];
     b.av.held = 'pickaxe';
+    // с дальней горы сперва к лучу: одним куском такую дорогу искать долго
+    const p = b.av.pos, far = dist(p, { x: 72, z: -193 }) > 420 && Math.hypot(p.x - UW.CX, p.z - UW.CZ) / 74;
+    if (far > 1 && !(yield* this.go(b, UW.CX + (p.x - UW.CX) / far, UW.CZ + (p.z - UW.CZ) / far, 4))) return;
     if (!(yield* this.go(b, 72, -193, 2))) return;
     b.trips = (b.trips || 0) + 1;
     for (let i = 1; i < way.length; i++) if (!(yield* this.leg(b, way[i - 1], way[i]))) return;
@@ -1031,29 +1053,38 @@ export class Bots {
     try { yield* this.climb(b, t); } finally { this.taken.delete(t); }
   }
   bark(t) { return (this.barks ||= new Map()).get(t) || this.barks.set(t, new Bark(t)).get(t); }
-  *climb(b, t) {
-    const a = b.av, p = a.pos, W = this.bark(t), rests = t.arms.filter((q) => q.rest).sort((q, w) => q.y - w.y);
-    if (!rests.length) return;
-    b.doing = 'идёт к большому дереву';
+  // Подойти к дереву и залезть на развилку номер top, отдыхая на каждой. Возвращает, сколько развилок прошёл
+  *scale(b, t, top) {
+    const a = b.av, p = a.pos, W = this.bark(t), forks = rests(t);
     // от первой развилки вниз: у какого места ствола браться за кору; к нему можно подойти по земле
-    const [ax, , az] = limbPoint(rests[0], 0.03), foot = W.foot(), out = (n, r) => { const [x, , z] = W.point(n), d = W.angle({ x, y: t.y, z }); return [x + Math.cos(d) * r, z + Math.sin(d) * r]; };
-    const way = yield* this.think(b, W.path(W.node({ x: ax, y: rests[0].y + 0.5, z: az }), (n) => foot(n) && [0.6, 1.4].some((r) => this.nav.height(this.nav.cell(...out(n, r))) < 1e8)));
-    if (!way || !(yield* this.go(b, ...out(way.at(-1), 0.8), 1.2))) return;
-    b.doing = 'лезет на дерево'; a.held = null;
-    const top = 1 + ((this.rnd() * rests.length) | 0);
+    const [ax, , az] = limbPoint(forks[0], 0.03), foot = W.foot(), out = (n, r) => { const [x, , z] = W.point(n), d = W.angle({ x, y: t.y, z }); return [x + Math.cos(d) * r, z + Math.sin(d) * r]; };
+    const way = yield* this.think(b, W.path(W.node({ x: ax, y: forks[0].y + 0.5, z: az }), (n) => foot(n) && [0.6, 1.4].some((r) => this.nav.height(this.nav.cell(...out(n, r))) < 1e8)));
+    const doing = b.doing;
+    b.doing = 'идёт к большому дереву';
+    if (!way || !(yield* this.go(b, ...out(way.at(-1), 0.8), 1.2, t.y))) return 0;
+    b.doing = doing; a.held = null;
     let n = 0;
     for (; n < top; n++) {
-      if (!(yield* this.crawl(b, t, n ? null : way.reverse(), W.over(rests[n])))) { if (b.hp > 0) this.diary.note('tree', b, p, `дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`); break; }
+      if (!(yield* this.crawl(b, t, n ? null : way.reverse(), W.over(forks[n])))) { if (b.hp > 0) this.diary.note('tree', b, p, `дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`); break; }
       yield* this.wait(1 + this.rnd() * 2);
       b.trees = Math.max(b.trees || 0, p.y - t.y);
     }
+    return n;
+  }
+  *climb(b, t) {
+    const a = b.av, p = a.pos, forks = rests(t);
+    if (!forks.length) return;
+    b.doing = 'лезет на дерево';
+    const top = 1 + ((this.rnd() * forks.length) | 0), n = yield* this.scale(b, t, top);
+    if (!n && p.y - t.y < 3) return;
     if (b.hp <= 0) return;
     if (n === top && this.rnd() < 0.7) {
       b.doing = 'гуляет по ветке';
-      const arm = rests[n - 1], out = [];
-      for (let k = 0.08; k < 0.45; k += 0.03) out.push(limbPoint(arm, k));
-      // начало ветки прячется в стволе — оттуда не идём
-      const line = out.map((q) => [q[0], groundAt(q[0], q[2], q[1] + 1), q[2]]).filter((q, i) => Math.abs(q[1] - out[i][1]) < 1.5);
+      let line = lane(forks[n - 1], 0.44);
+      // на ветке чей-то дом: до него и назад
+      const wall = line.findIndex((q) => this.pieces().some((w) => B.isFnd(w.t) && Math.abs(w.y - q[1]) < 5 && Math.hypot(w.x - q[0], w.z - q[2]) < 3.6));
+      if (wall >= 0) line = line.slice(0, wall);
+      if (!line.length) { b.doing = 'слезает с дерева'; yield* this.shinDown(b, t); return; }
       // золотые побеги у самой ветки — это брёвна
       const stops = [];
       for (const n of this.shoots()) {
@@ -1109,7 +1140,14 @@ export class Bots {
           if (up > 2.2) land = false;
           const m = Math.max(0.3, far);
           yield land ? { ...stay, my: -0.7 } : { ...stay, mx: Math.max(-1, Math.min(1, -side / m)), my: Math.max(-1, Math.min(1, up / m)) };
-        } else if (!a.grounded || p.y - ground > 1.2) yield { ...stay, my: 1, grab: this.beat(b) };   // повис у коры — хватается
+          continue;
+        }
+        // стоит на ветке, а дорога идёт вбок: пока под ногами ветка, просто идёт вдоль ствола
+        if (a.grounded && !last && Math.abs(up) < 1.2 && Math.abs(side) > 0.5) {
+          const c = W.angle(p), dx = -Math.sin(c) * Math.sign(side), dz = Math.cos(c) * Math.sign(side);
+          if (Math.abs(groundAt(p.x + dx * 0.7, p.z + dz * 0.7, p.y + 0.6) - p.y) < 0.5 && idle < 1.5) { yield { ...stay, my: 0.7, yaw: Math.atan2(-dx, -dz) }; continue; }
+        }
+        if (!a.grounded || p.y - ground > 1.2) yield { ...stay, my: 1, grab: this.beat(b) };   // повис у коры — хватается
         else if (a.st < 80) yield { ...stay, why: 'отдыхает' };
         else yield { ...stay, my: 1, grab: this.beat(b), jump: idle > 2 && this.beat(b) };
       }
@@ -1121,18 +1159,21 @@ export class Bots {
   // раз в 0.3 с: хватаются нажатием, а не удержанием
   beat(b) { return (b.tick = ((b.tick || 0) + 1) % 9) === 0; }
   // Вниз по коре до земли
-  *shinDown(b, t) {
-    const p = b.av.pos, W = this.bark(t), rests = t.arms.filter((q) => q.rest);
+  *shinDown(b, t, own = false) {   // own — слезает от своего дома, porch которого наверху
+    const p = b.av.pos, W = this.bark(t), forks = rests(t);
     // сил хватает метров на сорок: высоко спускается от развилки к развилке и на каждой отдыхает
     for (let n = 0; n < 9 && b.hp > 0 && p.y - t.y > 30; n++) {
-      const next = rests.filter((q) => q.y < p.y - 5 && q.y > p.y - 27).sort((q, w) => q.y - w.y)[0];
+      const next = forks.filter((q) => q.y < p.y - 5 && q.y > p.y - 27).sort((q, w) => q.y - w.y)[0];
       if (!next || !(yield* this.crawl(b, t, null, W.over(next)))) break;
     }
     if (yield* this.crawl(b, t, null, W.foot())) return;
     if (b.hp > 0 && p.y > (uwGround(p.x, p.z) ?? p.y) + 3) {   // не слез сам: ждёт, пока отойдёт игрок
       this.diary.note('tree', b, p, `не слез: дерево ${this.giants.indexOf(t)}, высота ${Math.round(p.y - t.y)}`);
       yield* this.unseen(b, 30);
-      if (b.hp > 0) this.place(b, ...this.porch(b));
+      if (b.hp <= 0) return;
+      if (!own && !b.home.lane) { this.place(b, ...this.porch(b)); return; }
+      const [x, z] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [t.x + 14 * Math.cos(k * 0.785), t.z + 14 * Math.sin(k * 0.785)]).find((q) => this.nav.height(this.nav.cell(...q)) < 1e8) || [t.x + 14, t.z];
+      this.place(b, x, uwGround(x, z), z);
     }
   }
   // Прогулка в горы: по одной из дорог до случайной высоты и обратно тем же путём
@@ -1261,7 +1302,7 @@ export class Bots {
     }
     return { mx: 0, my: 1, jump: a.grounded && b.esc > 0.6, grab: false, sprint: false, yaw };
   }
-  groundUnder(p) { const h = uwInside(p.x, p.z, p.y + 1) && p.y < UW.Y0 + 60 ? this.nav.height(this.nav.cell(p.x, p.z)) : groundAt(p.x, p.z, p.y + 0.9); return Math.abs(h - p.y) < 2 ? h : p.y; }
+  groundUnder(p) { const h = uwInside(p.x, p.z, p.y + 1) && p.y < UW.Y0 + 60 ? this.nav.height(this.nav.cell(p.x, p.z)) : 1e9, g = Math.abs(h - p.y) < 2 ? h : groundAt(p.x, p.z, p.y + 0.9); return Math.abs(g - p.y) < 2 ? g : p.y; }
   // Простая походка вдали: ноги и руки качаются в такт шагам
   pose(b, moving) {
     const m = b.av.m, k = moving ? 1 : 0;
@@ -1327,8 +1368,8 @@ export class Bots {
     }
     const bases = {};
     for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, known: H.known };
-    this.store.set('bezdna.bots', JSON.stringify({ v: 2, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
+    this.store.set('bezdna.bots', JSON.stringify({ v: 3, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Pilots);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Pilots);

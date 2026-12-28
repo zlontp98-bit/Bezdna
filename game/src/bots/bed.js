@@ -91,7 +91,7 @@ export const Beds = {
   },
   // Дорога по своему дому от входа до места at: двери свои, поэтому открыты
   hall(b, at) {
-    const ground = (x, z) => { const y = uwGround(x, z); return y === null || this.nav.height(this.nav.cell(x, z)) > 1e8 ? null : y; };
+    const ground = (x, z) => this.land(b.home, x, z);
     const P = breach(this.near(b).filter((p) => p.by === b.home.id), { x: at[0], y: at[1], z: at[2] }, b.home.id, ground);
     if (!P || P.hits > 90) return null;
     for (const s of P.steps) { const l = Math.hypot(s.to[0] - s.at[0], s.to[2] - s.at[2]) || 1; s.in = s.at.map((v, i) => (i === 1 ? v : v + (s.to[i] - v) / l * 0.75)); }
