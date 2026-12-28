@@ -139,9 +139,10 @@ export class Bots {
     const brave = (c) => TRAITS[c.trait]?.brave || 0;
     this.archers = new Set(cast.filter((c) => TRAITS[c.trait]?.bow).sort((p, q) => brave(q) - brave(p)).slice(0, ARCHERS).map((c) => c.id));
     // дома первой версии сносим: соседи переезжают в новые, по гайдам, и сразу строят на столько же.
-    // До третьей версии все жили на полянах: кому положено, один раз перебираются в горы и на дерево. Чья поляна ушла под озеро — тоже переезжает
+    // До третьей версии все жили на полянах: кому положено, один раз перебираются в горы и на дерево. Чья поляна ушла под озеро — тоже переезжает.
+    // В четвёртой версии скалы у луча новые: горные дома ставим заново, иначе они висели бы в воздухе или сидели в камне
     const moved = new Map(), wet = (g) => { const s = bases[g[0].id]?.spot; return !!s && nearLake(s.x, s.z, 9); }, where = (g) => TRAITS[g[0].trait]?.where || '';
-    for (const g of groups) if (!(old.v >= 2) || wet(g) || (old.v === 2 && where(g))) {
+    for (const g of groups) if (!(old.v >= 2) || wet(g) || (old.v === 2 && where(g)) || (old.v === 3 && where(g) === 'hill')) {
       for (const c of g) moved.set(c.id, this.moveOut(c.id, kept[c.id]));
       if ((wet(g) || where(g)) && bases[g[0].id]) delete bases[g[0].id].spot;
     }
@@ -1378,7 +1379,7 @@ export class Bots {
     }
     const bases = {};
     for (const H of this.bases) bases[H.id] = { spot: H.spot, house: H.house, mirror: H.mirror, flaw: H.flaw, open: H.open, known: H.known };
-    this.store.set('bezdna.bots', JSON.stringify({ v: 3, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
+    this.store.set('bezdna.bots', JSON.stringify({ v: 4, at: this.world.now(), heroRaid: this.heroRaid, list, bases }));
     this.world.saveNow();
   }
 }

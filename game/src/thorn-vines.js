@@ -122,6 +122,19 @@ export function thornLayout(cx, cz, ground, taken, spans) {
   return list;
 }
 
+// Гладкие лианы со скал (места даёт valley-alps.js): начало лежит на полке, конец висит у земли.
+// Возвращает группы по шесть секторов, чтобы не плодить отдельные сетки.
+export function hangLayout(cx, cy, cz, hangs) {
+  const groups = new Map();
+  hangs.forEach(({ x, z, u, v, d, lip, low }, i) => {
+    const at = (r, y, s = 0) => [cx + x + u * r - v * s, cy + y, cz + z + v * r + u * s], h = lip - low, k = i % 2 ? 1 : -1;
+    const points = [at(d - 3.6, lip - 0.5, 0.9 * k), at(d - 1.6, lip + 0.12, 0.3 * k), at(d + 0.1, lip + 0.05), at(d + 0.75, lip - 1.6), at(d + 0.8, lip - h * 0.35, 0.12 * k), at(d + 0.8, lip - h * 0.7, -0.1 * k), at(d + 0.8, low - 0.7)];
+    const key = Math.floor((atan2(z, x) + PI) / TAU * 5.999), g = groups.get(key) || groups.set(key, { x: cx + x, z: cz + z, vines: [] }).get(key);
+    g.vines.push({ rings: sweep(points, (t) => 0.32 - 0.06 * t, 1), solid: true, hang: true });
+  });
+  return [...groups.values()];
+}
+
 // Карта высот одного тела не описывает петлю, поэтому режем лиану на короткие звенья.
 export function registerThorns(list) {
   for (const { vines } of list)
@@ -138,7 +151,7 @@ export function registerThorns(list) {
         // Торцы звена закрываем: у отвесного стебля сверху видны только они, без них он внутри пустой
         for (const { row } of [part[0], part[part.length - 1]])
           for (let j = 1; j + 1 < SIDES; j++) full.push(...row[0], ...row[j], ...row[j + 1]);
-        addMeshTop([], 0.2, { climb: true, roof: true, slope: false, full });
+        addMeshTop([], 0.2, { climb: true, roof: true, slope: false, full, easy: !!v.hang });
       }
     }
 }

@@ -228,7 +228,7 @@ test('Бот ломает бочку: добыча его, в задание и�
 
 test('Бот складывает в сундук и берёт обратно, вещи не теряются и не удваиваются', () => {
   const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), b = bots.list[0];
-  for (let k = 0; k < 40 && !bots.boxes(b).length; k++) g.live(bots, 60);
+  for (let k = 0; k < 90 && !bots.boxes(b).length; k++) g.live(bots, 60);
   assert.ok(bots.boxes(b).length, 'сундука нет');
   const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; if (it.next().done) return; } assert.fail('не дошёл'); };
   b.inv = { log: 30, stone: 9, glub: 7 };

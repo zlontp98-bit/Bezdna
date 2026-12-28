@@ -27,7 +27,7 @@ function climb([r, a], input) {
   const x = UW.CX + Math.cos(a) * (r - 2), z = UW.CZ + Math.sin(a) * (r - 2);
   player.safe.set(x, uwGround(x, z), z);
   player.respawn();
-  const y0 = p.y, goal = h(r + 7, a) - h(r, a);
+  const y0 = p.y, goal = h(r + 7, a) + UW.Y0 - y0;   // старт бывает выше подножия
   let top = y0, hop = 0;
   for (let k = 0; k < 450 && top - y0 < goal - 0.6; k++) {
     const held = player.climbing || player.mantle;

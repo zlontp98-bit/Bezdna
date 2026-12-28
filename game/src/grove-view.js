@@ -629,7 +629,7 @@ function showRange(range, show) {
 // (верх чистый, по нему бегают), редкие листья и свисающие плети.
 function thornMesh({ vines }, material, rand) {
   const batch = new Batch(), stem = rgb(0x4f7d3a), dark = rgb(0x2c5540), spike = rgb(0xc2cf86);
-  for (const { rings, solid } of vines) {
+  for (const { rings, solid, hang } of vines) {
     let prev;
     for (const [i, { c, row }] of rings.entries()) {
       const tone = stem.clone().lerp(dark, 0.42 + 0.4 * sin(i * 0.9 + rings.length));
@@ -647,7 +647,7 @@ function thornMesh({ vines }, material, rand) {
     }
     rings.forEach(({ c, r, at: rim, axis }, i) => {
       if (i < 2 || i > rings.length - 2) return;
-      for (let j = 0; j < (LITE ? 1 : 2); j++) {
+      for (let j = 0; j < (hang ? 0 : LITE ? 1 : 2); j++) {   // по гладкой лиане лезут, шипов на ней нет
         const a = rand() * TAU, root = new V(...rim(a, r * 0.9)), up = (root.y - c[1]) / r;
         if (up > 0.45 && Math.abs(axis[1]) < 0.75) continue;
         const tip = new V(...rim(a, r * 1.25 + 0.2 + rand() * 0.22));

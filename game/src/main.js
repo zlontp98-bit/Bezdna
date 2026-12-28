@@ -49,7 +49,7 @@ import { ruinSites } from './ruins-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
-import { UW, BEAM_R, inBeam, uwSpace, lakeLevel, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
+import { UW, BEAM_R, inBeam, uwSpace, uwGround, lakeLevel, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
@@ -62,6 +62,7 @@ import { RemotePlayers } from './remote.js';
 import { wearCode } from './armor.js';
 import { GameMap } from './map.js';
 import { Footsteps } from './footsteps.js';
+import { settleOnce } from './build/resettle.js';
 import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
 import { UpdateNotice } from './updated.js';
 import { Bots, TRAITS } from './bots/bots.js';
@@ -356,6 +357,7 @@ async function build() {
   wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
   survival = new Survival(inv, world);
   expedition.onValley = (grove) => {
+    if (settleOnce(world, store)) toast('Скалы у луча изменились: дом в горах переставлен на ровное место рядом');
     const plan = plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
     ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
@@ -1317,6 +1319,8 @@ async function openBots() {
   await loadStep(70, 'Соседи просыпаются…');
   let at = null;
   try { at = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* начнём у луча */ }
+  // после обновления скал на старом месте может оказаться камень
+  if (Array.isArray(at) && at[1] < -300 && uwSpace(at[0], at[2], at[1] + 0.5) === null) at[1] = (uwGround(at[0], at[2]) ?? at[1]) + 0.1;
   if (Array.isArray(at) && at.every(Number.isFinite)) travel(at.slice(0, 3), at[3], 0.2);
   else { expedition.home(); serverKit(); }
   const low = (t) => t.y < -300;
