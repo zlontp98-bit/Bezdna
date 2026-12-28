@@ -25,7 +25,7 @@ export const CAVE_SEED = 3, CELL = 1.2, CHUNK = 30;
 export const MINE_LIGHTS = [];
 export const PIT = { x: 0, z: 0, rx: 1, rz: 1, ca: 1, sa: 0, cloud: -1e9 };
 let W = null, G = null, group = null;
-let decor = null, job, parts, field, material, workerPending = false, workerProgress = 0;
+let plug = null, decor = null, job, parts, field, material, workerPending = false, workerProgress = 0;
 const meshes = [];
 
 // ---- ход туннеля у устья: форма хода игры (terrain.js: раструб-грот у озера, дальше обычный ход) ----
@@ -337,6 +337,9 @@ export function buildMines(scene, background = false) {
   for (const m of hintSpores(W.plan.hints || [])) group.add(m);
   (W.plan.hints || []).slice(0, 8).forEach((h, i) => HINT_U[i].set(h.p[0], h.p[1], h.p[2], h.r));
   DOMES = (W.plan.domes || []).map((d) => ({ ...d, R: Math.max(d.rx, d.rz) }));
+  // пока пещера достраивается, из долины сквозь место будущей арки светил фон: закрываем проём тёмным щитом
+  plug = new THREE.Mesh(new THREE.PlaneGeometry(24, 24).rotateY(Math.PI / 2).translate(-5, -343, -205), new THREE.MeshBasicMaterial({ color: 0x060a09 }));
+  plug.layers.set(VALLEY_LAYER); group.add(plug);
   scene.add(group);
   workerPending = background;
   buildMines.world = W;
@@ -380,6 +383,7 @@ export function caveTick(ms) {
       setMineSpace(caveSpace);
       buildMines.meshes = meshes;
       buildMines.stats.chunks = meshes.length;
+      group.remove(plug); plug.geometry.dispose(); plug.material.dispose(); plug = null;
       decor = finaleDecor(W.field, PASS, VALLEY_LAYER); group.add(decor.green, decor.dust);
       console.log('> пещера готова', JSON.stringify(buildMines.stats));
       return true;
