@@ -362,6 +362,7 @@ export function beginRide(player, vine, reverse) {
   if (player.down || player.mantle || player.tired || player.ride || player.climbing || player.swimming) return false;
   const hit = vineCatch(player, vine);
   if (!hit || hit.reverse !== reverse) return false;
+  if (player.jerk && !player.jerk(player.dropped)) return false;   // летели слишком долго: лиана вырвалась из рук
   const { pos: p, vel: v } = player;
   const a = reverse ? vine.b : vine.a, b = reverse ? vine.a : vine.b;
   const dx = (b[0] - a[0]) / vine.length, dz = (b[2] - a[2]) / vine.length;

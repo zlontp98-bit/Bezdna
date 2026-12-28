@@ -2,3 +2,4 @@
 export const SWING = 0.42;
 // Сорвать рукой (хлопок): сколько длится и в какой доле пальцы отрывают коробочку
 export const PLUCK = 0.72, PLUCK_AT = 0.42;
+export const SHOVE_T = 0.4;  // толчок двумя руками, с

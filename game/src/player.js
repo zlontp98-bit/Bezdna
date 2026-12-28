@@ -11,7 +11,7 @@ import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
-import { SWING, PLUCK, PLUCK_AT } from './swing.js';
+import { SWING, PLUCK, PLUCK_AT, SHOVE_T } from './swing.js';
 export { SWING };
 const _lp = new THREE.Vector3();
 
@@ -252,6 +252,11 @@ export const ST = {
 };
 // Урон от падения: до FALL_SAFE метров — без урона, дальше FALL_HP за метр (25 м — насмерть). В воду — без урона.
 export const FALL_SAFE = 8, FALL_HP = 6;
+// Схватиться на лету (28.12, Андрюха: «не будет так, что пролетит 100, зацепится за стенку и выживет»).
+// До free м — как раньше, даром. Дальше рывок: за каждый метр сверх free минус hp здоровья и st сил, а не хватило
+// сил — руки срываются. После max м не удержаться никак: ни за камень, ни за лиану, ни за уступ.
+// Кого столкнули (shove.js), первые loose м схватиться не может, а потом — только кнопкой «Хват».
+export const CATCH = { free: FALL_SAFE, max: 16, hp: 3, st: 6, loose: 6 };
 // Шлёп: на спину герой падает, только когда падение сняло больше KNOCK.hurt здоровья (02.12, Андрюха:
 // «если упал и нанёс более 50% урона»; с FALL_SAFE 8 и FALL_HP 6 это ~16,5 м). Меньше — на ноги.
 // Подпрыгивает мячиком, барахтается до KNOCK.lie с, любое движение стиком или прыжок — сразу встаёт.
@@ -384,6 +389,7 @@ export class Player {
     this.face = null; this.fallTop = this.pos.y; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
     this.ride = this.web = null; this.bellGrip = 0;
     this.sail = 0; this.spring = 0; this.jumpBuffer = 0;
+    this.loose = this.jolt = null; this.shoveT = 0; this.shoveSide = 1; // столкнули со стены: { y — ниже можно хвататься, nx, nz — от стены }; толкнули, но удержался: { n, at }
     this.swingT = 0; this.drawn = null; this.drawK = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
     this.blinkT = 2; this.gazeT = 0; this.gaze = 0; this.px = 0; this.py = 0; this.waddle = 0;
@@ -751,6 +757,7 @@ export class Player {
   // В прыжке: тянемся к грани, к которой летим, — «долететь до уступа и успеть зацепиться»
   airGrab(inp, mx, mz, ml) {
     if (this.airT < 0.12 || this.mantle) return false;
+    if (!inp.grab && this.loose) return false;   // столкнули — спасает только «Хват»
     if (!inp.grab && this.noGrab && Math.hypot(this.pos.x - this.noGrab.x, this.pos.z - this.noGrab.z) < 1.5) return false;
     const a = ml > 0.3 ? Math.atan2(mx, mz) : this.facing, ux = Math.sin(a), uz = Math.cos(a);
     if (!inp.grab && ml < 0.5) return false;
@@ -1276,6 +1283,23 @@ export class Player {
     this.vel.set(ox * 1.2, 0, oz * 1.2);
     this.limp = true; // без сил — падаем мешком
   }
+  // Сколько метров уже летим вниз
+  get dropped() { return this.grounded || this.climbing || this.swimming || this.mantle || this.ride || this.web ? 0 : Math.max(0, this.fallTop - this.pos.y); }
+  // Замах толчка в сторону q
+  shoveAt(q) {
+    this.shoveT = SHOVE_T;
+    this.shoveSide = (q.x - this.pos.x) * Math.cos(this.facing) - (q.z - this.pos.z) * Math.sin(this.facing) > 0 ? 1 : -1;
+  }
+  // Схватились, пролетев drop метров: рывок бьёт по рукам. false — не удержались и летим дальше
+  jerk(drop) {
+    const k = drop - CATCH.free;
+    if (!(k > 0)) return true;
+    this.jerks = (this.jerks || 0) + 1;
+    const held = this.st > k * CATCH.st;
+    this.spend(k * CATCH.st);
+    if (held) this.landHurt += k * CATCH.hp; else this.letGo();
+    return held;
+  }
   // упасть: kind 'back' — на спину, 'butt' — на попу; drop — с какой высоты, imp — скорость удара вниз
   knock(kind, drop = 0, imp = 0) {
     const K = KNOCK;
@@ -1316,6 +1340,10 @@ export class Player {
     if (this.tired && !this.climbing) this.climbCd = Math.max(this.climbCd, 0.05); // без сил не хватаемся
     this.slideGrace = Math.max(0, this.slideGrace - dt);
     this.mantleCd = Math.max(0, this.mantleCd - dt);
+    // летим слишком быстро или только что столкнули — руки не держат
+    if (this.loose && (this.grounded || this.climbing || this.swimming || this.ride || this.web)) this.loose = null;
+    const drop0 = this.dropped;
+    if (drop0 > CATCH.max || (this.loose && p.y > this.loose.y)) this.climbCd = Math.max(this.climbCd, 0.05);
     // вода: если под ногами глубже роста по грудь — плывём
     // под струёй водопада: вода сносит по течению и давит вниз (на стене — тянет вниз, вверх лезть тяжело)
     const fp = fallPush(p.x, p.y + 0.9, p.z, this.fallP);
@@ -1503,6 +1531,7 @@ export class Player {
       }
     }
     if (p.y < -300 && terrainAt(p.x, p.z, p.y) - p.y < 0.6) this.free.copy(p);
+    if (this.climbing || this.mantle) this.jerk(drop0);
     this.stamina(dt, inp, wasClimb0, wasMantle);
     this.bellGrip = Math.max(0, this.bellGrip - dt);
     if (this.down) {
@@ -1692,6 +1721,9 @@ export class Player {
       rig.scale.set(1, 1, 1);
       m.head.rotation.x = -0.4; m.head.rotation.z = -a * 0.12;
       this.waddle = a * 0.1;
+      // толкнули, но удержался — болтает
+      const j = this.jolt ? 1 - (this._clk - this.jolt.at) / 0.6 : 0;
+      if (j > 0) { const s = Math.sin(j * 22) * j; rig.rotation.z += s * 0.35; m.legL.rotation.x += s * 0.7; m.legR.rotation.x -= s * 0.7; }
     } else if (slideVis) {
       // едем на попе ногами вперёд, лапы вверх — «уиии!»
       const vib = Math.sin(t * 38) * 0.035 * Math.min(1, this.speed / 6);
@@ -1771,7 +1803,16 @@ export class Player {
     { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
     for (const k in m.back) { m.back[k].visible = this.held === k && !m.tools[k].visible; m.back[k].position.z = this.sack ? -0.6 : -0.36; }
     m.sack.visible = !!this.sack;
-    if (this.swingT > 0) {
+    if (this.shoveT > 0) {
+      // толчок: ладони к груди и резко вперёд; на стене — одной рукой, второй держимся
+      this.shoveT = Math.max(0, this.shoveT - dt);
+      const k = 1 - this.shoveT / SHOVE_T, x = k < 0.3 ? -0.7 : -0.7 - 0.95 * Math.min(1, (k - 0.3) / 0.15);
+      if (this.climbing) {
+        const s = this.shoveSide, out = k < 0.3 ? 0.5 : 0.5 + 1.1 * Math.min(1, (k - 0.3) / 0.15), arm = s > 0 ? m.armR : m.armL;
+        arm.rotation.x = -0.5; arm.rotation.z = s * out;
+        rig.rotation.z -= s * 0.25 * Math.sin(k * Math.PI);
+      } else { m.armR.rotation.x = m.armL.rotation.x = x; m.armR.rotation.z = -0.08; m.armL.rotation.z = 0.08; rig.rotation.x += 0.3 * Math.sin(k * Math.PI); }
+    } else if (this.swingT > 0) {
       this.swingT = Math.max(0, this.swingT - dt);
       const k = 1 - this.swingT / SWING;
       m.armR.rotation.x = k < 0.35 ? -0.4 - 2.4 * (k / 0.35) : -2.8 + 2.6 * Math.min(1, (k - 0.35) / 0.3);
@@ -1883,7 +1924,7 @@ export class Player {
     this.grounded = w <= g; this.airT = 0;
     this.climbing = false; this.face = null; this.mantle = null; this.sliding = false;
     this.fallTop = p.y; this.fell = false; this.landHurt = 0;
-    this.down = null; this.bounceV = 0; this.limp = false;
+    this.down = this.loose = this.jolt = null; this.bounceV = 0; this.limp = false;
     this.ride = this.web = null; // не висим на лиане рощи после полёта
   }
 
@@ -1917,7 +1958,7 @@ export class Player {
     this.grounded = true; this.climbing = false; this.swimming = false; this.sliding = false;
     this.face = null; this.fell = false; this.fallTop = this.pos.y; this.mantle = null;
     this.st = ST.max; this.tired = false; this.landHurt = 0;
-    this.down = null; this.bounceV = 0; this.limp = false;
+    this.down = this.loose = this.jolt = null; this.bounceV = 0; this.limp = false;
     this.crouch = false; this.crouchK = 0;
   }
 }
