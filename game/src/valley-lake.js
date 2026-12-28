@@ -101,7 +101,7 @@ export function lakeWater(ground, C) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aD', new THREE.Float32BufferAttribute(dep, 1)); g.setIndex(idx);
   const m = mat({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: 'attribute float aD; varying float vD; varying vec3 vW; void main(){ vD = aD; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    vertexShader: 'attribute float aD; varying float vD; varying vec3 vW; void main(){ vD = aD; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * (viewMatrix * w); }',
     fragmentShader: /* glsl */ `
       varying float vD; varying vec3 vW;
       void main(){

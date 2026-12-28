@@ -129,7 +129,7 @@ function deepMaterial() {
           vT = instanceColor;
         #endif
         vSh = shadowAt3(o + vec3(0.0, 1.0, 0.0));
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        gl_Position = projectionMatrix * (viewMatrix * wp);
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying vec3 vT; varying vec3 vD; varying vec3 vL; varying float vSh;
@@ -889,7 +889,7 @@ function puddleMaterial() {
     vertexShader: /* glsl */ `
       attribute vec3 aQ;   // x — доля радиуса, y — угол, z — 0, если тут нет камня
       varying vec3 vW; varying vec3 vQ;
-      void main(){ vQ = aQ; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      void main(){ vQ = aQ; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * (viewMatrix * w); }`,
     fragmentShader: /* glsl */ `
       uniform float uA;
       varying vec3 vW; varying vec3 vQ;

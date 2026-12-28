@@ -112,7 +112,7 @@ function caveMaterial() {
     uniforms: { tF: { value: tx('cave-floor.jpg') }, tC: { value: tx('cave-crust.jpg') }, tV: { value: tx('cave-veins.jpg') }, tR: { value: tx('cave-rock.jpg') }, uBeam: { value: BEAM_U }, uHint: { value: HINT_U }, uHintMode: { value: HINT === 'moss' ? 1 : HINT === 'glow' ? 2 : 0 } },
     vertexShader: /* glsl */ `
       attribute vec3 aB; varying vec2 vB; varying float vS; varying vec3 vW; varying vec3 vN;
-      void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+      void main(){ vW = position; vN = normal; vB = aB.xy; vS = aB.z; gl_Position = projectionMatrix * (viewMatrix * vec4(position, 1.0)); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tF, tC, tV, tR, uGrass;
       uniform vec4 uBeam[8];   // лучи сверху: x, z, низ, радиус (верх — низ + 40)
@@ -223,7 +223,7 @@ function beamMeshes(list) {
   const m = mat({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: /* glsl */ `varying vec3 vW; varying vec3 vN; varying float vH;
-      void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; vN = normalize(mat3(modelMatrix) * normal); vH = uv.y; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+      void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; vN = normalize(mat3(modelMatrix) * normal); vH = uv.y; gl_Position = projectionMatrix * (viewMatrix * vec4(vW, 1.0)); }`,
     fragmentShader: /* glsl */ `varying vec3 vW; varying vec3 vN; varying float vH;
       void main(){
         vec3 v = normalize(cameraPosition - vW);
@@ -281,7 +281,7 @@ function pitFloor() {
   const g = new THREE.CircleGeometry(1, 48); g.rotateX(-Math.PI / 2);
   g.scale(PIT.rx * 1.15, 1, PIT.rz * 1.15);
   const m = new THREE.Mesh(g, mat({
-    vertexShader: /* glsl */ `varying vec3 vW; void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+    vertexShader: /* glsl */ `varying vec3 vW; void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * (viewMatrix * vec4(vW, 1.0)); }`,
     fragmentShader: /* glsl */ `varying vec3 vW; void main(){ gl_FragColor = vec4(applyFog(vec3(0.55, 0.08, 0.03), vW), 1.0); }`,
   }));
   m.position.set(PIT.x, PIT.cloud - 7, PIT.z);

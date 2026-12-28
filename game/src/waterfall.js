@@ -580,7 +580,7 @@ export function buildWater(scene) {
       varying vec3 vW; varying vec4 vUv; varying vec4 vEx; varying vec3 vN; varying vec3 vX;
       void main(){
         vW = position; vUv = aUv; vEx = aEx; vN = aN; vX = aX;
-        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(position, 1.0));
       }`,
     // Одна вода: u — поперёк (-1..1), q — метры пути от родника, fall — крутизна (0 гладь, 1 завеса),
     // vX: полуширина ленты в метрах и «воздух в воде» (0 — гладкий язык у кромки, 1 — белая вспененная завеса).
@@ -864,7 +864,7 @@ function buildPools(scene) {
       varying vec3 vW; varying vec4 vP;
       void main(){
         vW = position; vP = aP;
-        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(position, 1.0));
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uHits[4]; // места ударов струй: x, z, радиус пены (0 — нет)

@@ -124,7 +124,7 @@ export function buildVines(scene) {
         float t = uTime * 0.9 + aS.y + p.y * 0.35;
         p.x += sin(t) * k; p.z += cos(t * 0.83 + 1.3) * k;
         vC = color; vN = normal; vG = aS.z; vW = p;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vC; varying vec3 vW; varying vec3 vN; varying float vG;

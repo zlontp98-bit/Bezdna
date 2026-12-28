@@ -1122,7 +1122,7 @@ const terrainMat = () => mat({
     varying vec3 vRel; varying vec3 vN;
     void main(){
       vRel = position - cameraPosition; vN = normal; vB = aB;
-      gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * (viewMatrix * vec4(position, 1.0));
     }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D uHmap, uRockWall, uRockPlain, uGround, uRockMtn, uGrass, uPath;
