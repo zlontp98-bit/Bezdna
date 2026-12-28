@@ -98,6 +98,24 @@ export function buildHands() {
     boll.visible = P.t > PLUCK_AT && P.t < .97;
   }
 
+  // Планер: стойки крыла в кулаках, вверх они уходят за край кадра к крылу
+  const struts = H.map((h, i) => {
+    const g = heldMesh('glider_strut', itemMat);
+    g.position.copy(GRIP); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(i ? -1 : 1, 0, 0)); g.visible = false;
+    h.hand.add(g);
+    return g;
+  });
+  function strutPose(i, s, player) {
+    // кулак на стойке: пальцы вперёд, большой палец вверх; в повороте тянет одну руку к себе
+    const turn = player.gliding.turn, sway = .006 * Math.sin(t * 3.4 + i);
+    _x.set(-.2 * s, .97, -.16).normalize().multiplyScalar(i ? -1 : 1);
+    _y.set(-.25 * s, .1, -1); _y.addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_x, _y);
+    wrot[i].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+    want[i].copy(GRIP).applyQuaternion(wrot[i]).negate();
+    want[i].x += .33 * s; want[i].y += -.13 + sway + .03 * turn * s; want[i].z += -.5 + .05 * turn * s;
+    wcurl[i] = 1; whook[i] = 0; inWorld[i] = false;
+  }
+
   let t = 0, hangT = 0, color = -1, on = false;
   const want = [new THREE.Vector3(), new THREE.Vector3()], wrot = [new THREE.Quaternion(), new THREE.Quaternion()], wcurl = [0, 0], whook = [0, 0];
   const pose = (i, x, y, z, rx, ry, rz, curl) => { want[i].set(x, y, z); wrot[i].setFromEuler(_e.set(rx, ry, rz)); wcurl[i] = curl; whook[i] = 0; inWorld[i] = false; };
@@ -236,6 +254,7 @@ export function buildHands() {
     crossbow: [V(.17, -.235, -.36), V(-.03, 1, 0), V(-.1, .035, -1)],
     flamer: [V(.18, -.24, -.38), V(-.03, 1, 0), V(-.12, .04, -1)],
     molotov: [V(.262, -.17, -.48), V(-.12, .97, -.2), V(-.66, -.02, -.75)],
+    glider: [V(.27, -.19, -.54), V(-.3, .86, -.42), V(-.66, -.1, -.75)],
   };
   const SWINGS = {
     // Кисть при ударе остаётся ниже головки: предплечье всегда приходит снизу, от плеча.
@@ -264,7 +283,7 @@ export function buildHands() {
     spear: [[.2, V(.29, -.15, -.27), V(-.27, .32, -.9), V(-.86, .3, -.3)], [.42, V(.16, -.15, -.72), V(-.2, .22, -.95), V(-.86, .4, -.1)],
       [.55, V(.17, -.16, -.68), V(-.2, .24, -.95), V(-.86, .4, -.1)]],
   };
-  SWINGS.flamer = SWINGS.crossbow;
+  SWINGS.flamer = SWINGS.crossbow; SWINGS.glider = SWINGS.hammer;
   // за спину: через плечо, головкой назад
   const BACK = [V(.3, -.03, -.42), V(.34, .8, .5), V(-.3, .55, -.76)], GONE = [V(.4, .3, .12), V(.25, -.1, .96), V(-.1, .98, .12)];
   const cur = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)];
@@ -315,6 +334,8 @@ export function buildHands() {
         const s = i === 0 ? -1 : 1; // левая / правая
         if (player.ride) {
           vinePose(i, s, player);
+        } else if (player.gliding) {
+          strutPose(i, s, player);
         } else if (player.down && !player.swimming) {
           // шлёп: лапы болтаются перед глазами, машем ими в воздухе
           const a = t * (player.down.kind === 'back' ? 13 : 17) + i * 2.1;
@@ -358,6 +379,7 @@ export function buildHands() {
           }
         }
       }
+      for (const g of struts) g.visible = !!player.gliding;
       // Вещь в руке: стойка, удар, убрать за спину, достать.
       const id = player.drawn, out = id ? ease(player.drawK) : 0;
       if (id) held(id);

@@ -2,7 +2,7 @@ import { STREAMS } from './waterfall.js';
 import { heightAt, waterAt, pathAt } from './terrain.js';
 import { solidObjectAt } from './solids.js';
 import { UW } from './underworld.js';
-import { audible, audioTime, sfx, soundState as S, setLoop, setReverb } from './audio-engine.js';
+import { audible, audioTime, glideSound, sfx, soundState as S, setLoop, setReverb } from './audio-engine.js';
 export {
   initSound,
   soundState,
@@ -134,6 +134,7 @@ export function updateSound(dt, pl, cam, moving, expedition) {
   }
   // После телепорта и полёта не озвучиваем вымышленное падение.
   if (!moving) {
+    glideSound(0);
     previous = null;
     return;
   }
@@ -151,6 +152,9 @@ export function updateSound(dt, pl, cam, moving, expedition) {
     S.waterT = 0;
   }
   Object.assign(previous, { x: p.x, y, z: p.z });
+  // планер: хлопок полотна и ветер, чем быстрее, тем громче
+  if (!!pl.gliding !== !!S.glided) { S.glided = !!pl.gliding; sfx('swing', S.glided ? 0.9 : 0.5); sfx('bag', S.glided ? 0.7 : 0.45); }
+  glideSound(pl.gliding ? Math.min(0.75, Math.hypot(pl.vel.x, pl.vel.y, pl.vel.z) / 22) : 0);
   const step = Math.floor(stride(pl) / Math.PI);
   if (step !== S.phaseStep) {
     S.phaseStep = step;

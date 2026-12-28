@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
 import { Hunters } from './hunter.js';
+import { Pilots } from './pilot.js';
 import { Shovers } from './shover.js';
 import { Perches } from './perch.js';
 import { floorAt, firmFirst, rests, lane } from './sites.js';
@@ -68,7 +69,7 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep',
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion', 'glider']);   // носят с собой
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -619,7 +620,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, glider: 1, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -705,6 +706,7 @@ export class Bots {
       if (yield* this.arm(b)) continue;
       if (yield* this.fish(b)) continue;
       if (yield* this.hunt(b)) continue;
+      if (yield* this.sew(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
       const next = H.pause > now ? null : H.steps.find((s) => !stepDone(this.near(b), s));
@@ -1099,7 +1101,7 @@ export class Bots {
         b.inv.log += got; b.golden = (b.golden || 0) + got;
       }
       a.held = null; b.doing = 'гуляет по ветке';
-      if (ok && (yield* this.trek(b, line.slice(i), true))) { yield* this.wait(2 + this.rnd() * 3); }
+      if (ok && (yield* this.trek(b, line.slice(i), true))) { yield* this.wait(2 + this.rnd() * 3); if (yield* this.soar(b, b.spot.x, b.spot.z)) return; }
       // назад к стволу, где бы ни остановился: с края ветки вниз не лезут
       const near = line.reduce((m, q, k) => (Math.hypot(q[0] - p.x, q[2] - p.z) < Math.hypot(line[m][0] - p.x, line[m][2] - p.z) ? k : m), 0);
       for (let k = 0; k < 3 && b.hp > 0 && !(yield* this.trek(b, line.slice(0, near + 1).reverse(), true)); k++) yield* this.wait(0.5);
@@ -1186,7 +1188,7 @@ export class Bots {
     if (b.hp <= 0) return;
     yield* this.wait(4 + this.rnd() * 5);
     b.doing = 'спускается с гор';
-    for (i--; i >= 0; i--) if (!(yield* leg(pts[i]))) return;   // дальше разберётся сам: пойдёт по делам или домой
+    for (i--; i >= 0; i--) if ((yield* this.soar(b, b.spot.x, b.spot.z)) || !(yield* leg(pts[i]))) return;   // дальше разберётся сам: пойдёт по делам или домой
   }
   // Погиб: полежал, рюкзак остался на месте, очнулся на спальнике (или где придётся) и бежит за рюкзаком
   *fallen(b) {
@@ -1252,6 +1254,7 @@ export class Bots {
       if (b.near) { a.update(DT, still, 0); return; }
       a.web = null;
     }
+    a.hasGlider = b.inv.glider > 0;
     this.shoving(b);
     let inp = a.loose && b.near && !a.grounded && !a.climbing ? this.clutch(b) : b.esc > 0 ? this.escape(b) : b.mind.next().value;
     b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');
@@ -1265,6 +1268,7 @@ export class Bots {
       this.landed(b);
       if (a.fell || a.pos.y < UW.Y0 - 30) { b.hp = 0; a.fell = false; }
     } else { b.frozen = b.esc = 0; this.pose(b, !inp); }
+    if (!b.near && b.doing !== 'летит на планере') a.gliding = null;
     // убитый падает на спину, раненый вздрагивает
     b.lie = b.hp > 0 ? 0 : Math.min(1, (b.lie || 0) + DT * 3);
     if (b.lie || b.flinch) { a.m.rig.rotation.x -= b.lie * 1.5 + b.flinch * 1.6; a.m.rig.position.y += b.lie * 0.2; }
@@ -1313,6 +1317,7 @@ export class Bots {
     b.av.swingT = Math.max(0, b.av.swingT - DT);
     m.armR.rotation.x = b.av.swingT > 0 ? -2.6 * Math.sin((b.av.swingT / SWING) * Math.PI) : m.legL.rotation.x * 0.8;
     m.armL.rotation.z = -0.15; m.armR.rotation.z = 0.15; m.head.rotation.x = m.head.rotation.z = 0;
+    if (b.av.gliding) { m.armL.rotation.set(-2.98, 0, -0.92); m.armR.rotation.set(-2.98, 0, 0.92); m.legL.rotation.x = 0.5; m.legR.rotation.x = 0.62; m.rig.rotation.x = 0.5; m.rig.position.y = 0.17; m.head.rotation.x = -0.42; }
   }
   update(dt) {
     // рядом с игроком бот думает быстрее: он на глазах
@@ -1343,7 +1348,7 @@ export class Bots {
       p.held = b.av.climbing ? null : b.av.held;
       p.pose = [R.position.x, R.position.y, R.position.z, R.rotation.x, R.rotation.y, R.rotation.z,
         m.rig.rotation.x, m.rig.rotation.z, m.rig.position.y, m.armL.rotation.x, m.armL.rotation.z, m.armR.rotation.x, m.armR.rotation.z,
-        m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < SEEN && !b.gone && !b.hidden ? 1 : 0];
+        m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < SEEN && !b.gone && !b.hidden ? 1 : 0, 0, b.av.gliding ? 1 : 0];
     }
   }
   // Чем занят бот и что накопил — для списка серверов
@@ -1370,4 +1375,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Shovers);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Pilots, Shovers);

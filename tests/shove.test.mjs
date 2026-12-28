@@ -94,3 +94,35 @@ test('Кого можно толкнуть: рядом и на стене', () =
   assert.equal(pushes.length, 2);
   s.update(DT, true, Math.PI); assert.equal(s.target, null, 'спиной не толкают');
 });
+
+test('Планер спасает после долгого падения: с крыла снова можно схватиться за стену', () => {
+  const pl = hero(110, -4); pl.hasGlider = true;
+  while (pl.dropped < CATCH.max + 4) step(pl, {});
+  step(pl, { grab: true }); assert.ok(!pl.climbing, 'слишком быстро');
+  step(pl, { jump: true }); assert.ok(pl.gliding);
+  step(pl, {}, 90);                            // крыло гасит скорость
+  assert.ok(pl.dropped < CATCH.free, 'считается упавшим на ' + pl.dropped);
+  for (let i = 0; i < 900 && !pl.climbing && !pl.grounded; i++) step(pl, { my: 1, grab: i % 4 === 0 });
+  assert.ok(pl.climbing && !pl.gliding, 'не схватился'); assert.equal(pl.landHurt, 0); assert.ok(!pl.jerks);
+  // сложил крыло: счёт падения начинается заново
+  const f = hero(110, 10); f.hasGlider = true;
+  step(f, {}, 20); step(f, { jump: true }); step(f, {}, 120); step(f, { jump: true }); assert.ok(!f.gliding);
+  while (f.dropped < CATCH.max + 1 && !f.grounded) step(f, {});
+  assert.ok(!f.grounded && !f.canGrab);
+});
+
+test('Раскрыл планер в последний миг: руки помнят скорость', () => {
+  const pl = hero(110); pl.hasGlider = true;
+  while (pl.dropped < CATCH.max + 14) step(pl, {});
+  step(pl, { jump: true }); assert.ok(pl.gliding);
+  step(pl, { grab: true, my: 1 }); assert.ok(!pl.climbing);
+});
+
+test('Столкнули со стены: планер можно раскрыть, и после него падение забыто', () => {
+  const pl = hanging(80); pl.hasGlider = true;
+  assert.ok(shoved(pl, { pos: { x: 1.5, y: Y + 80, z: -5.6 }, climbing: true }, () => 0));
+  for (let i = 0; i < 90 && !pl.gliding; i++) step(pl, { jump: i % 6 === 0 });
+  assert.ok(pl.gliding && !pl.loose);
+  step(pl, {}, 60);
+  assert.ok(!pl.down); assert.ok(pl.dropped < CATCH.free);
+});

@@ -12,6 +12,7 @@ import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { SWING, PLUCK, PLUCK_AT, SHOVE_T } from './swing.js';
+import { GLIDE, glideStep } from './glider.js';
 export { SWING };
 const _lp = new THREE.Vector3();
 
@@ -180,6 +181,7 @@ export function buildModel(look) {
     b.rotation.set(0.08, 0, id === 'spear' ? -0.5 : -0.62);
     if (id === 'rod') { t.position.y = -0.4; b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
     if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
+    if (id === 'glider') { b.position.set(-0.02, 0.62, -0.38); b.rotation.set(0, 0, 0.95); }
     if (id === 'flamer') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
     b.visible = false;
     rig.add(b);
@@ -192,9 +194,21 @@ export function buildModel(look) {
   rig.add(sack);
   const boll = heldMesh('cotton', M);   // сорванная коробочка в левой руке
   boll.position.set(0, -0.47, 0.03); boll.scale.setScalar(1.4); boll.visible = false; armL.add(boll);
+  // раскрытый планер над головой: крыло держится за корень, а не за раскачку тела
+  const wing = new THREE.Group();
+  wing.add(heldMesh('glider_wing', M), heldMesh('glider_struts', M));
+  wing.visible = false; root.add(wing);
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back, sack, boll };
+  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back, sack, boll, wing };
+}
+
+// крыло планера: k — насколько раскрыто (0…1). Раскрывается от киля к концам
+export function spread(wing, k) {
+  wing.visible = k > 0.02;
+  if (!wing.visible) return;
+  const e = 1 - (1 - k) ** 3;
+  wing.scale.set(0.12 + 0.88 * e, 0.8 + 0.2 * e, 0.45 + 0.55 * e);
 }
 
 // мягкое свечение: точка, всегда повёрнутая к камере, складывается со сценой
@@ -389,6 +403,7 @@ export class Player {
     this.face = null; this.fallTop = this.pos.y; this.fell = false; this.climbing = false; this.climbCd = 0; this.climbPhase = 0; this.slideGrace = 0; this.pushT = 0; this.mantle = null; this.mantleCd = 0; this.climbLean = 0; this.canGrab = false; this.walkable = true;
     this.ride = this.web = null; this.bellGrip = 0;
     this.sail = 0; this.spring = 0; this.jumpBuffer = 0;
+    this.hasGlider = false; this.gliding = null; this.glideK = 0;   // планер в рюкзаке; полёт: { a — курс, turn — крен, t — сколько летим }
     this.loose = this.jolt = null; this.shoveT = 0; this.shoveSide = 1; // столкнули со стены: { y — ниже можно хвататься, nx, nz — от стены }; толкнули, но удержался: { n, at }
     this.swingT = 0; this.drawn = null; this.drawK = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
@@ -1309,6 +1324,23 @@ export class Player {
     this.sliding = false; this.climbing = false; this.face = null; this.mantle = null; this.limp = false;
     if (imp > 2) this.bounceV = Math.min(K.bounceMax, imp * K.bounce);
   }
+  // ---------- планер ----------
+  get flying() { return !this.grounded && !this.climbing && !this.swimming && !this.mantle && !this.ride && !this.web && !this.down; }
+  // под ногами хватает высоты, чтобы раскрыть
+  canGlide() {
+    const p = this.pos;
+    return this.hasGlider && !this.gliding && this.flying && this.airT > GLIDE.jump && Math.max(this.G(p.x, p.z), waterAt(p.x, p.z, p.y)) < p.y - GLIDE.open;
+  }
+  openGlider() { const v = this.vel; this.gliding = { a: Math.hypot(v.x, v.z) > 1.5 ? Math.atan2(v.x, v.z) : this.facing, turn: 0, t: 0 }; this.limp = false; this.loose = null; }
+  // Прыжок в воздухе раскрывает и складывает. true — нажатие потрачено на планер
+  gliderKey(jump) {
+    if (this.gliding && (!this.flying || !this.hasGlider)) this.gliding = null;
+    if (!jump || !this.flying) return false;
+    if (this.gliding) { this.gliding = null; return true; }
+    if (!this.canGlide()) return false;
+    this.openGlider();
+    return true;
+  }
   update(dt, inp, camYaw) {
     this._clk = (this._clk || 0) + dt;
     const p = this.pos, v = this.vel;
@@ -1327,6 +1359,7 @@ export class Player {
     // лежим: ходить и хвататься нельзя; прыжок — встать быстрее
     let downTap = false;
     if (this.down) { downTap = inp.jump || Math.hypot(inp.mx, inp.my) > 0.3; inp = { ...inp, mx: 0, my: 0, jump: false, grab: false, sprint: false }; }
+    if (this.gliderKey(inp.jump)) inp = { ...inp, jump: false };
     // желаемая скорость относительно камеры
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const mx = inp.mx * c - inp.my * s, mz = -inp.mx * s - inp.my * c;
@@ -1412,6 +1445,8 @@ export class Player {
           const k = Math.exp(-dt * (slick ? KNOCK.slimeDrag : d.kind === 'butt' ? 2.5 : 3.5)); v.x *= k; v.z *= k;
         }
       }
+    } else if (this.gliding) {
+      glideStep(v, this.gliding, dt, ml > 0.2 ? Math.atan2(mx, mz) : null, inp.sprint);
     } else {
       // после скольжения полёт долгий (launchT): сопротивление воздуха мало, можно «долететь» до уступа
       // съехали с горки — ещё немного катимся по инерции, а не встаём как вкопанные
@@ -1419,7 +1454,7 @@ export class Player {
       const k = Math.min(1, dt * (this.grounded ? (this.slideOut > 0 ? 1.6 : 11) : this.launchT > 0 ? 0.45 : 2.5));
       v.x += (mx * top + fp.x - v.x) * k; v.z += (mz * top + fp.z - v.z) * k;
     }
-    if (!this.grounded) v.y -= fp.down * 9 * dt; // струя прижимает вниз
+    if (!this.grounded && !this.gliding) v.y -= fp.down * 9 * dt; // струя прижимает вниз
     // прыгать можно только с ровного: по крутой стене прыжками не забраться
     // со склона нельзя прыгнуть, чтобы не забираться по стене прыжками; с жёлоба-плиты — можно (длинный прыжок)
     if (this.grounded) this.walkable = !this.sliding || this.onSlab;
@@ -1437,6 +1472,7 @@ export class Player {
     this.pushOutOfWalls();
     this.collide();
     const moved = Math.hypot(p.x - px0, p.z - pz0) / Math.max(dt, 1e-3);
+    if (this.gliding && moved < vPre * 0.8) { v.x = (p.x - px0) / dt; v.z = (p.z - pz0) / dt; }   // задел скалу — скорость теряется
     // забежали в лужу слизи — ноги уезжают, шлёп на попу, катимся дальше по инерции
     if (!this.down && this.grounded && !this.sliding && moved > KNOCK.slimeRun && this.slime && this.slime.at(p.x, p.y, p.z)) {
       this.knock('butt'); this.down.slip = true; this.bounceV = 2.5; v.x *= 1.15; v.z *= 1.15;
@@ -1457,7 +1493,8 @@ export class Player {
       if (this.sliding && this.launchT <= 0) this.launchT = 1.1; // сорвались со скольжения — летим по инерции
       this.launchT = Math.max(0, this.launchT - dt);
       this.airT += dt;
-      v.y -= GRAV * dt;
+      if (this.gliding) this.fallTop = Math.min(this.fallTop, p.y + v.y * v.y / (2 * GRAV));   // раскрыл у самой земли — бьёт та скорость, что осталась
+      else v.y -= GRAV * dt;
       if (this.sail && v.y < -4) {
         v.y = Math.min(-4, v.y + dt * 68);
         // Урон отражает оставшуюся скорость. Позднее раскрытие не отменяет удар.
@@ -1556,6 +1593,7 @@ export class Player {
     this.canGrab = !this.ride && !this.web && !this.climbing && this.climbCd <= 0 && (!!this.findWall() || !!this.findFace(Math.sin(this.facing), Math.cos(this.facing)) || this.edgeAhead());
     this.N(p.x, p.z, this.n, 0.35);
 
+    if (this.gliding && !this.flying) this.gliding = null;
     if (!this.climbing) this.manualHold = false;
     if (this.grounded && !wasGr && !this.swimming) { const drop = this.fallTop - p.y; if (drop > FALL_SAFE) this.landHurt += (drop - FALL_SAFE) * FALL_HP; }
     if (this.grounded || this.climbing || this.swimming || this.mantle) this.fallTop = p.y;
@@ -1598,7 +1636,7 @@ export class Player {
     const prevSpeed = this.speed;
     this.speed += (sp - this.speed) * Math.min(1, dt * 10);
     // смотрим туда, куда ведёт стик (а не туда, куда несёт скорость), а при съезде — вниз по склону
-    const want = this.climbing || this.ride || this.web || this.down ? null : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
+    const want = this.climbing || this.ride || this.web || this.down ? null : this.gliding ? this.gliding.a : this.sliding ? this.slideDir : ml > 0.05 ? Math.atan2(mx, mz) : null;
     if (want !== null) {
       let d = want - this.facing;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -1625,6 +1663,7 @@ export class Player {
     this.viewPos.y += RIDE_LIFT * this.rideK;
     m.root.position.copy(this.viewPos);
     m.root.rotation.y = this.facing;
+    this.wingStep(dt);
     const rig = m.rig;
     rig.position.z = 0;
     // для камеры от первого лица: насколько лежим (взгляд вверх, глаза у земли) и насколько сидим на попе
@@ -1663,6 +1702,15 @@ export class Player {
       rig.position.set(1.64 * Math.sin(lean), 1.64 * (1 - Math.cos(lean)), -.12);
       rig.scale.set(1,1,1);
       m.head.rotation.set(-.05, 0, .04 * k);
+    } else if (this.gliding) {
+      // висим под крылом: руки на стойках, ноги отстают и болтаются
+      const k = Math.sin(t * 3.4), turn = this.gliding.turn;
+      m.armL.rotation.set(-2.98 - 0.04 * k, 0, -0.92); m.armR.rotation.set(-2.98 + 0.04 * k, 0, 0.92);
+      m.legL.rotation.x = 0.5 + 0.16 * k; m.legR.rotation.x = 0.62 - 0.16 * k;
+      rig.rotation.set(0.5 + 0.03 * k, 0, 0.12 * turn);
+      rig.position.set(0, 0.17 + 0.015 * k, -0.22); rig.scale.set(1, 1, 1);
+      m.head.rotation.set(-0.42, 0, -0.1 * turn);
+      this.waddle = 0;
     } else if (D && !this.swimming) {
       // ---- шлёп: лежим лапками кверху (или сидим на попе), барахтаемся, встаём ----
       const back = D.kind === 'back', fl = 1 - upS;
@@ -1783,7 +1831,7 @@ export class Player {
 
     // смена позы (плыл → выпрыгнул, шёл → съехал, повис → залез…) — не рывком за кадр, а плавно за ~0.2 с:
     // от того, что было на экране, к новой позе
-    const pose = this.web ? 'W' : this.ride ? 'V' : D && !this.swimming ? 'D' : this.swimming ? 'S' : this.climbing ? 'C' : slideVis ? 'L' : grVis ? 'G' : 'A';
+    const pose = this.web ? 'W' : this.ride ? 'V' : this.gliding ? 'P' : D && !this.swimming ? 'D' : this.swimming ? 'S' : this.climbing ? 'C' : slideVis ? 'L' : grVis ? 'G' : 'A';
     const PV = this._pv || (this._pv = { from: new Float32Array(POSE_N), cur: new Float32Array(POSE_N), t: 1, has: false });
     if (PV.has && pose !== this.pose) { PV.from.set(PV.cur); PV.t = 0; }
     this.pose = pose;
@@ -1925,12 +1973,21 @@ export class Player {
     this.climbing = false; this.face = null; this.mantle = null; this.sliding = false;
     this.fallTop = p.y; this.fell = false; this.landHurt = 0;
     this.down = this.loose = this.jolt = null; this.bounceV = 0; this.limp = false;
-    this.ride = this.web = null; // не висим на лиане рощи после полёта
+    this.ride = this.web = this.gliding = null; // не висим на лиане рощи после полёта
   }
 
+  // Крыло раскрывается и складывается за треть секунды, в повороте кренится вместе с героем
+  wingStep(dt) {
+    const g = this.gliding, m = this.m;
+    this.glideK = Math.max(0, Math.min(1, this.glideK + (g ? dt / 0.35 : -dt / 0.25)));
+    this.bank = (this.bank || 0) + ((g ? -g.turn * GLIDE.bank : 0) - (this.bank || 0)) * Math.min(1, dt * 9);
+    if (Math.abs(this.bank) < 1e-3) this.bank = 0;
+    m.root.rotation.z = this.bank;
+    spread(m.wing, this.glideK);
+  }
   // Что в руке на самом деле. Руки заняты или вещь сменили: сначала убираем старую, потом достаём новую.
   stowStep(dt) {
-    const busy = this.web || this.ride || this.climbing || this.mantle || this.swimming || this.down;
+    const busy = this.web || this.ride || this.climbing || this.mantle || this.swimming || this.down || this.gliding;
     const want = busy ? null : this.held;
     if (this.drawn !== want) {
       this.drawK -= dt / STOW;
@@ -1947,7 +2004,7 @@ export class Player {
     if (P.t >= 1) this.pluck = null;
   }
   respawn() {
-    this.pluck = null; this.ride = this.web = null; this.bellGrip = this.launchT = 0;
+    this.pluck = null; this.ride = this.web = this.gliding = null; this.bellGrip = this.launchT = 0;
     this.pos.copy(this.safe);
     this.viewPos.copy(this.pos);
     this.airT = this.safeT = this.jumpBuffer = this.climbCd = this.mantleCd = this.sail = this.spring = 0;
