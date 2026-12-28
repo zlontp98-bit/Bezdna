@@ -7,7 +7,7 @@ import * as B from '../game/src/build/engine.js';
 // и хватается у закрытого дома при разной частоте кадров. Рядом стоят сундуки (они выталкивают героя)
 globalThis.location ??= { search: '', hash: '' };
 globalThis.Image ??= class {};
-const { pieceSolids } = await import('../game/src/base.js');
+const { Base, pieceSolids } = await import('../game/src/base.js');
 const { Player } = await import('../game/src/player.js');
 const { addBox, removeSolid, wallBetween } = await import('../game/src/solids.js');
 
@@ -91,4 +91,27 @@ test('Через открытую дверь проходят наружу и в
     for (const s of solids) removeSolid(s);
     assert.ok(ok, `${out ? 'наружу' : 'внутрь'}: фундамент ${h}, сверху ${up}, сбоку ${off}, поворот ${turn}`);
   }
+});
+
+// Дом из сохранения: Долина готовится после загрузки, преграды ставятся заново. Сломанная стена не должна оставить невидимую копию
+test('Стену старого дома взорвали: на её месте пусто, открытая дверь пропускает', async () => {
+  const { UW } = await import('../game/src/underworld.js');
+  const was = UW.ready, y = -400, at = (id, t, x, more = {}) => ({ id, t, g: 1, x, y, z: 0, r: 0, by: 'bot', ...more });
+  const b = Object.assign(Object.create(Base.prototype), {
+    pieces: new Map(), solids: new Map(), geo: new Map(), dirtyOf: new Set(), dirty: true, loadedValley: false, alarmAt: 0,
+    env: { ground: () => y - 1 }, world: { me: 'я' }, player: { pos: new THREE.Vector3(500, 0, 500) }, rebuild() { throw new Error('дальше не нужно'); },
+  });
+  for (const p of [at('w', 'wall', 200), at('d', 'doorway', 210, { door: { open: false } })]) b.pieces.set(p.id, p);
+  const shut = (x) => !!wallBetween(x, y, -1, x, y, 1);
+  UW.ready = true;
+  try {
+    b.reground();
+    assert.throws(() => b.update(0.016), /дальше не нужно/);   // первый кадр после подготовки Долины
+    b.reground();
+    assert.ok(shut(200) && shut(210));
+    b.onEvent({ type: 'bChanged', by: 'bot', piece: at('d', 'doorway', 210, { door: { open: true } }) });
+    b.onEvent({ type: 'bRemoved', by: 'bot', ids: ['w'], broke: 'body' });
+    assert.equal(shut(200), false, 'на месте стены осталась невидимая преграда');
+    assert.equal(shut(210), false, 'в открытой двери осталась невидимая преграда');
+  } finally { UW.ready = was; for (const id of [...b.solids.keys()]) b.dropSolids(id); }
 });
