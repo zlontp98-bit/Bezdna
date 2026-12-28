@@ -155,13 +155,30 @@
   #bag h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .75; font-weight: 700; }
   #bagCells { display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
   #bag .cell[hidden] { display: none; }
+  /* «На тебе»: броня, рюкзак и общая защита — слева от ячеек */
+  .bagRow { display: flex; gap: 10px; align-items: flex-start; }
+  #bagWear { display: grid; grid-template-columns: repeat(2, 52px); gap: 6px; padding-right: 10px; border-right: 1px solid rgba(255,255,255,.18); }
+  #bagWear .cell { background: rgba(255,214,140,.16); border-color: rgba(255,214,140,.5); }
+  #bagWear .cell.bare { background: rgba(0,0,0,.16); border: 2px dashed rgba(255,255,255,.24); }
+  #bagWear .cell.bare img { filter: grayscale(1) brightness(1.7); opacity: .3; }
+  #bagWear .cell.pick { border-color: #fff; background: rgba(255,255,255,.3); }
+  #bagWear .guard { display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 13px; font-weight: 800; color: #ffdfa0; }
+  #bagWear .guard svg { width: 20px; height: 20px; fill: rgba(255,214,140,.25); stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+  #bag.big #bagWear { grid-template-columns: repeat(2, 44px); }
+  /* узкий экран: «На тебе» — строкой над ячейками */
+  @media (max-width: 480px) and (min-height: 471px) {
+    .bagRow { flex-direction: column; }
+    #bag #bagWear { grid-template-columns: repeat(6, 1fr); width: 100%; box-sizing: border-box; padding: 0 0 10px; border-right: 0; border-bottom: 1px solid rgba(255,255,255,.18); }
+    #bag #bagWear .cell { width: auto; height: 44px; } #bag #bagWear .cell .ic img { width: 32px; height: 32px; }
+  }
   /* надет рюкзак: ячеек вдвое больше, подсказка уступает им место */
   #bag.big #bagCells { grid-template-columns: repeat(6, 44px); }
   #bag.big .cell { width: 44px; height: 44px; }
   #bag.big .cell .ic img { width: 34px; height: 34px; }
   #bag.big .tip { display: none; }
-  @media (max-height: 470px) { #hud #bag.big #bagCells { grid-template-columns: repeat(8, 44px); } }
   #bag .tip { margin-top: 8px; font-size: 11px; opacity: .7; max-width: 230px; }
+  @media (max-height: 470px) { #bag .tip { max-width: 420px; font-size: 10px; margin-top: 6px; } }
+  @media (max-height: 470px) { #hud #bag.big #bagCells { grid-template-columns: repeat(8, 44px); } }
   /* выбранный предмет в рюкзаке: название и кнопки встают на место заголовка, рюкзак не меняет размер */
   #bag h3 { height: 32px; display: flex; align-items: center; }
   #bag.picked h3 { visibility: hidden; }
@@ -184,12 +201,13 @@
     font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   #bagAct button[hidden] { display: none; }
   #bagAct .btns .eatOne.bad { border-color: #c8f04a; background: rgba(120,140,20,.4); }
+  #bagAct .wearIt { border-color: #e0ad55; background: rgba(224,173,85,.3); }
   #bagAct .eatOne { border-color: #7fbf5a; background: rgba(110,180,80,.32); }
   #bagAct .dropAll { border-color: #c9573f; background: rgba(201,87,63,.28); min-width: 96px; justify-content: center; }
   /* узкий рюкзак (4 столбца): у «Выбросить» остаётся только значок корзины */
   @media (min-height: 471px) { #bagAct .dropAll { min-width: 40px; } #bagAct .dropAll span { display: none; } #bagAct .sel { min-width: 64px; } #bagAct button { padding: 0 8px; } }
   #bagAct svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  @media (max-height: 470px) { .cell { width: 44px; height: 44px; } .cell .ic { font-size: 22px; } .cell .ic img { width: 34px; height: 34px; } #bagCells { grid-template-columns: repeat(6, 44px); } #bagBtn { height: 44px; } #bag { bottom: max(92px, calc(env(safe-area-inset-bottom) + 88px)); } }
+  @media (max-height: 470px) { .cell { width: 44px; height: 44px; } .cell .ic { font-size: 22px; } .cell .ic img { width: 34px; height: 34px; } #bagCells { grid-template-columns: repeat(6, 44px); } #bagWear { grid-template-columns: repeat(2, 44px); } #bagBtn { height: 44px; } #bag { bottom: max(92px, calc(env(safe-area-inset-bottom) + 88px)); } }
   #toast { position: absolute; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 108px)); transform: translate(-50%, 8px); padding: 6px 14px; border-radius: 12px;
     font-size: 15px; font-weight: 800; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; white-space: nowrap; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -371,8 +389,8 @@
   </div>
   <div id="bag" class="glass">
     <h3>Инвентарь</h3>
-    <div id="bagCells"></div>
-    <div class="tip">Перетащи предмет в другую ячейку. Вытащи за рюкзак — ляжет на землю. Коснись — узнаешь, что это. Инструмент от касания сразу в руке</div>
+    <div class="bagRow"><div id="bagWear" aria-label="На тебе"></div><div id="bagCells"></div></div>
+    <div class="tip">Перетащи предмет в другую ячейку. Вытащи за рюкзак — ляжет на землю. Коснись — узнаешь, что это. Слева то, что на тебе. Инструмент от касания сразу в руке</div>
   </div>
   <div id="msg" class="glass">Глубже пока не пройти — этот слой ещё не открыт</div>
   <div id="stick"><div id="knob"></div><div id="runLock"><svg viewBox="0 0 24 24"><path class="open" d="M8 11V7a4 4 0 017.6-1.7"/><path class="shut" d="M8 11V7a4 4 0 018 0v4"/><rect x="5" y="11" width="14" height="9" rx="2"/></svg></div></div>

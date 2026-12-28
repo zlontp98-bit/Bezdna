@@ -79,6 +79,11 @@ export const RULES = {
     molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 }, study: true },
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 40, gear: 2, dust: 20 }, study: true },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
+    // кожаная броня: добыча с охоты и хлопок на подкладку. Простая, изучать не нужно
+    hide_helmet: { name: 'Кожаный шлем', cat: 'armor', cost: { hide: 3, bone: 4 } },
+    hide_jacket: { name: 'Кожаная куртка', cat: 'armor', cost: { hide: 6, cotton: 10 } },
+    hide_pants: { name: 'Кожаные штаны', cat: 'armor', cost: { hide: 4, cotton: 10 } },
+    hide_boots: { name: 'Кожаные ботинки', cat: 'armor', cost: { hide: 3, bone: 2 } },
     spyglass: { name: 'Подзорная труба', cat: 'tool', cost: { log: 2, metal: 10, dust: 5 }, study: true },
     rod:     { name: 'Удочка', cat: 'tool', cost: { log: 2, web: 4 }, study: true },
     // планер: рама из дерева и костей, крыло из шкур

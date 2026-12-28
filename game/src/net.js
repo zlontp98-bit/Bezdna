@@ -208,9 +208,9 @@ export class Coop {
     if (!p) return;
     if (m.t === 'ev') W.fromGuest(p.id, m.ev);
     else if (m.t === 'pos') {
-      p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v;
+      p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0;
       this.onPose(p);
-      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v }, cid);
+      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v, w: m.w }, cid);
     } else if (m.t === 'hit') this.judge(p.id, String(m.to), String(m.h || ''));
     else if (m.t === 'push') this.judgePush(p.id, String(m.to));
     else if (m.t === 'bolt') { this.seeBolt(m); this.broadcast(m, cid); }
@@ -267,7 +267,7 @@ export class Coop {
     else if (m.t === 'roster') this.setRoster(m.roster);
     else if (m.t === 'pos') {
       const p = this.peers.get(m.id);
-      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; this.onPose(p); }
+      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0; this.onPose(p); }
     } else if (m.t === 'pvp') {
       this.pvp = !!m.on; this.onPvp();
       this.onToast(m.on ? '⚔️ Хозяин включил драки между игроками' : '🕊️ Хозяин выключил драки между игроками');
@@ -325,6 +325,7 @@ export class Coop {
     if (this.posT > 0) return;
     this.posT = POS_MS;
     const msg = { t: 'pos', p: this.myPose(), h: this.player.held || null, e: inside ? 1 : 0 };
+    if (this.player.worn) msg.w = this.player.worn;   // броня и рюкзак
     // здоровье видно соседям, только пока ранен и драки включены
     const hp = this.pvp && this.hp ? Math.round(this.hp()) : 100;
     if (hp < 100) msg.v = hp;

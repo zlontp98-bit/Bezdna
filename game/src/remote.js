@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { buildModel, spread } from './player.js';
 import { inSight } from './solids.js';
+import { wearModel } from './armor-view.js';
 
 const _v = new THREE.Vector3(), _head = new THREE.Vector3();
 const NAME_FAR = 15;    // имя видно только вблизи, м от нашего героя; последние метры плавно гаснет
@@ -71,6 +72,7 @@ export class RemotePlayers {
       m.legL.rotation.x = c[13]; m.legR.rotation.x = c[14];
       m.head.rotation.x = c[15]; m.head.rotation.z = c[16];
       for (const t in m.tools) m.tools[t].visible = p.held === t && !P[19];
+      wearModel(m, p.wear & ~1); m.sack.visible = !!(p.wear & 1);   // броня и рюкзак
       r.wing = Math.max(0, Math.min(1, (r.wing || 0) + (P[19] ? dt / 0.35 : -dt / 0.25)));   // планер раскрыт
       spread(m.wing, r.wing);
       m.rig.position.z = -0.22 * r.wing;   // руки попадают на стойки, как у самого летящего (player.js)

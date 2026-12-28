@@ -13,6 +13,7 @@ import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { SWING, PLUCK, PLUCK_AT, SHOVE_T } from './swing.js';
 import { GLIDE, glideStep } from './glider.js';
+import { wearModel } from './armor-view.js';
 export { SWING };
 const _lp = new THREE.Vector3();
 
@@ -387,7 +388,8 @@ export class Player {
     this.safe = this.pos.clone(); this.free = this.pos.clone(); this.home = this.pos.clone();
     this.safeT = 0; this.airT = 0; this.phase = 0; this.gait = 0; this.rideK = 0; this.speed = 0; this.landT = 0; this.crouch = false; this.crouchK = 0;
     this.scene = scene;
-    this.look = { color: SKIN_COLORS[0], armor: false }; // броня появится вместе с крафтом
+    this.look = { color: SKIN_COLORS[0], armor: false }; 
+    this.worn = 0; // что надето (wearCode в armor.js), задаёт main.js
     this.m = buildModel(this.look);
     scene.add(this.m.root);
     this.swimming = false; this.swimT = 0; this.sliding = false;
@@ -1857,6 +1859,7 @@ export class Player {
     { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
     for (const k in m.back) { m.back[k].visible = this.held === k && !m.tools[k].visible; m.back[k].position.z = this.sack ? -0.6 : -0.36; }
     m.sack.visible = !!this.sack;
+    wearModel(m, this.worn & ~1);
     if (this.shoveT > 0) {
       // толчок: ладони к груди и резко вперёд; на стене — одной рукой, второй держимся
       this.shoveT = Math.max(0, this.shoveT - dt);

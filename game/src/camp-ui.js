@@ -168,7 +168,7 @@ export class CampUI {
         <div class="cards">${rows.map((r) => `<button data-id="${r.what}" aria-pressed="${row === r}" class="${r.can ? 'ready' : ''}">${r.icon}<span>${r.name}</span></button>`).join('')}</div>
         <div class="detail">
           <div class="product">${row.icon}<div><h3>${fixing ? 'Ремонт кирки' : row.name}</h3>
-            <span>${fixing ? 'Прочность ' + hp + ' / ' + PICK_MAX : 'С собой · ' + this.inv.count(id)}</span></div></div>
+            <span>${fixing ? 'Прочность ' + hp + ' / ' + PICK_MAX : this.inv.wearing.includes(id) ? 'Уже на тебе' : 'С собой · ' + this.inv.count(id)}</span></div></div>
           <p>${fixing ? 'Верни кирке полную прочность. Каждый удар по камню или кристаллу тратит одно деление.' : ITEMS[item].tip}</p>
           <div class="sub">Материалы <span>${this.inv.free ? 'Бесплатно' : 'Есть / нужно'}</span></div>
           ${Object.entries(this.inv.price(cost))

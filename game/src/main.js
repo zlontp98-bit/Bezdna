@@ -59,6 +59,7 @@ import { Starter } from './starter.js';
 import { Base } from './base.js';
 import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
+import { wearCode } from './armor.js';
 import { GameMap } from './map.js';
 import { Footsteps } from './footsteps.js';
 import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
@@ -293,8 +294,9 @@ async function build() {
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
   inv = new Inventory(store);
   vitals = new Vitals(store, player);
+  vitals.guard = () => inv.guard;   // надетая броня
   if (!guestWelcome && store.get('bezdna.admin', '')) setAdmin(true);
-  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot), drop: tossItem });
+  bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), wearEl: $('bagWear'), say: toast, bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot), drop: tossItem });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
   if (guestWelcome) coop.attachGuest(world, guestWelcome); // гость: мир хозяина вместо своего
@@ -1080,7 +1082,7 @@ function frame(now) {
   const inp = input.poll();
   inp.lookX /= scope.zoom; inp.lookY /= scope.zoom;   // в трубу поворачиваемся плавнее во столько же раз
   player.held = inv.held ? inv.held.id : null;
-  player.sack = inv.pack;
+  player.sack = inv.pack; player.worn = wearCode(inv.wearing);
   player.hasGlider = !creative.on && inv.count('glider') > 0;
   if (creative.on) player.gliding = null;
   if (creative.on || falling) { hold.cancel(); drawHold(null); }
