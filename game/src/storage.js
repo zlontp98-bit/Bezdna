@@ -3,11 +3,13 @@
 //   игра → { type: 'camp', op: 'place' | 'put' | 'take' | 'move' | 'bed' | 'fire' | 'fold', … }
 //   мир  → { type: 'camp', op, by, obj, gone?, got?, back?, why? }
 // got и back кладёт к себе тот, кто просил (survival.js): рюкзак у каждого свой.
+import { SPOTS } from './armor.js';
 import { BAG, EXTRA, HOT, ITEMS, PICK_MAX, moveStack, moveCell } from './inventory.js';
 import { cooks, edible } from './meat.js';
 import { privileged, heartAt } from './build/engine.js';
 
-export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal', DROP = 'drop', SACK = 'backpack';
+const WEAR = Object.keys(SPOTS).length;   // надетое тоже ложится в рюкзак на месте гибели
+export const BOX = 'stash', BED = 'bedroll', PACK = 'lostpack', BENCH = 'bench', COAL = 'coal', ORE = 'iron_ore', METAL = 'metal', DROP = 'drop';
 // Выброшенное лежит на земле, взять может любой. Через DROP_MS пропадает; у одного игрока лежит не больше MAX_DROPS
 export const DROP_MS = 5 * 60000, MAX_DROPS = 40;
 // Где горит дерево: сколько ячеек и за сколько мс сгорает одно бревно
@@ -118,7 +120,7 @@ export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
     if (q.who) obj.who = String(q.who).slice(0, 16);
     if (q.kind === PACK) {
       if (!Array.isArray(q.slots)) return null;
-      obj.slots = Array.from({ length: Math.min(HOT + BAG + EXTRA + 1, Math.max(HOT + BAG, q.slots.length)) }, (_, i) => cleanItem(q.slots[i]));
+      obj.slots = Array.from({ length: Math.min(HOT + BAG + EXTRA + WEAR, Math.max(HOT + BAG, q.slots.length)) }, (_, i) => cleanItem(q.slots[i]));
       if (!obj.slots.some(Boolean)) return null;
       obj.active = q.active | 0;
       obj.area = String(q.area || '').slice(0, 40);

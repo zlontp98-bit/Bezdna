@@ -4,6 +4,7 @@ import { SWING, PLUCK_AT, SHOVE_T } from './swing.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
+import { ARMOR, wearIds } from './armor.js';
 import { buildHand, GRIP_Y, GRIP_Z } from './hand-mesh.js';
 
 // Руки героя от первого лица. Рисуются отдельным проходом после всего мира (своя сцена, буфер глубины
@@ -55,7 +56,7 @@ export function buildHands() {
   hs.add(root);
   const H = [buildHand(mat, mat, -1), buildHand(mat, mat, 1)], REACH = 0.76, BEND = 1.0;
   // стальной наруч — только если герой в броне
-  for (const h of H) { h.sleeve.add(h.steel = heldMesh('cuff', itemMat)); h.hook = 0;
+  for (const h of H) { h.sleeve.add(h.steel = heldMesh('cuff', itemMat), h.hide = heldMesh('hide_sleeve', itemMat)); h.hook = 0;
     // тень ладони на камне: без неё рука висит перед стеной, а не держится за неё
     h.shade = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.4), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uA: { value: 0 } },
@@ -330,6 +331,7 @@ export function buildHands() {
       if (!player.climbing) lock[0] = lock[1] = null;
       if (player.look.color !== color) { color = player.look.color; mat.uniforms.uTint.value.set(color); }
       H[0].steel.visible = H[1].steel.visible = !!player.look.armor;
+      H[0].hide.visible = H[1].hide.visible = wearIds(player.worn).some((id) => ARMOR[id].spot === 'body');
       for (let i = 0; i < 2; i++) {
         const s = i === 0 ? -1 : 1; // левая / правая
         if (player.ride) {

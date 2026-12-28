@@ -6,6 +6,7 @@ import { ST } from './player.js';
 import { sfx } from './sound.js';
 import { FISH_FOOD, addFx, boost, stepFx, total } from './fish.js';
 import { MEAT_FOOD } from './meat.js';
+import { GUARDED } from './armor.js';
 
 export const HP = {
   max: 100,
@@ -36,11 +37,13 @@ export class Vitals {
     if (v > 0 && v <= HP.max) this.hp = v;
     this.ui();
   }
+  guard() { return 0; } // какую долю удара снимает броня: main.js подставляет надетое
   get dead() { return this.hp <= 0; }
 
-  // урон; why — откуда (для звука): 'fall' | 'sting' | 'fog'
+  // урон; why — откуда: по нему выбирают звук и решают, спасает ли броня (GUARDED в armor.js)
   hurt(n, why) {
     if (this.god || n <= 0 || this.hp <= 0) return;
+    if (GUARDED.has(why)) n *= 1 - this.guard();
     this.hp = Math.max(0, this.hp - n); this.calm = 0;
     this.flash = Math.min(1, this.flash + (why === 'fog' || why === 'fire' ? n / 25 : 0.4 + n / 60));
     if (this.ouchT <= 0 && this.hp > 0) { sfx('ouch', Math.min(1, 0.5 + n / 40)); this.ouchT = why === 'fog' || why === 'fire' ? 0.6 : 0.15; }

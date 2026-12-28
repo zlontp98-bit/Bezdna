@@ -3,7 +3,7 @@ import { ITEMS, iconHtml, iconInline } from './inventory.js';
 import { RULES } from './world.js';
 
 // Разделы окна крафта. Раздел без рецептов не показываем.
-export const CATS = { weapon: 'Оружие', tool: 'Инструменты', camp: 'Лагерь', build: 'Дом', food: 'Еда', parts: 'Материалы' };
+export const CATS = { weapon: 'Оружие', armor: 'Броня', tool: 'Инструменты', camp: 'Лагерь', build: 'Дом', food: 'Еда', parts: 'Материалы' };
 
 // Простые рецепты открыты всем, сложные (study) сперва изучают.
 export class Crafting {
@@ -29,7 +29,7 @@ export class Crafting {
       if (ev.type === 'crafted') {
         if (!inv.craft(ev.what, ev.cost, RULES.recipes[ev.what].n)) { toast('Не удалось создать предмет. Проверь ресурсы и свободное место'); return; }
         sfx('craft');
-        toast(`${RULES.recipes[ev.what].name} — готово!${ITEMS[ev.what].tool ? ' Коснись слота, чтобы взять в руку' : ''}`);
+        toast(`${RULES.recipes[ev.what].name} — готово!${ITEMS[ev.what].tool ? ' Коснись слота, чтобы взять в руку' : inv.wearing.includes(ev.what) ? ' Уже на тебе' : ''}`);
         if (this.onChange) this.onChange();
       }
     });

@@ -23,7 +23,7 @@ test('Админ изучает и создаёт любую вещь без р�
   for (const id of Object.keys(RULES.recipes)) {
     g.inv.slots.fill(null);
     g.craft.make(id);
-    assert.ok(id === 'backpack' ? g.inv.pack : g.inv.count(id) > 0, id);
+    assert.ok(g.inv.owns(id), id);
   }
 });
 

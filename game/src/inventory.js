@@ -7,6 +7,7 @@ import { sfx } from './audio-engine.js';
 import { bindDrag } from './drag.js';
 import { FISH_ITEMS, boostTip } from './fish.js';
 import { MEAT_ITEMS } from './meat.js';
+import { ARMOR_ITEMS, PACK_ID, SPOTS, guardOf, spotOf } from './armor.js';
 export const ITEMS = {
   bedroll: { name:'Спальник', icon:'🛏️', max:5, tool:true, art:'svg', tip:'Разложи на жилой поляне у луча или на полу дома. У каждого спальника своё имя и минута отдыха после возрождения.' },
   stash: { name:'Сундук', icon:'📦', max:5, tool:true, art:'svg', tip:'Установи на поляне у луча или в доме. В 12 ячейках можно оставить припасы перед вылазкой.' },
@@ -37,7 +38,8 @@ export const ITEMS = {
   bellfruit: { name: 'Звоногруша', icon: '🍐', max: 5, tool: true, art: 'svg', tip: 'Выбери плод и нажми кнопку действия. Хват не расходует выносливость 8 секунд' },
   pickaxe:{ name: 'Кирка',   icon: '⛏️', max: 1, tool: true, tip: 'Добывает камень из больших валунов: возьми в руку и подойди' },
   charge: { name: 'Взрывчатка', icon: '💣', max: 5, tool: true, art: 'svg', tip: 'Положи под стену или дверь и отбеги на 6 метров: взрыв через 6 секунд. Дерево ломает один заряд, камень — два, железо — четыре' },
-  backpack: { name: 'Рюкзак', icon: '🎒', max: 1, art: 'svg', tip: 'Сам надевается на спину и даёт ещё 12 ячеек. Если погибнешь, останется вместе с вещами' },
+  backpack: { name: 'Рюкзак', icon: '🎒', max: 1, art: 'svg', tip: 'Надевается на спину и даёт ещё 12 ячеек. Если погибнешь, останется вместе с вещами' },
+  ...ARMOR_ITEMS,  // кожаная броня
   hammer: { name: 'Молоток', icon: '🔨', max: 1, tool: true, tip: 'Строй дом на полянах в 80–145 м от луча. Возьми в руку и выбери деталь' },
   fiber: { name:'Лунное волокно', icon:'🌿', max: 1000, art:'svg', tip:'Собирай зелёные пучки на тропах. Из волокна плетут верёвки и паруса' },
   pollen: { name:'Звёздная пыльца', icon:'🌸', max:20, art:'svg', tip:'Цветы в Перевёрнутом лесу и долине луча' },
@@ -154,8 +156,10 @@ export class Inventory {
   constructor(store) {
     this.store = store;
     this.slots = new Array(HOT + BAG).fill(null); // { id, n } | null
+    this.worn = {};  // броня на герое: место → id (рюкзак виден по числу ячеек, см. pack)
+    this.off = {};   // места, откуда игрок снял вещь сам: пока она лежит в ячейке, не надеваем обратно
     this.active = 0;
-    this.pick = -1; // выбранная ячейка
+    this.pick = -1; // выбранная ячейка или место на теле ('head', 'back'…)
     this.open = false;
     this.onChange = null;
     this.free = false; // режим админа: материалы, Глуб и ключи не нужны и не тратятся
@@ -177,6 +181,10 @@ export class Inventory {
           if (s.id === 'pickaxe' && Number.isInteger(s.hp)) slot.hp = Math.min(PICK_MAX, Math.max(0,s.hp));
           return slot;
         });
+        for (const k in SPOTS) {
+          if (k !== 'back' && spotOf(d.worn?.[k]) === k) this.worn[k] = d.worn[k];
+          if (d.off?.[k]) this.off[k] = true;
+        }
         this.camp = d.camp;
         this.active = Math.min(HOT - 1, Math.max(0, d.active | 0));
         // топор появился позже: тем, кто уже играл, выдаём его один раз
@@ -188,18 +196,80 @@ export class Inventory {
     this.slots[0] = { id: 'axe', n: 1 };
     this.store.set('bezdna.axe', '1');
   }
-  save() { this.store.set('bezdna.inv', JSON.stringify({ slots: this.slots, active: this.active, camp: this.camp })); }
+  save() { this.store.set('bezdna.inv', JSON.stringify({ slots: this.slots, worn: this.worn, off: this.off, active: this.active, camp: this.camp })); }
   // Рюкзак за спиной: ячеек больше, сам он ячейку не занимает
   get pack() { return this.slots.length > HOT + BAG; }
-  wear() {
-    if (this.pack) return false;
-    this.slots.push(...Array(EXTRA).fill(null));
+  // Что надето на место k: id или null
+  wornAt(k) { return k === 'back' ? (this.pack ? PACK_ID : null) : this.worn[k] || null; }
+  get wearing() { return Object.keys(SPOTS).map((k) => this.wornAt(k)).filter(Boolean); }
+  get guard() { return guardOf(this.wearing); }
+  owns(id) { return this.count(id) > 0 || this.wearing.includes(id); }
+  // Наденется ли вещь сразу, как попадёт в руки: место свободно, и игрок не раздевался нарочно
+  wants(id) { const k = spotOf(id); return !!k && !this.wornAt(k) && !this.off[k]; }
+  wear(id = PACK_ID) {
+    const k = spotOf(id);
+    if (!k || this.wornAt(k)) return false;
+    if (k === 'back') this.slots.push(...Array(EXTRA).fill(null));
+    else this.worn[k] = id;
+    delete this.off[k];
     return true;
   }
-  // рюкзак попал в ячейку, а спина свободна — надеваем
+  // рюкзак или броня попали в ячейку, а место свободно — надеваем
   dress() {
-    const i = this.pack ? -1 : this.slots.findIndex((s) => s?.id === 'backpack');
-    if (i >= 0) { this.slots[i] = null; this.wear(); }
+    for (const k in SPOTS) {
+      if (this.wornAt(k)) continue;
+      const i = this.slots.findIndex((s) => s && spotOf(s.id) === k);
+      if (i < 0) delete this.off[k];
+      else if (!this.off[k]) { const { id } = this.slots[i]; this.slots[i] = null; this.wear(id); }
+    }
+  }
+  // Надеть вещь из ячейки i. Место занято — вещи меняются
+  equip(i) {
+    const s = this.slots[i], k = s && spotOf(s.id), old = k && this.wornAt(k);
+    if (!k || old === PACK_ID) return false;
+    this.slots[i] = null;
+    if (old) { this.worn[k] = null; this.slots[i] = { id: old, n: 1 }; }
+    this.wear(s.id);
+    this.pick = -1;
+    this.changed();
+    return true;
+  }
+  // Ячейки без рюкзака: его вещи и сам он (keep) переезжают в карманы. null — не помещаются
+  packless(keep, to = -1) {
+    const slots = this.slots.slice(0, HOT + BAG).map((s) => s && { ...s });
+    const rest = this.slots.slice(HOT + BAG).filter(Boolean).map((s) => ({ ...s }));
+    if (keep && !moveStack([{ id: PACK_ID, n: 1 }], 0, slots, to < slots.length ? to : -1)) return null;
+    for (let i = 0; i < rest.length; i++) {
+      moveStack(rest, i, slots);
+      if (rest[i]) return null;
+    }
+    return slots;
+  }
+  // Снять вещь с места k: keep — в сумку (в ячейку to, если она пуста), иначе её забирает вызвавший
+  takeOff(k, to = -1, keep = true) {
+    const id = this.wornAt(k);
+    if (!id) return false;
+    if (k === 'back') {
+      const slots = this.packless(keep, to);
+      if (!slots) return false;
+      this.slots = slots;
+    } else {
+      const at = to >= 0 && !this.slots[to] ? to : this.slots.indexOf(null);
+      if (keep && at < 0) return false;
+      if (keep) this.slots[at] = { id, n: 1 };
+      this.worn[k] = null;
+    }
+    if (keep) this.off[k] = true;
+    this.pick = -1;
+    this.changed();
+    return true;
+  }
+  // Погиб: всё с тела и из ячеек. Рюкзак и броня идут после обычных ячеек
+  empty() {
+    const all = [...this.slots, ...this.wearing.map((id) => ({ id, n: 1 }))];
+    this.slots = Array(HOT + BAG).fill(null);
+    this.worn = {}; this.off = {};
+    return all;
   }
   changed() { this.dress(); this.save(); if (this.onChange) this.onChange(); if (this.onCraft) this.onCraft(); }
 
@@ -220,7 +290,7 @@ export class Inventory {
   pay(cost) { return this.exchange(this.price(cost), {}); }
   // Расход может освободить место для результата даже в полном рюкзаке.
   planCraft(id, cost, n = 1) {
-    if ((ITEMS[id].max === 1 && this.count(id)) || (id === 'backpack' && this.pack)) return { have: true };
+    if (ITEMS[id].max === 1 && this.owns(id)) return { have: true };
     return this.planExchange(this.price(cost), { [id]: n });
   }
   planExchange(cost, reward) {
@@ -294,6 +364,11 @@ export class Inventory {
   }
   // Касание ячейки выбирает предмет. Переносят его перетаскиванием.
   tap(i) {
+    if (SPOTS[i]) {   // место на теле
+      this.pick = this.wornAt(i) && i !== this.pick ? i : -1;
+      this.changed();
+      return;
+    }
     // рюкзак закрыт: касание слота только выбирает его (раньше оно ещё и «брало» предмет
     // для переноса, и следующее касание меняло слоты местами вместо выбора)
     if (!this.open) {
@@ -353,8 +428,8 @@ export function onTap(el, fn) {
 }
 
 export function bindInventoryUI(inv, ui) {
-  const { hotEl, bagEl, bagBtn, bagPanel, nameEl } = ui;
-  const cells = [];
+  const { hotEl, bagEl, wearEl, bagBtn, bagPanel, nameEl } = ui;
+  const cells = [], body = [];   // ячейки сумки и места на теле
   const mk = (i, parent) => {
     const b = document.createElement('button');
     b.className = 'cell';
@@ -366,12 +441,27 @@ export function bindInventoryUI(inv, ui) {
   };
   for (let i = 0; i < HOT; i++) mk(i, hotEl);
   for (let i = HOT; i < HOT + BAG + EXTRA; i++) mk(i, bagEl);
+  // «На тебе»: броня и рюкзак. В пустом месте — бледный рисунок того, что сюда надевают
+  const GHOST = { head: 'hide_helmet', back: PACK_ID, body: 'hide_jacket', legs: 'hide_pants', feet: 'hide_boots' };
+  for (const k of ['head', 'back', 'body', 'legs', 'feet']) {
+    mk(k, wearEl);
+    const c = cells[k];
+    c._k = k; c.classList.add('spot'); c.dataset.spot = k;
+    body.push(c);
+  }
+  const guardEl = document.createElement('div');
+  guardEl.className = 'guard';
+  guardEl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 2.6v5.6c0 4.6-3 7.9-7.5 9.8-4.5-1.9-7.5-5.2-7.5-9.8V5.6z"/></svg><b></b>';
+  guardEl.title = 'Защита';
+  wearEl.insertBefore(guardEl, cells.legs);
+  const guardN = guardEl.querySelector('b');
 
   // панель выбранного предмета: что это и как его выбросить
   const actEl = document.createElement('div');
   actEl.id = 'bagAct';
   actEl.innerHTML = '<div class="sel"><b></b><span></span></div><div class="btns">'
     + '<button type="button" class="eatOne">Съесть</button>'
+    + '<button type="button" class="wearIt"></button>'
     + '<button type="button" class="dropOne">−1</button>'
     + '<button type="button" class="dropAll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg><span>Выбросить</span></button>'
     + '</div>';
@@ -382,8 +472,24 @@ export function bindInventoryUI(inv, ui) {
   const eatOne = actEl.querySelector('.eatOne');
   onTap(eatOne, () => { const p = inv.pick >= 0 ? inv.slots[inv.pick] : null; if (p && ui.eat) ui.eat(p.id, inv.pick); });
 
+  // надеть и снять
+  const tight = () => ui.say?.('Освободи место в сумке');
+  const takeOff = (k, to) => { if (inv.takeOff(k, to)) sfx('bag'); else tight(); };
+  const equip = (i) => { if (inv.equip(i)) sfx('equip', .73); };
+  const wearIt = actEl.querySelector('.wearIt');
+  onTap(wearIt, () => { const p = inv.pick; if (SPOTS[p]) takeOff(p); else if (p >= 0) equip(p); });
+
   // выбросить на землю: ui.drop кладёт вещь рядом с героем и отвечает, вышло ли
   const throwOut = (i, n = Infinity) => {
+    if (SPOTS[i]) {   // прямо с тела; рюкзак — только если вещи поместятся без него
+      const id = inv.wornAt(i);
+      if (!id) return;
+      if (i === 'back' && !inv.packless(false)) { tight(); return; }
+      if (ui.drop && !ui.drop({ id, n: 1 })) return;
+      sfx('bag');
+      inv.takeOff(i, -1, false);
+      return;
+    }
     const s = inv.slots[i];
     if (!s || (ui.drop && !ui.drop({ ...s, n: Math.min(n, s.n) }))) return;
     sfx('bag');
@@ -392,12 +498,17 @@ export function bindInventoryUI(inv, ui) {
   onTap(dropOne, () => throwOut(inv.pick, 1));
   onTap(dropAll, () => throwOut(inv.pick));
 
-  const cellNo = (c) => cells.indexOf(c);
+  const cellNo = (c) => c._k || cells.indexOf(c);
   bindDrag({
-    areas: [hotEl, bagEl], host: bagPanel.parentNode,
-    cells: () => cells,
-    item: (c) => (inv.open ? inv.slots[cellNo(c)] : null),
-    drop: (a, b) => { sfx('equip', .73); inv.move(cellNo(a), cellNo(b)); },
+    areas: [hotEl, bagEl, wearEl], host: bagPanel.parentNode,
+    cells: () => [...cells, ...body],
+    item: (c) => (!inv.open ? null : !c._k ? inv.slots[cellNo(c)] : inv.wornAt(c._k) && { id: inv.wornAt(c._k), n: 1 }),
+    can: (a, b) => !b._k || (!a._k && spotOf(inv.slots[cellNo(a)]?.id) === b._k && inv.wornAt(b._k) !== PACK_ID),
+    drop: (a, b) => {
+      if (b._k) equip(cellNo(a));
+      else if (a._k) takeOff(a._k, cellNo(b));
+      else { sfx('equip', .73); inv.move(cellNo(a), cellNo(b)); }
+    },
     zones: () => [bagPanel, hotEl.closest('#hotbar') || hotEl],
     toss: (c) => throwOut(cellNo(c)),
   });
@@ -415,12 +526,21 @@ export function bindInventoryUI(inv, ui) {
       if (c._a !== act) { c._a = act; c.classList.toggle('active', act); }
       if (c._p !== pk) { c._p = pk; c.classList.toggle('pick', pk); }
     });
+    for (const c of body) {
+      const id = inv.wornAt(c._k), look = id || '-' + GHOST[c._k], pk = c._k === inv.pick;
+      if (c._id !== look) {
+        c._id = look; c._ic.innerHTML = iconHtml(id || GHOST[c._k]);
+        c.classList.toggle('bare', !id); c.title = SPOTS[c._k] + (id ? ': ' + ITEMS[id].name : '');
+      }
+      if (c._p !== pk) { c._p = pk; c.classList.toggle('pick', pk); }
+    }
+    { const t = Math.round(inv.guard * 100) + '%'; if (guardN.textContent !== t) guardN.textContent = t; }
     const h = inv.held;
     nameEl.textContent = h?.id === 'pickaxe' ? (durability(h) ? 'Кирка · '+durability(h)+'/'+PICK_MAX : 'Сломана · ремонт в крафте') : h ? ITEMS[h.id].name : '';
     bagPanel.classList.toggle('show', inv.open);
     bagBtn.classList.toggle('on', inv.open);
 
-    const p = inv.pick >= 0 ? inv.slots[inv.pick] : null;
+    const worn = SPOTS[inv.pick] && inv.wornAt(inv.pick), p = worn ? { id: worn, n: 1 } : inv.pick >= 0 ? inv.slots[inv.pick] : null;
     actEl.classList.toggle('show', !!p);
     bagPanel.classList.toggle('picked', !!p);
     if (p) {
@@ -428,6 +548,8 @@ export function bindInventoryUI(inv, ui) {
       selName.textContent = p.n > 1 ? `${it.name} ×${p.n}` : it.name;
       selTip.textContent = p.id === 'pickaxe' ? 'Прочность '+durability(p)+'/'+PICK_MAX+' · ремонт в крафте' : it.tip || '';
       dropOne.hidden = p.n < 2;
+      wearIt.hidden = !spotOf(p.id);
+      if (!wearIt.hidden) wearIt.textContent = worn ? 'Снять' : 'Надеть';
       eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
       { const bad = ui.food?.[p.id]?.fx?.[0] < 0, t = bad ? '☠ Съесть' : ui.food?.[p.id]?.drink ? 'Выпить' : 'Съесть'; if (eatOne.textContent !== t) eatOne.textContent = t; eatOne.classList.toggle('bad', bad); }   // сырая ядовитая рыба
       dropTxt.textContent = p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места

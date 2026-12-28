@@ -6,6 +6,7 @@ export const SKILLS = {
   door: 'work', bars: 'work', lock: 'work', heart: 'work',
   rod: 'fish',     // нитки берут с комков паутины у дороги и с убитых пауков
   glider: 'sew',   // шьют из добычи с охоты и слетают с гор и больших деревьев (pilot.js)
+  hide_helmet: 'tailor', hide_jacket: 'tailor', hide_pants: 'tailor', hide_boots: 'tailor',   // шьют из добычи с охоты и носят (tailor.js)
   bench: null,     // сложные вещи изучают дома без верстака (learn)
   campfire: null,  // уголь ботам не нужен, рыбу жарят дома (fry)
   axe: null, pickaxe: null, hammer: null,   // инструменты у ботов есть всегда

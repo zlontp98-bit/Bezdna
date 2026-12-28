@@ -457,6 +457,41 @@ const BUILD = {
     for (let i = 0; i < 4; i++) m.add(new THREE.CylinderGeometry(0.032, 0.032, 0.011, 18), M4(0.006 * sin(i * 2), 0.007 + i * 0.012, 0.005 * cos(i * 3)), i % 2 ? rgb(0x3fa7a0) : rgb(0x6fd8c8), { gloss: 0.9 });
   },
   cuff: (m) => m.tube(-0.17, -0.045, 8, 18, (t) => 0.046 - 0.006 * t + (t < 0.12 || t > 0.88 ? 0.004 : 0), (t) => (t < 0.12 || t > 0.88 ? STEEL[2] : STEEL[1]), { flat: 1, gloss: 0.9 }),
+  // рукав кожаной куртки с меховой опушкой — на руках от первого лица
+  hide_sleeve(m) {
+    m.tube(-0.34, -0.075, 14, 22, (t) => 0.063 - 0.008 * t + 0.0025 * sin(t * 26), (t, a) => mix(rgb(0x7a4826), rgb(0xa96a3a), 0.5 + 0.5 * sin(t * 13 + sin(a * 2))), { flat: 1 });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = 0.0165 + 0.004 * hash(i); m.add(new THREE.SphereGeometry(r, 9, 7), M4(Math.cos(a) * 0.056, -0.075 + 0.006 * hash(i + 9), sin(a) * 0.056), mix(rgb(0xd8c09a), rgb(0xf6e9cf), hash(i + 3))); }
+  },
+  // кожаная броня в руке и на земле
+  hide_helmet(m) {
+    const k = (y, i) => mix(rgb(0x7a4826), rgb(0xa96a3a), 0.3 + 0.6 * hash(i));
+    m.add(new THREE.SphereGeometry(1, 18, 9, 0, TAU, 0, PI / 2), M4(0, 0.02, 0, 0.07, 0.065, 0.066), k);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; m.add(new THREE.SphereGeometry(0.0115, 8, 6), M4(Math.cos(a) * 0.069, 0.02, sin(a) * 0.065), rgb(0xf0dfbf)); }
+    for (const s of [-1, 1]) m.add(new THREE.ConeGeometry(0.0115, 0.062, 9), M4(s * 0.07, 0.082, 0, 1, 1, 1, 0, 0, -s * 0.5), rgb(0xf3ead2), { gloss: 0.4 });
+  },
+  hide_jacket(m) {
+    const k = (y, i) => mix(rgb(0x7a4826), rgb(0xa96a3a), 0.3 + 0.6 * hash(i));
+    m.add(new THREE.SphereGeometry(1, 18, 12), M4(0, 0.062, 0, 0.056, 0.064, 0.036), k);
+    for (const s of [-1, 1]) m.add(new THREE.CapsuleGeometry(0.0165, 0.062, 4, 10), M4(s * 0.061, 0.066, 0, 1, 1, 1, 0, 0, s * 0.42), k);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; m.add(new THREE.SphereGeometry(0.0115, 8, 6), M4(Math.cos(a) * 0.031, 0.12, sin(a) * 0.022), rgb(0xf0dfbf)); }
+    for (const y of [0.04, 0.066, 0.092]) box(m, 0, y, 0.036, 0.021, 0.006, 0.006, rgb(0xf3ead2));
+  },
+  hide_pants(m) {
+    const k = (y, i) => mix(rgb(0x573018), rgb(0x86522c), 0.3 + 0.6 * hash(i));
+    for (const s of [-1, 1]) { m.add(new THREE.CylinderGeometry(0.0265, 0.021, 0.095, 14), M4(s * 0.027, 0.048, 0, 1, 1, 1, 0, 0, s * 0.09), k); box(m, s * 0.029, 0.045, 0.0245, 0.022, 0.024, 0.005, rgb(0xc48a52)); }
+    m.add(new THREE.CylinderGeometry(0.047, 0.05, 0.036, 18), M4(0, 0.103, 0, 1, 1, 0.62), k);
+    m.add(new THREE.CylinderGeometry(0.05, 0.05, 0.012, 18), M4(0, 0.124, 0, 1, 1, 0.64), rgb(0x3f2616));
+    box(m, 0, 0.124, 0.032, 0.016, 0.014, 0.005, rgb(0xf3ead2));
+  },
+  hide_boots(m) {
+    const k = (y, i) => mix(rgb(0x7a4826), rgb(0xa96a3a), 0.3 + 0.6 * hash(i));
+    for (const s of [-1, 1]) {
+      m.add(new THREE.CylinderGeometry(0.0225, 0.0235, 0.06, 14), M4(s * 0.03, 0.052, -0.012), k);
+      m.add(new THREE.SphereGeometry(1, 14, 9), M4(s * 0.03, 0.02, 0.01, 0.0265, 0.0205, 0.046), k);
+      box(m, s * 0.03, 0.005, 0.009, 0.05, 0.01, 0.09, rgb(0x3f2616));
+      for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; m.add(new THREE.SphereGeometry(0.0095, 8, 6), M4(s * 0.03 + Math.cos(a) * 0.0225, 0.083, -0.012 + sin(a) * 0.0225), rgb(0xf0dfbf)); }
+    }
+  },
   ration(m) {
     box(m, 0, 0.032, 0, 0.105, 0.062, 0.075, rgb(0xd9b98a)); box(m, 0, 0.033, 0, 0.018, 0.068, 0.081, rgb(0xb5483a)); box(m, 0, 0.033, 0, 0.111, 0.068, 0.016, rgb(0xb5483a));
   },

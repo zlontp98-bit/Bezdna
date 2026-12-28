@@ -5,6 +5,8 @@ import * as THREE from '../../vendor/three.min.js';
 import { Fishers, KEEP_FISH } from './fisher.js';
 import { Hunters } from './hunter.js';
 import { Pilots } from './pilot.js';
+import { Tailors } from './tailor.js';
+import { ARMOR } from '../armor.js';
 import { Shovers } from './shover.js';
 import { Perches } from './perch.js';
 import { floorAt, firmFirst, rests, lane } from './sites.js';
@@ -69,7 +71,8 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep',
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion', 'glider']);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion', 'glider', ...Object.keys(ARMOR)]);   // носят с собой
+const DRESSED = Object.fromEntries(Object.keys(ARMOR).map((id) => [id, 1]));   // броня всегда на себе
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
 
 // Поляны под дома: ровно, внутри зоны стройки, рядом лес, поодаль от места прибытия и друг от друга
@@ -620,7 +623,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, glider: 1, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, glider: 1, ...DRESSED, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -670,7 +673,8 @@ export class Bots {
   drop(b) {
     this.empty(b, false);
     const p = b.av.pos, slots = [];
-    for (const id in b.inv) for (let n = b.inv[id]; n > 0 && Object.hasOwn(ITEMS, id) && slots.length < HOT + BAG; n -= ITEMS[id].max) slots.push({ id, n: Math.min(n, ITEMS[id].max) });
+    // оружие и броня ложатся первыми: ячеек всего 16
+    for (const id of Object.keys(b.inv).sort((x, y) => KEEP.has(y) - KEEP.has(x))) for (let n = b.inv[id]; n > 0 && Object.hasOwn(ITEMS, id) && slots.length < HOT + BAG; n -= ITEMS[id].max) slots.push({ id, n: Math.min(n, ITEMS[id].max) });
     const y = this.groundUnder(p);
     b.inv = { log: 0, stone: 0 };
     if (!slots.length || !(y > UW.Y0 - 30)) return;
@@ -706,6 +710,7 @@ export class Bots {
       if (yield* this.arm(b)) continue;
       if (yield* this.fish(b)) continue;
       if (yield* this.hunt(b)) continue;
+      if (yield* this.tailor(b)) continue;
       if (yield* this.sew(b)) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.brew(b))) continue;
       if (b.T.raid && this.raids && this.indoors(b).ok && (yield* this.cook(b))) continue;
@@ -1346,6 +1351,7 @@ export class Bots {
       if (!p) this.peers.set(b.id, p = { id: b.id, name: (b.clan ? `[${b.clan}] ` : '') + b.name + ' · бот', color: b.color, e: 0, pose: [] });
       p.hp = b.barT > 0 ? b.hp : undefined;
       p.held = b.av.climbing ? null : b.av.held;
+      p.wear = this.wears(b);
       p.pose = [R.position.x, R.position.y, R.position.z, R.rotation.x, R.rotation.y, R.rotation.z,
         m.rig.rotation.x, m.rig.rotation.z, m.rig.position.y, m.armL.rotation.x, m.armL.rotation.z, m.armR.rotation.x, m.armR.rotation.z,
         m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < SEEN && !b.gone && !b.hidden ? 1 : 0, 0, b.av.gliding ? 1 : 0];
@@ -1375,4 +1381,4 @@ export class Bots {
     this.world.saveNow();
   }
 }
-Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Pilots, Shovers);
+Object.assign(Bots.prototype, Fights, Raids, Beds, Archers, Fishers, Hunters, Perches, Pilots, Tailors, Shovers);

@@ -126,3 +126,23 @@ test('Бот шьёт планер из шкур и костей, но спер�
   run(b, bots.sew(b), 10, eye); assert.equal(b.inv.glider, 1); assert.equal(b.inv.hide, 0);
   assert.equal(run(b, bots.sew(b), 5, eye).out, false);
 });
+
+test('Боты шьют броню: рейдер сразу, мирный после планера; она смягчает удар, видна и выпадает', () => {
+  const { bots, run, player } = crew(), b = bots.list.find((q) => q.T.raid), calm = bots.list.find((q) => !q.T.raid);
+  bots.indoors = () => ({ ok: true });
+  const sew = (q) => run(q, bots.tailor(q), 10, () => player.pos.set(q.av.pos.x + 90, q.av.pos.y, q.av.pos.z)).out;
+  const need = { hide: 16, cotton: 20, bone: 6 }, ids = ['hide_jacket', 'hide_helmet', 'hide_pants', 'hide_boots'];
+  assert.equal(sew(b), false);
+  Object.assign(b.inv, need); Object.assign(calm.inv, need);
+  assert.equal(sew(calm), false);
+  calm.inv.glider = 1; sew(calm); assert.equal(calm.inv.hide_jacket, 1);
+  for (const id of ids) { sew(b); assert.equal(b.inv[id], 1, id); }
+  assert.deepEqual([b.inv.hide, b.inv.cotton, b.inv.bone, sew(b)], [0, 0, 0, false]);
+  bots.show(); assert.equal(bots.peers.get(b.id).wear, 30);
+  b.hp = 100; bots.wound(b, 20, bots.hero); assert.ok(Math.abs(b.hp - 86) < 1e-6);
+  b.hp = 100; bots.wound(b, 20, bots.hero, true); assert.equal(b.hp, 80);
+  bots.place(b, b.spot.x + 12, uwGround(b.spot.x + 12, b.spot.z), b.spot.z); bots.drop(b);
+  const left = bots.pack(b).slots.map((s) => s?.id);
+  for (const id of ids) assert.ok(left.includes(id), id);
+  assert.equal(bots.armorOf(b), 0);
+});
