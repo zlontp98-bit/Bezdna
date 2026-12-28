@@ -104,7 +104,7 @@ const spiderMaterial = () => mat({
         }
         vec4 wp = modelMatrix * vec4(p, 1.0); vW = wp.xyz; vN = normalize(mat3(modelMatrix) * n);
       }
-      gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+      gl_Position = projectionMatrix * (viewMatrix * vec4(vW, 1.0));
     }`,
   fragmentShader: /* glsl */ `
     uniform vec3 uTint; uniform float uHit, uK, uRage;
@@ -191,7 +191,7 @@ const webShader = (extra = {}) => mat({
       vU = uv; vA = aW; vY = position.y;
       vec4 wp = mm * vec4(position, 1.0);
       vW = wp.xyz; vN = normalize(mat3(mm) * normal);
-      gl_Position = projectionMatrix * viewMatrix * wp;
+      gl_Position = projectionMatrix * (viewMatrix * wp);
     }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tNet, tFelt; uniform float uWrap;

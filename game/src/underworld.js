@@ -350,7 +350,7 @@ function uwMaterial(kind) {
   if (kind === 'ceil') return mat({
     vertexShader: /* glsl */ `
       varying vec3 vW; varying vec3 vL;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = uwLight(normalize(normal), w.xyz, 0.6); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = uwLight(normalize(normal), w.xyz, 0.6); gl_Position = projectionMatrix * (viewMatrix * w); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D uRockMtn; varying vec3 vW; varying vec3 vL;
       void main(){ gl_FragColor = vec4(applyFog(texture2D(uRockMtn, vW.xz / 14.0).rgb * vec3(0.32,0.34,0.33) * vL, vW), 1.0); }`,
@@ -362,7 +362,7 @@ function uwMaterial(kind) {
       void main(){
         vC = color; vB = 0.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
         ${leaf ? 'vG = color; vSh = mix(0.5, 1.0, uwShade(w.xz));' : 'vG = uwGrass(w.xz); vSh = uwShade(w.xz); vB = vnoise(w.xz * 0.06 + w.y * 0.09);'}
-        gl_Position = projectionMatrix * viewMatrix * w; }`,
+        gl_Position = projectionMatrix * (viewMatrix * w); }`,
     fragmentShader: leaf ? /* glsl */ `
       varying vec3 vC; varying vec3 vW; varying float vSh;
       void main(){ gl_FragColor = vec4(applyFog(vC * uwLight(vec3(0.0, 1.0, 0.0), vW, vSh), vW), 1.0); }` : /* glsl */ `

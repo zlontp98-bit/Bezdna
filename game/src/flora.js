@@ -108,7 +108,9 @@ function buildProp(defines = {}) {
         if (aFx.z == 3.0 || aFx.z > 5.5) vL = vec3(uv, position.y); // развёртка вдоль каждой ветки
         vec3 probe = vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5);
         vSh = uwIn(wp.xyz) ? mix(0.65, 1.0, uwShade(wp.xz)) : shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        // Скобки важны во всех шейдерах: иначе видеокарта сперва перемножает матрицы, глубина теряет сантиметры
+        // (мир далеко от нуля), и вблизи камеры с near 5 см сквозь доски мигает тёмная серединка.
+        gl_Position = projectionMatrix * (viewMatrix * wp);
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vSh; varying float vGlow; varying float vStone; varying vec3 vL; varying float vProp;
@@ -770,7 +772,7 @@ const GRASS_VS = /* glsl */ `
       float k = hm.g * fade * step(e, uExt-1.0);
     #endif
     // травинки там, где травы нет, и за кадром не считаем вовсе — это большая часть ковра
-    vec4 cb = projectionMatrix * viewMatrix * vec4(base.x, hm.r + 0.5, base.y, 1.0);
+    vec4 cb = projectionMatrix * (viewMatrix * vec4(base.x, hm.r + 0.5, base.y, 1.0));
     float lim = cb.w * 1.15 + 1.5;
     if (k < 0.03 || cb.w < -1.5 || abs(cb.x) > lim || abs(cb.y) > lim) {
       gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
@@ -831,7 +833,7 @@ const GRASS_VS = /* glsl */ `
     #else
       vSh = shadowAt(base);
     #endif
-    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));
   }`;
 const GRASS_FS = /* glsl */ `
   varying vec3 vW; varying vec3 vC; varying float vSh;
