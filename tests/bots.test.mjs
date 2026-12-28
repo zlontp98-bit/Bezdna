@@ -569,6 +569,75 @@ test('Большие деревья: бот лезет по коре в обхо
   assert.deepEqual(falls, []);
 });
 
+test('Толчки: сорванный бот разбивается, победа за тем, кто столкнул; обиженный бот сталкивает игрока со стены', async () => {
+  const { shoved, Shover } = await import('../game/src/shove.js'), { groundAt, solidAt } = await import('../game/src/solids.js');
+  const g = game(SERVERS[1].cast), bots = g.start(), pl = g.player, by = (n) => bots.list.find((b) => b.name === n), said = [];
+  bots.say = (t) => said.push(t);
+  for (const b of bots.list) { b.truce = 1e15; b.pickAt = 1e15; b.gone = true; }
+  // точки на стволе большого дерева, где можно повиснуть
+  const t = grove.trees[0], hangAt = (h, k0 = 0) => {
+    for (let k = k0; k < k0 + 60; k++) {
+      const a = k / 60 * Math.PI * 2, y = t.y + h;
+      for (let r = 12; r > 0.5; r -= 0.1) {
+        const x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r;
+        if (!solidAt(x - Math.cos(a) * 0.4, y + 0.9, z - Math.sin(a) * 0.4, 0, true)) continue;
+        return [x, y, z, a];
+      }
+    }
+  };
+  const hang = (av, h, k) => {
+    for (let n = k; n < k + 60; n++) {
+      const [x, y, z, a] = hangAt(h, n);
+      if (groundAt(x, z, y) > y || y - groundAt(x, z, y) < h - 3) continue;
+      av.pos.set(x, y, z); av.vel.set(0, 0, 0); av.grounded = false; av.airT = 1; av.fallTop = y; av.climbCd = 0; av.down = av.mantle = av.loose = null; av.st = 100; av.swimming = false; av.facing = Math.atan2(-Math.cos(a), -Math.sin(a));
+      if (av.grabFace(-Math.cos(a), -Math.sin(a), 0.3)) return n;
+    }
+    assert.fail('негде повиснуть');
+  };
+  const quiet = (b) => { b.gone = b.hidden = false; b.hp = 100; b.near = true; bots.quit(b, (function* () { while (b.hp > 0) yield { mx: 0, my: 0, jump: false, grab: false, sprint: false, yaw: 0 }; })()); };
+  // игрок висит рядом и толкает
+  const a = by('Уголёк');
+  quiet(a); const k = hang(a.av, 30, 0);
+  pl.pos.copy(a.av.pos); pl.pos.y -= 1; pl.pos.x += 0.3; pl.climbing = true; pl.st = 100; pl.swimming = pl.grounded = false;
+  bots.rnd = () => 0.99;                         // удержится, а схватиться на лету не сможет
+  const s = new Shover({ player: pl, foes: bots });
+  const push = () => { for (let i = 0; i < 30; i++) s.update(1 / 30, i === 0, 0); };
+  push();
+  assert.ok(a.av.climbing && a.av.st < 90 && pl.st < 90, 'удержался, но оба устали');
+  assert.match(said.at(-1), /удержался/);
+  bots.rnd = () => 0; s.cd = 0; push();          // теперь сорвётся
+  assert.ok(!a.av.climbing && a.av.loose); assert.match(said.at(-1), /сорвался/);
+  a.deft = false; a.inv.log = 9;
+  pl.climbing = false;
+  g.live(bots, 4);
+  assert.ok(a.hp <= 0, 'упал с 30 м');
+  assert.equal(a.killer, null); assert.ok(/ты/.test(a.doing), a.doing);
+  assert.equal(bots.pack(a).slots.find((q) => q?.id === 'log').n, 9);
+  // обиженный бот толкает игрока
+  a.gone = true;
+  const c = by('Кремень'); quiet(c);
+  hang(pl, 30, k); bots.hero.hp = () => 100;
+  c.av.pos.copy(pl.pos); c.av.pos.y -= 0.6; c.av.climbing = true; c.av.st = 100; c.grudge = g.world.now() + 1e6;
+  bots.rnd = () => 0.15;
+  assert.ok(bots.reaches(c, bots.hero));
+  c.hp = 40; assert.equal(bots.jostle(c), false, 'раненый не лезет в драку'); c.hp = 100;
+  c.T = { ...c.T, clumsy: 0 };
+  assert.ok(bots.jostle(c));
+  for (let i = 0; i < 15; i++) bots.shoving(c);
+  assert.ok(!pl.climbing && pl.loose, 'не столкнул'); assert.match(said.at(-1), /столкнул тебя/);
+  // сорванный ловкий бот успевает схватиться обратно
+  pl.pos.x += 25; pl.pos.y = t.y + 45;
+  const caught = [];
+  for (const h of [25, 35, 45, 55, 65]) {
+    quiet(c); hang(c.av, h, k); c.av.loose = null;
+    assert.ok(shoved(c.av, { pos: pl.pos }, () => 0)); c.deft = true;
+    const y0 = c.av.pos.y;
+    for (let i = 0; i < 90 && !c.av.climbing && !c.av.grounded; i++) g.live(bots, 1 / 30);
+    if (c.av.climbing) caught.push(y0 - c.av.pos.y);   // остальные упали на ветку или корень
+  }
+  assert.ok(caught.length >= 2 && caught.every((d) => d > 5 && d < 17), 'пролетел ' + caught);
+});
+
 test('Дома в горах и на деревьях: дом встаёт целиком, к нему есть дорога, после перезахода он на месте', () => {
   for (const [seed, server] of [[3, 0], [4, 1], [5, 2]]) {
     const g = game(SERVERS[server].cast), bots = g.start({ giants: grove.trees, rnd: seeded(seed) });
