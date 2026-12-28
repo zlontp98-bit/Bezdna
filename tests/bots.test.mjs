@@ -230,7 +230,8 @@ test('Бот складывает в сундук и берёт обратно, 
   const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), b = bots.list[0];
   for (let k = 0; k < 90 && !bots.boxes(b).length; k++) g.live(bots, 60);
   assert.ok(bots.boxes(b).length, 'сундука нет');
-  const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; if (it.next().done) return; } assert.fail('не дошёл'); };
+  // физику героя здесь никто не крутит, поэтому бот идёт как вдали от игрока
+  const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; b.near = false; if (it.next().done) return; } assert.fail('не дошёл'); };
   b.inv = { log: 30, stone: 9, glub: 7 };
   const was = ['log', 'stone', 'glub'].map((id) => bots.total(b, id));
   run(bots.stash(b, { log: 5 }));
