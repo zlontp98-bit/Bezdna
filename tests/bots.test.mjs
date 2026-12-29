@@ -17,6 +17,7 @@ const { Bots } = await import('../game/src/bots/bots.js');
 const { env } = await import('../game/src/bots/sites.js');
 const { PLANS, houseSteps, stepCost, stepDone, findPiece, entry } = await import('../game/src/bots/house.js');
 const B = await import('../game/src/build/engine.js');
+const U = await import('../game/src/build/upkeep.js');
 const { SERVERS, worldStorage, openServer, untilWipe, currentServer } = await import('../game/src/servers.js');
 
 buildUnderworld(new T.Scene());
@@ -672,4 +673,28 @@ test('Старое сохранение: в горы и на дерево сос
   assert.ok(bots.total(b, 'log') + bots.total(b, 'stone') > 0);
   bots.save();
   assert.deepEqual(g.start({ giants: grove.trees }).bases.map((H) => H.spot), bots.bases.map((H) => H.spot));
+});
+
+test('Боты носят запас в Сердце, и их дома не рушатся', () => {
+  const g = game(SERVERS[0].cast), bots = g.start();
+  let lost = 0;
+  g.world.on((ev) => { if (ev.type === 'bRemoved' && ev.rot) lost += ev.ids.length; });
+  for (let k = 0; k < 150 * 30; k++) { g.live(bots, 2); g.world.send({ type: 'tick' }); }
+  const all = g.world.auth.base.pieces, hearts = all.filter((p) => p.t === 'heart');
+  assert.ok(hearts.length >= bots.bases.length - 1, 'Сердец: ' + hearts.length);
+  const rot = all.filter((p) => p.rot).length, fed = bots.list.reduce((s, b) => s + (b.fed || 0), 0);
+  assert.ok(fed >= hearts.length, 'носили раз: ' + fed);
+  assert.equal(lost, 0, 'рассыпалось деталей: ' + lost);
+  assert.ok(rot < all.length * 0.1, `рушится ${rot} из ${all.length}`);
+  for (const b of bots.list) for (const id of U.STOCK) assert.ok((b.inv[id] || 0) >= 0, `${b.name}: ${id} ${b.inv[id]}`);
+});
+
+test('Сосед, который переезжает, забирает запас из Сердца', () => {
+  const g = game(SERVERS[0].cast), bots = g.start();
+  g.live(bots, 900);
+  const h = g.world.auth.base.pieces.find((p) => p.t === 'heart'), s = { inv: {} };
+  h.stock = { log: 77 };
+  bots.moveOut(h.by, s);
+  assert.ok(g.world.auth.base.pieces.every((p) => p.by !== h.by));
+  assert.ok(s.inv.log >= 77);
 });
