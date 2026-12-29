@@ -1,7 +1,9 @@
 // Другие игроки в игре вместе: их герои и имена над головой.
 // Позу (руки, ноги, наклон) присылает сам игрок — здесь её только плавно догоняем.
 import * as THREE from '../vendor/three.min.js';
-import { buildModel, spread } from './player.js';
+import { buildModel, spread, stow, carry } from './player.js';
+import { Acts, poseActs, relax, showHeld } from './act-pose.js';
+import { heldGeometry } from './held-items.js';
 import { inSight } from './solids.js';
 import { wearModel } from './armor-view.js';
 
@@ -19,6 +21,7 @@ function lerpAngle(a, b, k) {
 export class RemotePlayers {
   constructor(scene, labelsEl) {
     this.scene = scene; this.labelsEl = labelsEl;
+    this.clk = 0;
     this.list = new Map(); // id → { m, color, label, pose }
   }
 
@@ -35,7 +38,7 @@ export class RemotePlayers {
       dot.style.background = '#' + (p.color || 0xff7a52).toString(16).padStart(6, '0');
       label.append(dot, document.createTextNode(p.name));
       this.labelsEl.appendChild(label);
-      r = { m, color: p.color, label, cur: null, shown: false, name: p.name };
+      r = { m, color: p.color, label, cur: null, shown: false, name: p.name, acts: new Acts(), drawn: null, drawK: 0, run: 0 };
       this.list.set(p.id, r);
     }
     if (r.name !== p.name) { r.name = p.name; r.label.lastChild.textContent = p.name; }
@@ -62,7 +65,8 @@ export class RemotePlayers {
       if (!here) { if (r.shown) { r.label.style.display = 'none'; r.shown = false; } continue; }
       // далеко прыгнул (телепорт, возрождение) — сразу на место
       if (!r.cur || Math.hypot(r.cur[0] - P[0], r.cur[1] - P[1], r.cur[2] - P[2]) > 12) r.cur = P.slice();
-      const c = r.cur;
+      const c = r.cur, x0 = c[0], z0 = c[2];
+      relax(m);
       for (let i = 0; i < 17; i++) c[i] = (i >= 3 && i <= 5) ? lerpAngle(c[i], P[i], k) : c[i] + (P[i] - c[i]) * k;
       m.root.position.set(c[0], c[1], c[2]);
       m.root.rotation.set(c[3], c[4], c[5]);
@@ -71,11 +75,22 @@ export class RemotePlayers {
       m.armR.rotation.x = c[11]; m.armR.rotation.z = c[12];
       m.legL.rotation.x = c[13]; m.legR.rotation.x = c[14];
       m.head.rotation.x = c[15]; m.head.rotation.z = c[16];
-      for (const t in m.tools) m.tools[t].visible = p.held === t && !P[19];
       wearModel(m, p.wear & ~1); m.sack.visible = !!(p.wear & 1);   // броня и рюкзак
       r.wing = Math.max(0, Math.min(1, (r.wing || 0) + (P[19] ? dt / 0.35 : -dt / 0.25)));   // планер раскрыт
       spread(m.wing, r.wing);
       m.rig.position.z = -0.22 * r.wing;   // руки попадают на стойки, как у самого летящего (player.js)
+      // удары, перезарядка и жесты играют здесь сами: по сети приходит только «начал» (act-pose.js)
+      const A = r.acts, free = !A.tied && !P[19];
+      this.clk += dt / peers.size;
+      if (p.a !== r.a) A.take(r.a = p.a);
+      A.tick(dt); A.ease(dt);
+      stow(r, free ? p.held || null : null, A.act?.kind === 'strike', dt);
+      const sp = dt > 0 ? Math.hypot(c[0] - x0, c[2] - z0) / dt : 0;
+      r.run += (Math.min(1, sp / 8) - r.run) * Math.min(1, dt * 6);
+      carry(m, r.drawn, r.drawK, free);
+      poseActs(m, A, { held: r.drawn, drawK: r.drawK, run: r.run, free }, dt, this.clk + (r.off ??= Math.random() * 9));
+      showHeld(m, r.drawK > 0.35 ? r.drawn : null, A, heldGeometry);
+      for (const t in m.back) m.back[t].visible = p.held === t && !(r.drawn === t && r.drawK > 0.35);
 
       // имя над головой: аккуратная плашка, только рядом с нами и не сквозь стены
       _v.set(c[0], c[1] + 1.75, c[2]);

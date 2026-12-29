@@ -237,7 +237,10 @@ const BUILD = {
     m.tube(-0.075, 0.075, 40, 18, (t) => 0.0205 + 0.0014 * sin(t * TAU * 7), (t) => mix(rgb(0x6b3b2a), rgb(0xa8623c), 0.5 + 0.5 * sin(t * TAU * 7)), { flat: 1 });
   },
   // Арбалет держат за рукоять под ложей: рукоять вдоль +y, стреляет в сторону +x, дуга поперёк
-  crossbow: (m) => crossbow(m, true), crossbow_empty: (m) => crossbow(m, false),
+  crossbow: (m) => crossbow(m, 1, true), crossbow_empty: (m) => crossbow(m, 0, false),
+  // перезарядка: дуга гнётся, тетива едет к замку (bowModel в act-pose.js)
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => ['crossbow_' + n, (m) => crossbow(m, n / 7, false)])),
+  bolt_one: (m) => bolt(m, M4(0, -0.13, 0, 1.25, 1, 1.25), 0.34),
   bolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) bolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
   bolt_fly: (m) => bolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
   firebolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) firebolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
@@ -538,7 +541,8 @@ function flamer(m) {
   box(m, 0.034, Y - 0.045, 0, 0.007, 0.03, 0.007, STEEL[0], 0.7);
 }
 // drawn — тетива натянута и болт лежит в жёлобе
-function crossbow(m, drawn) {
+// pull — насколько натянута тетива 0…1, armed — болт в жёлобе
+function crossbow(m, pull, armed) {
   const Y = 0.078, along = -PI / 2;
   handle(m, -0.085, 0.06, 0.019, 0);
   // ложа: спереди тоньше, сзади приклад
@@ -554,7 +558,7 @@ function crossbow(m, drawn) {
   // стремя впереди
   m.add(new THREE.TorusGeometry(0.031, 0.0055, 7, 18), M4(0.33, Y, 0, 1, 1, 1, PI / 2), STEEL[0], { gloss: 0.7 });
   // дуга: от середины к концам тоньше и загнута назад
-  const W = 0.25, sag = drawn ? 0.105 : 0.062, X = (u) => 0.262 - sag * abs(u) ** 1.7;
+  const W = 0.25, sag = 0.062 + 0.043 * pull, X = (u) => 0.262 - sag * abs(u) ** 1.7;
   const parts = 9;
   for (const s of [-1, 1]) for (let i = 0; i < parts; i++) {
     const a = s * i / parts, b = s * (i + 1) / parts, dx = X(b) - X(a), dz = (b - a) * W, l = hypot(dx, dz), q = 1 - 0.5 * (i / parts);
@@ -563,13 +567,13 @@ function crossbow(m, drawn) {
   // обмотка дуги на ложе
   for (const s of [-1, 1]) box(m, 0.258, Y + 0.012, s * 0.02, 0.034, 0.042, 0.009, rgb(0x8a4a34));
   // тетива
-  const nock = drawn ? -0.028 : X(1) - 0.006, ty = Y + 0.03, tip = [X(1) - 0.004, W];
+  const rest = 0.262 - 0.062 - 0.006, nock = rest + (-0.028 - rest) * pull, ty = Y + 0.03, tip = [X(1) - 0.004, W];
   for (const s of [-1, 1]) {
     const dx = tip[0] - nock, dz = s * tip[1], l = hypot(dx, dz);
     m.add(new THREE.CylinderGeometry(0.0032, 0.0032, l, 6).rotateX(PI / 2), M4(nock + dx / 2, ty - 0.004, dz / 2, 1, 1, 1, 0, atan2(dx, dz)), rgb(0xf0e6cc));
     m.add(new THREE.SphereGeometry(0.0085, 8, 6), M4(tip[0], Y + 0.02, s * W), STEEL[0], { gloss: 0.6 });
   }
-  if (drawn) bolt(m, M4(-0.02, Y + 0.031, 0, 1, 1, 1, 0, 0, along), 0.34);
+  if (armed) bolt(m, M4(-0.02, Y + 0.031, 0, 1, 1, 1, 0, 0, along), 0.34);
 }
 const box = (m, x, y, z, w, h, d, c, gloss = 0) => m.add(new THREE.BoxGeometry(w, h, d), M4(x, y, z), c, { gloss });
 function gem(m, [a, b, c]) {

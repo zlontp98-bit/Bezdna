@@ -13,6 +13,7 @@ import { floorAt, firmFirst, rests, lane } from './sites.js';
 import { boost, stepFx } from '../fish.js';
 import { FINDS, findBow } from '../finds.js';
 import { FOOD } from '../vitals.js';
+import { basePose } from '../act-pose.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
 import * as U from '../build/upkeep.js';
@@ -195,7 +196,7 @@ export class Bots {
   make(c, H, s = {}) {
     const lure = U_LURE.value.clone(), av = new Player(this.stage, new THREE.Vector3(H.spot.x, 0, H.spot.z), []);
     U_LURE.value.copy(lure);
-    av.cells = this.player.cells; av.noHouse = true;   // боты по домам не лазают
+    av.cells = this.player.cells; av.noHouse = av.ghost = true;   // боты по домам не лазают
     const b = {
       ...c, T: TRAITS[c.trait] || TRAITS.gatherer, archer: this.archers.has(c.id), home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
       get spot() { return H.spot; }, get steps() { return H.steps; }, get house() { return H.house; },
@@ -1081,6 +1082,7 @@ export class Bots {
   // Совсем плох — выпил зелье, хоть посреди драки
   sip(b) {
     b.inv.potion--; b.sips = (b.sips || 0) + 1;
+    b.av.gesture('drink', 'potion');
     b.hp = Math.min(100, b.hp + FOOD.potion.hp); b.sipT = 10; b.barT = 6;
     if (b.fx?.rate < 0) b.fx = null;
     if (b.near && this.heard(b.av.pos)) sfx('eat', 0.6);
@@ -1380,6 +1382,9 @@ export class Bots {
       a.web = null;
     }
     a.hasGlider = b.inv.glider > 0;
+    a.bowLoaded = (b.inv.bolt || 0) + (b.inv.firebolt || 0) > 0;
+    a.bowK = !a.bowLoaded ? 0 : b.bowAt > b.shotAt ? Math.min(1, (this.world.now() - b.shotAt) / (b.bowAt - b.shotAt)) : 1;   // видно, как заряжает
+    if (a.shotT > 0) a.shotT = Math.max(0, a.shotT - DT * 4);
     this.shoving(b);
     let inp = a.loose && b.near && !a.grounded && !a.climbing ? this.clutch(b) : b.esc > 0 ? this.escape(b) : b.mind.next().value;
     b.why = inp?.why || (a.down ? 'лежит' : inp && !inp.my && !inp.mx ? 'устал' : '');
@@ -1396,7 +1401,6 @@ export class Bots {
     if (!b.near && b.doing !== 'летит на планере') a.gliding = null;
     // убитый падает на спину, раненый вздрагивает
     b.lie = b.hp > 0 ? 0 : Math.min(1, (b.lie || 0) + DT * 3);
-    if (b.lie || b.flinch) { a.m.rig.rotation.x -= b.lie * 1.5 + b.flinch * 1.6; a.m.rig.position.y += b.lie * 0.2; }
     b.sipT = Math.max(0, (b.sipT || 0) - DT);
     if (b.hp > 0 && b.hp < 35 && b.inv.potion > 0 && !b.sipT) this.sip(b);
     // раны заживают сами, а после жареного быстрее; пока не начали, сытость ждёт, как у игрока
@@ -1439,10 +1443,11 @@ export class Bots {
     m.rig.rotation.set(moving ? 0.12 : 0, 0, 0); m.rig.position.y = Math.abs(Math.sin(b.phase)) * 0.05 * k;
     m.legL.rotation.x = Math.sin(b.phase) * 0.8 * k; m.legR.rotation.x = -m.legL.rotation.x;
     m.armL.rotation.x = -m.legL.rotation.x * 0.8;
-    b.av.swingT = Math.max(0, b.av.swingT - DT);
-    m.armR.rotation.x = b.av.swingT > 0 ? -2.6 * Math.sin((b.av.swingT / SWING) * Math.PI) : m.legL.rotation.x * 0.8;
+    m.armR.rotation.x = m.legL.rotation.x * 0.8;
+    b.av.acts.watch(b.av, DT); b.av.swingT = Math.max(0, b.av.swingT - DT);
     m.armL.rotation.z = -0.15; m.armR.rotation.z = 0.15; m.head.rotation.x = m.head.rotation.z = 0;
-    if (b.av.gliding) { m.armL.rotation.set(-2.98, 0, -0.92); m.armR.rotation.set(-2.98, 0, 0.92); m.legL.rotation.x = 0.5; m.legR.rotation.x = 0.62; m.rig.rotation.x = 0.5; m.rig.position.y = 0.17; m.head.rotation.x = -0.42; }
+    if (b.av.gliding) { m.armL.rotation.set(-2.98, 0, -0.92); m.armR.rotation.set(-2.98, 0, 0.92); m.legL.rotation.x = 0.5; m.legR.rotation.x = 0.62; m.rig.rotation.x = 0.5; m.rig.position.y = 0.17; m.head.rotation.x = -0.42; b.av.acts.flags |= 32; }
+    b.av.base = basePose(m, b.av.base);
   }
   update(dt) {
     // рядом с игроком бот думает быстрее: он на глазах
@@ -1470,12 +1475,18 @@ export class Bots {
       const m = b.av.m, R = m.root, d = b.av.pos.distanceTo(me);
       let p = this.peers.get(b.id);
       if (!p) this.peers.set(b.id, p = { id: b.id, name: (b.clan ? `[${b.clan}] ` : '') + b.name + ' · бот', color: b.color, e: 0, pose: [] });
+      const q = [...(b.av.base || basePose(m))], A = b.av.acts;
+      if (b.lie) {   // убит: падает на спину, руки раскидывает, под конец отскакивает от земли
+        const k = b.lie * b.lie, up = 0.06 * Math.sin(Math.max(0, b.lie - 0.75) * 4 * Math.PI);
+        q[0] -= k * 1.5 - up; q[2] += k * 0.2; q[3] += (-1.7 - q[3]) * k; q[5] += (-1.2 - q[5]) * k; q[4] += (-1.1 - q[4]) * k; q[6] += (1.25 - q[6]) * k;
+        A.flags |= 32;
+      }
+      p.a = A.pack();
       p.hp = b.barT > 0 ? b.hp : undefined;
       p.held = b.av.climbing ? null : b.av.held;
       p.wear = this.wears(b);
       p.pose = [R.position.x, R.position.y, R.position.z, R.rotation.x, R.rotation.y, R.rotation.z,
-        m.rig.rotation.x, m.rig.rotation.z, m.rig.position.y, m.armL.rotation.x, m.armL.rotation.z, m.armR.rotation.x, m.armR.rotation.z,
-        m.legL.rotation.x, m.legR.rotation.x, m.head.rotation.x, m.head.rotation.z, d < (this.clan ? SEEN * 0.6 : SEEN) && !b.gone && !b.hidden ? 1 : 0, 0, b.av.gliding ? 1 : 0];
+...q, d < (this.clan ? SEEN * 0.6 : SEEN) && !b.gone && !b.hidden ? 1 : 0, 0, b.av.gliding ? 1 : 0];
     }
   }
   // Чем занят бот и что накопил — для списка серверов

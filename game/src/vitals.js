@@ -59,7 +59,7 @@ export class Vitals {
     if ((f.hp || f.fx ? this.hp >= HP.max : true) && (!f.st || this.player.st >= ST.max)) { toast && toast('Ты и так полон сил'); return false; }
     inv.discard(slot, 1);
     this.heal(f.hp, f.st);
-    sfx('eat');
+    sfx('eat'); this.player.gesture?.(f.drink ? 'drink' : 'eat', id);
     if (f.fx) {
       const cured = f.fx[0] > 0 && this.fx?.rate < 0;
       this.fx = addFx(this.fx, f.fx);

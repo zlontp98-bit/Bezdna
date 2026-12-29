@@ -89,7 +89,7 @@ export const Fights = {
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     if (!soft) dmg *= 1 - this.armorOf(t);   // броня; от огня не спасает
-    t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
+    t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.av.ouch?.(by?.av?.pos.x, by?.av?.pos.z); t.look = 0; t.barT = 6;
     if (!soft && t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4; t.av.vel.z += (p.z - q.z) / d * 4; }
     if ((!soft || t.hp <= 0) && this.heard(p)) sfx(t.hp > 0 ? 'barrel' : 'bonk', by === this.hero ? 0.8 : 0.45);
     t.truce = this.world.now() + TRUCE;

@@ -512,6 +512,14 @@ function updateHud(dt) {
 }
 
 // разговор с жителем: текст и кнопка зависят от того, что сейчас с домом
+// какое движение рук подходит делу: поднять, открыть или поставить
+function gestureOf(act) {
+  if (act === 'build') return base.cand && !base.why && 'place';
+  if (act === 'bomb') return bombs.spot && 'place';
+  if (act === 'camp') { const t = campView.target; return t && (t === campView.spot ? !t.why && 'place' : t.kind === 'drop' ? 'grab' : t.kind !== 'bedroll' && 'use'); }
+  if (act === 'expedition') return !player.ride && !expedition.vine && (expedition.near ? 'grab' : 'use');
+  return ['door', 'board', 'heart', 'lift', 'workshop', 'learn', 'remains', 'use'].includes(act) && 'use';
+}
 let act = '', actHeld = false, talkOpen = '', talkSig = '';
 // talkOpen: '' | 'talk' (строитель) | 'board' (доска заданий)
 function showTalk(src) {
@@ -1151,7 +1159,8 @@ function frame(now) {
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
     const box = openable(act, things()), opened = hold.update(dt, inp.chop, inp.chop && !actHeld, box);
     drawHold(box);
-    if (opened) input.chop = false;   // откроется окно, и отпускание кнопки может до неё не дойти
+    player.rummage = hold.k > 0 && inp.chop;   // руки роются, пока заполняется кружок
+    if (opened) { input.chop = false; player.gesture('use'); }   // откроется окно, и отпускание кнопки может до неё не дойти
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
     shover?.update(dt, act === 'push' && inp.chop, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
@@ -1163,6 +1172,7 @@ function frame(now) {
     if (caveReady) spiders.update(dt, act === 'spider' && inp.chop, hurtable(), act === 'silk' && inp.chop && !actHeld, camera.position);
     beasts.update(dt, act === 'beast' && inp.chop, hurtable(), camera.position, !expedition.inside);
     lag.mark('звери и пауки');
+    if ((act === 'pick' || act === 'berry') && inp.chop && !actHeld) player.gesture('grab');
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
     for (const c of cotton) c.update(act === 'cotton' && inp.chop && !actHeld);
@@ -1173,6 +1183,8 @@ function frame(now) {
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && actHeld && act==='expedition' && expedition.near?.shoot && inv.held?.id==='axe' && !expedition.vine && !expedition.chopDelay) expedition.act();
     if (box ? opened : inp.chop && !actHeld) {
+      const g = !box && gestureOf(act);
+      if (g) player.gesture(g);
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'lift') { if (talkOpen) closeTalk(); else if (lift.act()) showTalk('lift'); }
       else if (act === 'workshop' && town.station) {

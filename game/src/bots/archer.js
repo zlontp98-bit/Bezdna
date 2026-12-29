@@ -149,7 +149,7 @@ export const Archers = {
     const hot = b.inv.firebolt > 0;
     b.inv[hot ? 'firebolt' : 'bolt']--; b.shots = (b.shots || 0) + 1;
     b.bowAt = this.world.now() + BOW.reload * 1000 + this.rnd() * 1500;
-    b.av.shotT = 1;
+    b.shotAt = this.world.now(); b.av.shotT = 1;
     if (this.clan && hero) this.clan.volley = this.world.now() + 1800;
     if (this.heard(p)) { sfx('swing', 0.8); sfx('doorClose', 0.3); }
     this.bolts.push({ b, o, v, t: 0, hot, view: this.arrow(o, v, hot) });
