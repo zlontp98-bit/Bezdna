@@ -6,7 +6,7 @@
 import * as B from '../build/engine.js';
 import { UW, uwGround, uwInside, nearLake } from '../underworld.js';
 import { canBuildAt } from '../build/zones.js';
-import { STAGES, stepDone } from './house.js';
+import { STAGES, stepCost, stepDone } from './house.js';
 import { clear } from './archer.js';
 
 const MIN = 60000;
@@ -126,6 +126,15 @@ export const Clans = {
       if (w.t === 'heart' && !this.moving && !this.clan.down) this.downfall();
     }
   },
+  // Железные ворота двора: изучены, и на них всё накоплено; замок — когда ворота уже стоят
+  handy(b, s) { const c = stepCost(s); return Object.keys(c).every((id) => this.total(b, id) >= c[id]) && (s.what === 'gate' ? this.knows(b, 'gate') : !!this.gate(b.home)); },
+  // Раньше во дворе ставили обычную дверь: её место освобождают под арку с воротами
+  regate(H) {
+    const [x, y, z] = H.entry.court.gate.at, q = this.pieces().find((p) => p.by === H.id && p.t === 'doorway' && Math.abs(p.y - y) < 0.5 && Math.hypot(p.x - x, p.z - z) < 0.4);
+    if (!q) return;
+    this.world.auth.base.pieces = this.pieces().filter((p) => p !== q);
+    this.world.emit({ type: 'bRemoved', ids: [q.id], by: H.id, at: this.world.now(), fell: 0 });
+  },
   // Двор уже перегораживает дорогу: по долинной сетке не пройти и в узкий просвет, поэтому ходят через место ворот
   fenced(H) { return !!H?.big && H.rim.filter((s) => s.ok).length > H.rim.length / 2; },
   // Посты ждут, пока у базы не готова крепость
@@ -232,6 +241,8 @@ export const Clans = {
     const c = this.clan, now = this.world.now(), H = this.fort();
     if (b.T === undefined || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.hp < 60) return false;
     if (b.trait === 'guard' && b.home === H && !((b.dutyAt || 0) > now) && this.fenced(H) && H.deck.every((s) => s.ok) && this.list.filter((m) => m.onWall).length < WATCH.n) { yield* this.sentinel(b, H); return true; }
+    if (b.trait === 'mason' && this.fenced(H) && !this.knows(b, 'gate') && (yield* this.learn(b, 'gate'))) return true;
+    if (b.trait === 'mason' && this.fenced(H) && this.knows(b, 'gate') && !this.gate(H) && this.total(b, 'gear') < 2 && (yield* this.produce(b, 'gear'))) return true;   // шестерёнки на ворота
     if (!this.raids || b.trait !== 'thug' || now < c.peace || now < c.calm) return false;
     if (!c.spied && now > c.spyAt) return yield* this.spy(b);
     if (now > c.patrolAt && !this.banded() && this.reachable(this.player.pos)) { yield* this.patrol(b); return true; }
@@ -298,7 +309,10 @@ export const Clans = {
     const H = this.fort();
     if (c.down) { if (H && now > c.down + c.rest && flat(this.player.pos, H.spot) > 60) this.renew(); return; }
     if (this.hero.dead()) c.calm = now + 3 * MIN;
-    if (!H || !this.fenced(H)) return;
+    if (!H) return;
+    const strong = H.steps.every((s) => s.stage !== 3 || s.ok);   // крепость готова — дозорным делают автоматы (archer.js)
+    for (const b of H.mates) if (b.trait === 'guard') b.gunner ||= strong;
+    if (!this.fenced(H)) return;
     const g = this.gate(H);   // ворота за собой закрывают, когда рядом никого из своих
     if (g?.door.open && !this.list.some((m) => m.hp > 0 && flat(m.av.pos, g) < (m.indoor ? 9 : 4))) this.world.fromBot(H.id, { type: 'bDoor', id: g.id });
   },
@@ -315,7 +329,7 @@ export const Clans = {
       Object.assign(H, { spot: spots.get(H.mates) || H.spot, open: 0, known: [], denials: 0, pause: 0, full: false, feeder: null, siegeAt: 0, sit: 0 });
       H.flaw = (this.rnd() * 12) | 0;
       this.plan(H);
-      for (const b of H.mates) { Object.assign(b, { inv: { log: 0, stone: 0 }, hp: 100, gone: false, hidden: false, grudge: 0, lost: 0, isle: null, away: 0, dutyAt: 0, bedAt: 0, feedAt: 0 }); this.place(b, ...this.porch(b)); b.mind = this.life(b); }
+      for (const b of H.mates) { Object.assign(b, { inv: { log: 0, stone: 0 }, hp: 100, gone: false, hidden: false, gunner: false, grudge: 0, lost: 0, isle: null, away: 0, dutyAt: 0, bedAt: 0, feedAt: 0 }); this.place(b, ...this.porch(b)); b.mind = this.life(b); }
     }
     this.truce();
     this.grow(this.fort(), Math.min(c.n, 4) * 120);   // каждый следующий клан приходит чуть богаче
