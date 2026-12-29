@@ -405,8 +405,10 @@ test('Взрывчатка: бот делает заряд из накоплен
   // чужой заряд у ног
   const w = by('Мох'); bots.quit(w, bots.wait(60)); bots.place(w, ...bots.porch(w)); w.gone = w.hidden = w.indoor = false;
   const [x, y, z] = bots.porch(w);
+  // меряем в миг взрыва: потом бот волен вернуться к своим делам
+  let far = null; g.world.on((e) => { if (e.type === 'bombBoom') far = Math.hypot(w.av.pos.x - e.x, w.av.pos.z - e.z); });
   g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(5.5);
-  assert.ok(Math.hypot(w.av.pos.x - x - 1, w.av.pos.z - z) > 5.5);
+  assert.ok(far > 5.5, 'в миг взрыва стоял в ' + far);
 });
 
 test('Спальники: места в каждом доме не мешают Сердцу, сундукам и друг другу', async () => {
