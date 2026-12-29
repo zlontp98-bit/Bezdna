@@ -201,6 +201,8 @@ export const Fights = {
       stuck = !ok || flat(p, q) > was - 0.01 ? stuck + DT : Math.max(0, stuck - DT);
       if (stuck > 0.8) {   // напрямик не выходит — ищет дорогу
         stuck = 0;
+        const den = this.roof(foe);   // заперся в доме: дороги к нему нет, драка окончена
+        if (den && den !== this.roof(b)) break;
         if (!uwInside(p.x, p.z, p.y + 1) || !(yield* this.walk(b, q.x, q.z, 2.5, q.y))) break;
       }
     }
