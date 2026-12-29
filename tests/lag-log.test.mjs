@@ -66,3 +66,11 @@ test('Непонятный рывок: видно, был ли занят пот
   g.lag.clear(); g.play(3, 16.6); g.frame(16.6, { боты: 100 }); g.frame(120, { камера: 1 });
   assert.deepEqual([...g.lag.hitches.values()].map((e) => e.cause), ['боты']);
 });
+test('Непонятный рывок: журнал помнит, что случилось прямо перед ним, и забывает старое', () => {
+  const g = make(); let t = 0; g.lag.clock = () => t;
+  g.play(3, 16.6); g.lag.note('старое'); t = 5000;
+  g.lag.note('обновилась сетка дома'); g.lag.note('обновилась сетка дома'); g.frame(120); g.play(3, 16.6);
+  t = 9000; g.lag.note('обновилась сетка дома'); g.lag.note('сменилась чёткость'); g.frame(130);
+  assert.match(g.lag.text(), /перед этим: обновилась сетка дома ×2, сменилась чёткость;/);
+  assert.doesNotMatch(g.lag.text(), /старое/);
+});

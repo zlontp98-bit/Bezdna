@@ -24,6 +24,7 @@ const SIDES = join([cut(0), cut(24)]);                // четыре бока �
 
 export class Kit {
   constructor(P, seed) { this.P = P; this.seed = seed; this.out = []; this.n = 0; }
+  leaf(from) { for (let i = from; i < this.out.length; i++) this.out[i].leaf = true; }   // всё, что добавлено с from, — полотно двери или крышка люка
   rnd() { return hash(this.seed, this.n++); }
   c(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
   put(geo, color, m, o = {}) { this.out.push(part(geo, color, { m: this.P.clone().multiply(o.pre ? o.pre.clone().multiply(m) : m), stone: o.stone || 0, glow: o.glow || 0 })); }
@@ -348,10 +349,10 @@ export function pieceParts(p, ground, all = [], moving = true) {
     wall(k, p, g, all);
     const gate = B.isGate(p);
     if (gate && moving) k.out.push(...gateParts(p).map((q) => { const a = q.attributes.position.array; liftGate(a, a.slice(), p.y, p.door.open ? 1 : 0); return q; }));
-    if (p.door && !gate) door(k, p);
+    let n = k.out.length; if (p.door && !gate) { door(k, p); k.leaf(n); }
     const body = B.cracks(p, 'body');
     if (body) for (const [x0, x1, y0, y1] of wallRects(p.t)) if (y1 - y0 > 1) cracks(k, body, x1 - x0, y0, y1 - y0, B.WT + 0.03, (x0 + x1) / 2);
-    if (p.door && !gate && !p.door.open && B.cracks(p, 'door')) cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13);
+    if (p.door && !gate && !p.door.open && B.cracks(p, 'door')) { n = k.out.length; cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13); k.leaf(n); }
     if (p.bars) { for (let i = 0; i < 5; i++) k.box(0.05, B.WIN_Y1 - B.WIN_Y0, 0.05, IRON, -0.4 + i * 0.2, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); k.box(B.WIN_W, 0.05, 0.065, IRON, 0, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); }
   } else if (p.t === 'stairs') {
     for (let i = 0; i < 10; i++) {
@@ -388,6 +389,7 @@ function hatch(k, g, p) {
   }
   for (const z of [-1, 1]) k.trim(g, w + 0.16, th + 0.06, 0.08, mx, -th / 2 + 0.01, z * (h.z + 0.03));
   for (const x of [h.x0 - 0.03, h.x1 + 0.03]) k.trim(g, 0.08, th + 0.05, h.z * 2, x, -th / 2 + 0.01, 0, { along: 2 });
+  const n0 = k.out.length;
   if (p.door) {   // крышка на петлях у края x1
     const pre = mat4(h.x1, 0.045, 0).multiply(new THREE.Matrix4().makeRotationZ(p.door.open ? -1.5 : 0)), o = { pre };
     for (let i = 0; i < 4; i++) k.wood(w / 4 - 0.01, 0.05, h.z * 2 - 0.02, k.c(WOOD), -w + (i + 0.5) * w / 4, 0, 0, { ...o, along: 2 });
@@ -395,6 +397,7 @@ function hatch(k, g, p) {
     k.box(0.05, 0.12, 0.24, IRON, -w + 0.12, 0, 0, o);
     if (p.door.lock) { k.box(0.17, 0.16, 0.2, IRON, -w + 0.3, 0, 0, o); k.box(0.06, 0.18, 0.06, 0xd9b44a, -w + 0.3, 0, 0, o); }
   }
+  k.leaf(n0);
   for (const [y, z] of h.steps.slice(0, -1)) treads(k, g === 3 ? 3 : 1, w - 0.2, 0.26, mx, y, z);
   for (const x of [h.x0 + 0.08, h.x1 - 0.08]) k.stick(g === 3 ? 3 : 1, [x, -B.H + 0.1, -1.24], [x, -0.14, 1.12], 0.07, 0.2);
 }
