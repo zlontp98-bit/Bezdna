@@ -70,7 +70,10 @@ export function pieceSolids(p, ground) {
 const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
 
 const GATE_S = 1.3; // за сколько секунд поднимаются ворота
-const CHUNK = 14, CLAN_ID = 'bot:clan';
+const CHUNK = 9, DOORS = '|двери', CLAN_ID = 'bot:clan';
+// две сетки детали выглядят одинаково
+const sameArr = (a, b) => { if (a === b) return true; if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+const sameParts = (a, b) => a.length === b.length && a.every((g, i) => ['position', 'normal', 'color', 'aFx', 'uv'].every((k) => sameArr(g.attributes[k]?.array, b[i].attributes[k]?.array)));
 const HIT_AT = SWING * 0.42; // удар приходится на середину взмаха
 export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
@@ -252,9 +255,11 @@ export class Base {
   }
   // У каждого хозяина своя сетка: сосед ставит стену — пересобирается только его дом
   rebuild() {
-    const owners = this.dirty ? null : this.dirtyOf;
-    this.dirty = false; this.dirtyOf = new Set(); this.stOld = true;
-    const groups = new Map(owners ? [...owners].map((by) => [by, []]) : [...this.meshes.keys()].map((by) => [by, []]));
+    // за кадр — один кусок, свой дом первым: несколько больших сеток, отданных видеокарте разом, давали рывок
+    const owners = this.dirty ? null : new Set([this.dirtyOf.has('') ? '' : this.dirtyOf.values().next().value]);
+    if (owners) for (const by of owners) this.dirtyOf.delete(by); else { this.dirty = false; this.dirtyOf.clear(); this.stOld = true; }
+    // полотна дверей лежат в отдельной сетке (DOORS): открыл бот дверь — меняется она, а не весь кусок дома
+    const groups = new Map(owners ? [...owners].flatMap((by) => [[by, []], [by + DOORS, []]]) : [...this.meshes.keys()].map((by) => [by, []]));
     const all = [...this.pieces.values()];
     for (const p of all) {
       const by = this.owner(p);
@@ -264,20 +269,28 @@ export class Base {
         // вид крыши и фундамента зависит от соседей
         by: B.isRoof(p.t) || B.isFnd(p.t) || B.isWall(p.t) ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2).map((q) => q.id + q.g) : 0 });
       let c = this.geo.get(p.id);
-      if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground, all, false) }; this.geo.set(p.id, c); }
-      (groups.get(by) || groups.set(by, []).get(by)).push(...c.parts);
+      if (!c || c.key !== key) {
+        const parts = pieceParts(p, this.env.ground, all, false);
+        const was = c, keep = (k, list) => (was && sameParts(was[k], list) ? was[k] : list);   // сосед сменился, а вид прежний
+        c = { key, walls: keep('walls', parts.filter((g) => !g.leaf)), leaf: keep('leaf', parts.filter((g) => g.leaf)) }; this.geo.set(p.id, c);
+      }
+      for (const [k, list] of [[by, c.walls], [by + DOORS, c.leaf]]) if (list.length) (groups.get(k) || groups.set(k, []).get(k)).push(...list);
     }
     for (const [by, parts] of groups) {
       let m = this.meshes.get(by);
       if (!m) {
+        if (!parts.length) continue;
         m = new THREE.Mesh(new THREE.BufferGeometry(), this.mesh.material);
         m.layers.mask = this.mesh.layers.mask;
         this.scene.add(m); this.meshes.set(by, m);
       }
+      if (m.parts && m.parts.length === parts.length && m.parts.every((g, i) => g === parts[i])) continue;   // кусок не изменился
+      m.parts = parts;
       m.geometry.dispose();
       m.geometry = parts.length ? merge(parts, true) : new THREE.BufferGeometry();
       if (parts.length && m !== this.mesh) m.geometry.computeBoundingSphere();   // чужой дом за спиной не рисуем
       m.visible = parts.length > 0;
+      if (parts.length) this.onMesh?.(m.geometry.attributes.position.count);
     }
   }
   // Полотна железных ворот: у каждых своя сетка, она ездит вверх и вниз, а дом не пересобирается
@@ -309,9 +322,10 @@ export class Base {
     }
   }
   // База клана в разы больше обычного дома: её сетка разрезана на куски по CHUNK метров, иначе каждая новая деталь давала бы рывок
-  owner(p, dx = 0, dz = 0) { return p.by === this.world.me || p.by === undefined ? '' : p.by.startsWith(CLAN_ID) ? `${p.by}#${Math.floor((p.x + dx) / CHUNK)},${Math.floor((p.z + dz) / CHUNK)}` : p.by; }
+  owner(p, dx = 0, dy = 0, dz = 0) { return p.by === this.world.me || p.by === undefined ? '' : p.by.startsWith(CLAN_ID) ? `${p.by}#${[p.x + dx, p.y + dy, p.z + dz].map((v) => Math.floor(v / CHUNK))}` : p.by; }
   // Деталь изменилась: пересобрать её сетку, а у клана и соседние куски — вид деталей зависит от соседей
-  stain(p) { for (const dx of [-4.5, 0, 4.5]) for (const dz of [-4.5, 0, 4.5]) this.dirtyOf.add(this.owner(p, dx, dz)); }
+  // Первым — кусок с самой деталью: он пересоберётся в этом же кадре
+  stain(p) { this.stOld = true; this.dirtyOf.add(this.owner(p)); for (const dx of [-4.5, 0, 4.5]) for (const dy of [-3.2, 0, 3.2]) for (const dz of [-4.5, 0, 4.5]) this.dirtyOf.add(this.owner(p, dx, dy, dz)); }
   // опора всех деталей нужна только с молотком в руке
   get st() { if (this.stOld) { this.stOld = false; this._st = B.stability([...this.pieces.values()]); } return this._st; }
 

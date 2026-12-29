@@ -149,7 +149,7 @@ const Q = {
 function applyRes() {
   // Холст пересоздаём одним разом и только если размер правда другой: каждый раз видеокарта заново выделяет память
   const pr = Q.maxPR * Q.scale, size = innerWidth + 'x' + innerHeight + '@' + pr;
-  if (size !== Q.size) { Q.size = size; renderer.setDrawingBufferSize(innerWidth, innerHeight, pr); }
+  if (size !== Q.size) { Q.size = size; renderer.setDrawingBufferSize(innerWidth, innerHeight, pr); lag?.note('сменилась чёткость картинки'); }
   if (spores) spores.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
   if (motes) motes.uniforms.uPx.value = falls.uniforms.uPx.value = player.halo.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
 }
@@ -356,6 +356,7 @@ async function build() {
   // стройка как в Rust: молоток в руке, детали, улучшение до камня, Сердце лагеря (base.js, build/engine.js)
   base = new Base({ scene, world, player, inv, toast, store, hud: $('hud') });
   base.mesh.layers.enable(VALLEY_LAYER);
+  base.onMesh = (n) => n > 2000 && lag?.note('обновилась сетка дома' + (n > 18000 ? ' больше 1 МБ' : ''));   // вершина — 56 байт
   base.ghost.layers.enable(VALLEY_LAYER);
   expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel,wood});
   wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
@@ -484,7 +485,7 @@ function updateHud(dt) {
   if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', push: '✋', raid: '💥', bomb: '💣', shoot: ITEMS[arms.id || (zapper.up ? 'zapper' : 'crossbow')].icon, look: '🔭', fish: '🎣' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
-  $('packGuide').hidden = !pack || creative.on;
+  { const off = !pack || creative.on; if (el('packGuide').hidden !== off) el('packGuide').hidden = off; }
   if (pack && !creative.on) {
     const p = player.pos, dx = pack.x-p.x, dz = pack.z-p.z;
     const bearing = Math.atan2(-dx,-dz)-yaw;
@@ -1090,6 +1091,14 @@ $('lagClear').addEventListener('click', () => { lag.clear(); lagButtons(); $('la
 
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
+// что ещё меняет картинку на экране: по этим пометкам журнал лагов объясняет рывки вне кода игры
+let bagWas = false, mapWas = false;
+function lagNotes() {
+  if (inv.open !== bagWas) { bagWas = inv.open; lag.note(bagWas ? 'открыл рюкзак' : 'закрыл рюкзак'); }
+  if (gameMap.open !== mapWas) { mapWas = gameMap.open; lag.note(mapWas ? 'открыл карту' : 'закрыл карту'); }
+  if (fires.mesh.visible) lag.note('рядом огонь');
+  if (vitals.flash > 0) lag.note('красная вспышка от удара');
+}
 let last = 0, frames = 0, fpsT = 0, work = 0, debugCam = null;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1291,6 +1300,7 @@ function frame(now) {
   lag.mark(DRAW);
   updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);
+  lagNotes();
   lag.mark('звук и кнопки');
 
   work += performance.now() - began;
