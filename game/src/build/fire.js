@@ -1,7 +1,7 @@
 // Огонь: правила без three.js и DOM, как и движок стройки. Решает мир (world.js), рисует fire.js.
 // Устроено как в Rust: огонь живёт отдельными пятнами, пятно недолго горит на месте и жжёт всё, что рядом.
 // Несколько пятен жгут вместе. Дерево горит хорошо, камень почти нет, и на камне пятно быстро гаснет.
-import { distTo, isFnd, isWall, weakPart, WOOD } from './engine.js';
+import { distTo, isFnd, isWall, weakPart, WOOD, isGate } from './engine.js';
 
 // life — сколько горит, мс; grow — за сколько разгорается до радиуса r (м);
 // burn — урон дереву в секунду; hurt — живым в секунду
@@ -19,8 +19,8 @@ export function radius(f, now) {
   const F = FIRES[f.kind], k = Math.min(1, Math.max(0, (now - f.at) / F.grow));
   return F.r * (0.3 + 0.7 * k);
 }
-// Дверь и решётка деревянные и в каменной стене
-const material = (p) => (weakPart(p) !== 'body' || p.t === 'heart' || p.g === WOOD ? 1 : STONE_K);
+// Дверь и решётка деревянные и в каменной стене, железные ворота огонь не берёт
+const material = (p) => isGate(p) ? 0 : (weakPart(p) !== 'body' || p.t === 'heart' || p.g === WOOD ? 1 : STONE_K);
 // На чём горит: ближайшая деталь вплотную. Просто на земле — в полную силу
 export function bedK(pieces, at) {
   let best = null, bd = 0.5;
@@ -31,7 +31,7 @@ export function bedK(pieces, at) {
 export function scorch(pieces, f, now) {
   const r = radius(f, now), out = [];
   for (const p of pieces) {
-    if (isFnd(p.t) || p.t === 'steps' || Math.abs(p.x - f.x) > 6 || Math.abs(p.z - f.z) > 6) continue;
+    if (isFnd(p.t) || p.t === 'steps' || isGate(p) || Math.abs(p.x - f.x) > 6 || Math.abs(p.z - f.z) > 6) continue;
     const d = distTo(p, f.x, f.y + 0.3, f.z);
     if (d < r) out.push({ p, part: weakPart(p), dmg: FIRES[f.kind].burn * material(p) * (d < 0.9 || !isWall(p.t) ? 1 : 0.5) });
   }

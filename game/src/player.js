@@ -166,7 +166,7 @@ export function buildModel(look) {
     t.visible = false;
     fist.add(t);
     if (id === 'spyglass') t.position.y = 0.1;   // держит за глазок
-    if (id === 'crossbow' || id === 'flamer') t.scale.setScalar(1.25);   // со стороны ружьё должно читаться
+    if (id === 'crossbow' || id === 'flamer' || id === 'zapper') t.scale.setScalar(1.25);   // со стороны ружьё должно читаться
     tools[id] = t;
     // тот же инструмент за спиной, пока руки заняты
     const b = heldMesh(id, M);
@@ -175,7 +175,7 @@ export function buildModel(look) {
     if (id === 'rod') { b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
     if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
     if (id === 'glider') { b.position.set(-0.02, 0.62, -0.38); b.rotation.set(0, 0, 0.95); }
-    if (id === 'flamer') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
+    if (id === 'flamer' || id === 'zapper') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
     b.visible = false;
     rig.add(b);
     back[id] = b;

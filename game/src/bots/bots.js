@@ -81,7 +81,7 @@ const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep',
 // и сколько ещё надо отложить, прежде чем этап начать
 const FEED_LOW = 3, FEED_H = 8;   // запас в Сердце: меньше трёх часов игры — пора нести, кладут на восемь
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
-const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion', 'glider', ...Object.keys(ARMOR)]);   // носят с собой
+const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'zapper', 'slug', 'molotov', 'rod', 'potion', 'glider', ...Object.keys(ARMOR)]);   // носят с собой
 const DRESSED = Object.fromEntries(Object.keys(ARMOR).map((id) => [id, 1]));   // броня всегда на себе
 const CREW = 4;       // столько строителей сразу работает на базе клана
 const CAUTION = 14;   // ближе к чужому боту осторожные не подходят, м
@@ -117,9 +117,9 @@ const FACES = ['wall', 'doorway', 'window'];   // стены, которые б�
 export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
-  // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, cotton() — кусты хлопка в долине, iron — железная руда долины, arrow(точка, скорость) — показать болт, crack(номер) — бочка дрожит от удара
-  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], animals = () => [], iron = [], arrow = () => null, crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, clan = null, rnd = Math.random }) {
-    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, animals, iron, arrow, bolts: [], crack, shake, raids, rnd });
+  // raids — ходят ли боты в рейды; hero — { hurt, dead, hp } игрока для драк, say(текст) — подсказка на экран; seen(точка) — видит ли её игрок; shoots() — золотые побеги на ветках больших деревьев, cutShoot(побег, x, z) — срубить; finds() — кристаллы и грибы пещер, cotton() — кусты хлопка в долине, iron — железная руда долины, arrow(точка, скорость) — показать болт, slug — пулю автомата, crack(номер) — бочка дрожит от удара
+  constructor({ world, store, player, trees, rocks, cast, giants = [], up = { log: [], stone: [] }, lift = null, shoots = () => [], cutShoot = () => 0, finds = () => [], cotton = () => [], animals = () => [], iron = [], arrow = () => null, slug = () => null, crack = () => {}, shake = () => {}, seen = null, hero = {}, say = () => {}, raids = true, clan = null, rnd = Math.random }) {
+    Object.assign(this, { world, store, player, trees, rocks, giants, up, lift, shoots, cutShoot, finds, cotton, animals, iron, arrow, slug, bolts: [], crack, shake, raids, rnd });
     // игрок глазами ботов: hurt(урон), dead(), hp()
     this.hero = { name: 'ты', av: player, hurt: () => {}, dead: () => false, hp: () => 100, ...hero }; this.say = say;
     this.seen = seen || ((p) => dist(p, player.pos) < 35);
@@ -198,7 +198,7 @@ export class Bots {
     U_LURE.value.copy(lure);
     av.cells = this.player.cells; av.noHouse = av.ghost = true;   // боты по домам не лазают
     const b = {
-      ...c, T: TRAITS[c.trait] || TRAITS.gatherer, archer: this.archers.has(c.id), home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
+      ...c, T: TRAITS[c.trait] || TRAITS.gatherer, archer: this.archers.has(c.id), gunner: !this.clan && c.id === [...this.archers][0], home: H, av, inv: { log: 0, stone: 0, ...s.inv }, hp: s.hp ?? 100,
       get spot() { return H.spot; }, get steps() { return H.steps; }, get house() { return H.house; },
       deaths: s.deaths || 0, doing: '', near: false, rest: 0, look: 0, lookCd: 0, phase: 0, mile: 0, oops: 0, shyAt: 0,
       clan: c.clan || c.team, get arms() { return this.inv.spear ? 'spear' : 'axe'; }, war: null, truce: 0, band: null, raidAt: this.world.now() + (6 + this.rnd() * 8) * 60000, pickAt: this.world.now() + (3 + this.rnd() * 4) * 60000,
@@ -691,7 +691,7 @@ export class Bots {
   }
   // Сложить лишнее; keep — сколько оставить при себе
   *stash(b, keep = {}) {
-    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, molotov: 2, glider: 1, ...DRESSED, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
+    keep = { spear: 1, charge: 2, crossbow: 1, bolt: 64, firebolt: 64, zapper: 1, slug: 200, molotov: 2, glider: 1, ...DRESSED, ...KEEP_FISH, ...keep };   // оружие и заряды всегда при себе
     return yield* this.inside(b, function* () {
       const H = b.home;
       if (this.boxes(b).length < 2 && (!this.boxes(b).length || H.full || this.total(b, 'log') > 60)) { H.full = false; this.putBox(b); yield* this.wait(0.8); }
@@ -778,6 +778,7 @@ export class Bots {
       if (this.wantsBed(b) && (yield* this.nest(b))) continue;
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
       if (yield* this.arm(b)) continue;
+      if (yield* this.gunsmith(b)) continue;
       if (yield* this.fish(b)) continue;
       if (yield* this.hunt(b)) continue;
       if (yield* this.tailor(b)) continue;
@@ -1098,7 +1099,7 @@ export class Bots {
       if (i > 0) stops.push([i, o]);
     }
     // кто ходит в рейды, сперва берёт фиолетовые кристаллы: из их пыли делают взрывчатку
-    const purple = b.T.raid && this.raids && this.total(b, 'pdust') < 40 ? 1 : 0;
+    const purple = ((b.T.raid && this.raids) || (b.gunner && !b.inv.zapper)) && this.total(b, 'pdust') < 40 ? 1 : 0;
     const pick = stops.map((q) => [this.rnd() - (/^p/.test(q[1].kind) ? purple : 0), q]).sort((p, q) => p[0] - q[0]).slice(0, 2 + purple * 2).map((q) => q[1]).sort((p, q) => p[0] - q[0]);
     const silk = new Set();
     if (this.wantsSilk(b)) for (const o of this.silk()) {

@@ -184,7 +184,7 @@ export const Clans = {
       if (!(yield* this.tread(b, [gate.mid, ...up])) || !this.lofty(H, p)) { if (b.hp <= 0) return; yield* this.unseen(b, 20); if (b.hp <= 0) return; this.place(b, ...beat[0]); }
       let k = 0, way = 1;
       while (b.hp > 45 && this.world.now() < end && this.lofty(H, p) && !this.clan.down) {
-        b.doing = 'сторожит на стене'; b.av.held = this.ranged(b) ? 'crossbow' : b.arms;
+        b.doing = 'сторожит на стене'; b.av.held = this.auto(b) ? 'zapper' : this.ranged(b) ? 'crossbow' : b.arms;
         const mid = H.spot;
         for (let t = 0, rest = 3 + this.rnd() * 5; t < rest && b.hp > 0 && this.world.now() < end; t += 0.5) {
           if (this.sees(b)) {

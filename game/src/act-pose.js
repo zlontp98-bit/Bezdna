@@ -176,6 +176,14 @@ export function loadHand(k) {
   };
 }
 
+// Автомат: наклонил, вынул пустой кристалл, достал с пояса новый, вставил и дослал ладонью
+export const zapModel = (k) => (k > 0.24 && k < 0.7 ? 'zapper_open' : 'zapper');
+export const clipInHand = (k) => (k > 0.24 && k < 0.38) || (k > 0.47 && k < 0.7);
+export function zapHand(k) {
+  return { low: span(k, 0.01, 0.12) * (1 - span(k, 0.84, 0.98)), mag: Math.max(span(k, 0.08, 0.2) * (1 - span(k, 0.26, 0.4)), span(k, 0.48, 0.64) * (1 - span(k, 0.84, 0.95))),
+    hip: span(k, 0.26, 0.4) * (1 - span(k, 0.48, 0.64)), drop: 1 - span(k, 0.6, 0.7) + 0.9 * span(k, 0.7, 0.76) * (1 - span(k, 0.76, 0.82)) };
+}
+
 // ---------- состояние ----------
 // Что герой сейчас делает. Один объект на героя; для сети сворачивается в короткий массив (pack / unpack)
 export class Acts {
@@ -249,6 +257,7 @@ const GUARD = {
 const HOLD = {
   up: key(0, [-0.12, 0.8, 0.36], [0, 1, 0], [0, 0, 1], [-0.02, 0.8, 0.56], { tw: -0.3 }),
   run: key(0, [-0.16, 0.66, 0.3], [-0.35, 0.8, -0.3], [0.72, 0.5, 0.46], [0.1, 0.84, 0.36], {}),
+  tilt: key(0, [-0.16, 0.88, 0.34], [-0.4, 0.88, -0.25], [0.1, 0.3, 0.95], [0.02, 0.8, 0.5], { ln: 0.08, hx: 0.1 }),
   low: key(0, [-0.18, 0.86, 0.3], [0, 0.42, 0.9], [0.06, -0.9, 0.42], [0.05, 0.6, 0.5], { ln: 0.16, hx: 0.12, dy: -0.03 }),
 };
 const LOOK = key(0, [-0.17, 1.2, 0.42], [0, 0, 1], [0, -1, 0], [0.02, 1.12, 0.62], { tw: 0.1 });
@@ -266,7 +275,14 @@ function idle(S, A, clk) {
   if (L && out > 0.9) {
     const run = Math.max(0, Math.min(1, (S.run || 0) * 1.6 - 0.5)) * (A.guard > 0 ? 0 : 1);
     mix(T, HOLD.up.a, HOLD.run.a, run);
-    if (id === 'crossbow' || id === 'zapper') {
+    if (id === 'zapper' && A.k > 0 && A.k < 1) {
+      const h = zapHand(A.k);
+      mix(T, T, HOLD.tilt.a, h.low);
+      const s = 0.14, n = -0.02 - 0.07 * (A.k > 0.4 ? h.drop : 0);
+      for (let i = 0; i < 3; i++) { T[9 + i] += (T[i] + T[6 + i] * s + T[3 + i] * n - T[9 + i]) * h.mag; }
+      T[9] += (0.36 - T[9]) * h.hip; T[10] += (0.46 - T[10]) * h.hip; T[11] += (0.08 - T[11]) * h.hip; T[14] += 0.18 * h.hip;
+    }
+    if (id === 'crossbow') {
       const h = loadHand(A.k), k = A.k;
       if (k > 0 && k < 1 && h.low > 0) {
         mix(T, T, HOLD.low.a, h.low);
@@ -416,6 +432,8 @@ export function showHeld(m, id, A, geometry) {
   m.thing.visible = !!thing && !(food && act.t > lasts(act.kind) * 0.86);
   if (m.thing.visible && m.thing.userData.id !== thing) { m.thing.userData.id = thing; m.thing.geometry = geometry(thing); }
   if (id === 'crossbow') { const g = geometry(bowModel(A.k, A.loaded)); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = g; }
-  m.bolt.visible = id === 'crossbow' && !!own && boltInHand(A.k);
+  if (id === 'zapper') { const g = geometry(zapModel(A.k)); if (m.tools.zapper.geometry !== g) m.tools.zapper.geometry = g; }
+  m.bolt.visible = !!own && (id === 'crossbow' ? boltInHand(A.k) : id === 'zapper' && clipInHand(A.k));
+  if (m.bolt.visible) { const g = geometry(id === 'zapper' ? 'zap_clip' : 'bolt_one'); if (m.bolt.geometry !== g) m.bolt.geometry = g; }
   m.boll.visible = !!act && act.kind === 'pluck' && act.t > PLUCK * PLUCK_AT && act.t < PLUCK * 0.9;
 }

@@ -109,7 +109,7 @@ test('Взрывчатка: до изучения не сделать, плат�
 
 test('Сложные вещи сперва изучают, простые открыты сразу', () => {
   const g = game();
-  const hard = ['backpack', 'charge', 'crossbow', 'firebolt', 'flamer', 'glider', 'molotov', 'rod', 'spyglass'];
+  const hard = ['backpack', 'charge', 'crossbow', 'firebolt', 'flamer', 'gate', 'glider', 'molotov', 'rod', 'spyglass', 'zapper'];
   assert.deepEqual(Object.keys(RULES.recipes).filter((id) => !g.craft.known.includes(id)).sort(), hard);
   assert.deepEqual(Object.keys(STUDIES).sort(), hard);
   g.inv.add('berry', 2); g.inv.add('shroom', 1);

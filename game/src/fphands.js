@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { gripPoint } from './grove.js';
 import { SWING, PLUCK_AT, SHOVE_T } from './swing.js';
-import { bowModel, boltInHand, loadHand, lasts } from './act-pose.js';
+import { bowModel, boltInHand, loadHand, zapModel, zapHand, clipInHand, lasts } from './act-pose.js';
 import { rockAt } from './solids.js';
 import { heightAt, terrainAt } from './terrain.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
@@ -272,10 +272,12 @@ export function buildHands() {
   // Арбалет. Перезарядка: нос вниз, левая рука берёт тетиву и тянет её к замку (дуга гнётся), щелчок;
   // достаёт болт с пояса, кладёт в жёлоб, досылает — и арбалет снова смотрит вперёд
   const NO_LOAD = { low: 0, string: 0, hip: 0, lay: 0, push: 0, pull: 0 };
-  function bowPose(player, out, torch = false) {
+  function bowPose(player, out, id) {
+    const torch = id === 'flamer', zap = id === 'zapper';
     const bk = player.bowK ?? 1;
-    if (!torch) { const g = heldGeometry(bowModel(bk, player.bowLoaded !== false || bk > 0)); if (tools.crossbow.geometry !== g) tools.crossbow.geometry = g; }
-    const kick = torch ? (player.torchOn ? .12 + .08 * Math.random() : 0) : player.shotT || 0, k = torch ? player.torchK ?? 1 : bk;
+    if (id === 'crossbow') { const g = heldGeometry(bowModel(bk, player.bowLoaded !== false || bk > 0)); if (tools.crossbow.geometry !== g) tools.crossbow.geometry = g; }
+    const kick = torch ? (player.torchOn ? .12 + .08 * Math.random() : 0) : player.shotT || 0, k = (torch ? player.torchK : zap ? player.zapK : player.bowK) ?? 1;
+    if (zap) { const g = heldGeometry(zapModel(k)); if (tools.zapper.geometry !== g) tools.zapper.geometry = g; zapPose(player, out, k, kick); return; }
     const L = torch || !(k > 0 && k < 1) ? NO_LOAD : loadHand(k), low = torch && k > 0 && k < 1 ? ease(Math.min(1, k / .2)) * (1 - ease(Math.max(0, (k - .82) / .18))) : L.low;
     // рывок: пока тянет, арбалет подаётся к себе и дрожит
     const heave = L.string * Math.sin(L.pull * Math.PI), shake = heave * .0035 * Math.sin(t * 46), seat = L.lay * Math.sin(L.push * Math.PI);
@@ -306,13 +308,36 @@ export function buildHands() {
       if (L.lay) { at(_v, .13 - .11 * L.push, .125 + .03 * (1 - L.push), .01).addScaledVector(_y, -.085).addScaledVector(_z, .022); want[0].lerp(_v, L.lay); wcurl[0] += (.62 - wcurl[0]) * L.lay; }
     }
     quickL = 1;
-    bolt.visible = boltInHand(k);
+    bolt.visible = boltInHand(k); if (bolt.visible) bolt.geometry = heldGeometry('bolt_one');
     // болт в пальцах лежит вдоль ложи, остриём вперёд, в какую бы сторону ни повернулась кисть
     if (bolt.visible) {
       _qi.copy(wrot[0]).invert();
       bolt.quaternion.setFromUnitVectors(UP, _v.copy(_bz).applyQuaternion(_qi));
       bolt.position.set(.006, .098, -.03).addScaledVector(_v, .11);   // держит за хвост, дальше болт ляжет сам собой
     }
+  }
+  // Автомат: наклонил к себе, левая вынимает пустой кристалл, приносит новый и досылает ладонью
+  function zapPose(player, out, k, kick) {
+    const L = k > 0 && k < 1 ? zapHand(k) : { low: 0, mag: 0, hip: 0, drop: 0 }, slap = L.low && k > .7 && k < .8 ? Math.sin((k - .7) / .1 * Math.PI) : 0;
+    cur[0].x -= .06 * L.low; cur[0].y += .03 * kick + .035 * L.low + .014 * slap; cur[0].z += .07 * kick - .06 * L.low;
+    cur[2].y += .16 * kick + .24 * L.low; cur[2].x -= .3 * L.low; cur[1].x -= .42 * L.low; cur[1].z += .2 * L.low;
+    if (out < .9) return;
+    _bz.copy(cur[2]).normalize(); _by.copy(cur[1]).addScaledVector(_bz, -cur[1].dot(_bz)).normalize(); _bx.crossVectors(_by, _bz);
+    const at = (v, s, h, w) => v.copy(cur[0]).addScaledVector(_bz, s).addScaledVector(_by, h).addScaledVector(_bx, w);
+    at(want[0], .15, -.005, .055);
+    _y.copy(_bz).multiplyScalar(.55).addScaledVector(_bx, -.75).addScaledVector(_by, .35).normalize();
+    _z.copy(_by).negate().addScaledVector(_y, _by.dot(_y)).normalize(); _x.crossVectors(_y, _z);
+    wrot[0].setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+    want[0].addScaledVector(_y, -.07).addScaledVector(_z, .03);
+    wcurl[0] = .55; whook[0] = 0; inWorld[0] = false;
+    if (!L.low) return;
+    quickL = 1;
+    // кристалл стоит в ладони, ладонь под ним; к гнезду подносит снизу
+    const under = .06 * (k > .4 ? L.drop : k > .24 ? 1 : 0);
+    if (L.mag) { at(_v, .122, -.045 - under, .012).addScaledVector(_y, -.075).addScaledVector(_z, .02); want[0].lerp(_v, L.mag); wcurl[0] += (.6 - wcurl[0]) * L.mag; }
+    if (L.hip) { _v.set(-.2, -.52, -.24); want[0].lerp(_v, L.hip); }
+    bolt.visible = clipInHand(k);
+    if (bolt.visible) { bolt.geometry = heldGeometry('zap_clip'); _qi.copy(wrot[0]).invert(); bolt.quaternion.setFromUnitVectors(UP, _v.copy(_by).applyQuaternion(_qi)); bolt.position.set(0, .078, -.035).addScaledVector(_v, .02); }
   }
   let quickL = 0;
   const UP = new THREE.Vector3(0, 1, 0);
@@ -334,6 +359,7 @@ export function buildHands() {
     spyglass: [V(.25, -.17, -.46), V(-.3, .62, -.72), V(-.8, -.05, -.6)],
     rod: [V(.25, -.2, -.44), V(-.2, .42, -.88), V(-.1, .9, .42)],
     crossbow: [V(.17, -.235, -.36), V(-.03, 1, 0), V(-.1, .035, -1)],
+    zapper: [V(.17, -.225, -.37), V(-.03, 1, 0), V(-.11, .04, -1)],
     flamer: [V(.18, -.24, -.38), V(-.03, 1, 0), V(-.12, .04, -1)],
     molotov: [V(.262, -.17, -.48), V(-.12, .97, -.2), V(-.66, -.02, -.75)],
     glider: [V(.27, -.19, -.54), V(-.3, .86, -.42), V(-.66, -.1, -.75)],
@@ -372,7 +398,7 @@ export function buildHands() {
     axe2: [[.22, V(.25, .05, -.38), V(.14, .68, .72), V(-.2, .72, -.66)], [.42, V(.12, -.185, -.62), V(-.2, .48, -.85), V(-.28, -.84, -.46)],
       [.56, V(.125, -.18, -.6), V(-.2, .52, -.82), V(-.3, -.82, -.5)]],
   };
-  SWINGS.flamer = SWINGS.crossbow; SWINGS.glider = SWINGS.hammer;
+  SWINGS.flamer = SWINGS.zapper = SWINGS.crossbow; SWINGS.glider = SWINGS.hammer;
   // за спину: через плечо, головкой назад
   const BACK = [V(.3, -.03, -.42), V(.34, .8, .5), V(-.3, .55, -.76)], GONE = [V(.4, .3, .12), V(.25, -.1, .96), V(-.1, .98, .12)];
   const cur = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)];
@@ -501,7 +527,7 @@ export function buildHands() {
             cur[0].x -= .02 * sw; cur[0].y += lift + .014 * sw; cur[0].z -= .03 * sw;
             cur[1].x += .07 * sw; cur[1].z -= .08 * sw;
           }
-          if (id === 'crossbow' || id === 'flamer') bowPose(player, out, id === 'flamer');
+          if (id === 'crossbow' || id === 'flamer' || id === 'zapper') bowPose(player, out, id);
           if (id === 'spear') both = player.swingT > 0 ? 1 : player.acts?.guard > 0 && !player.pluck && !gest && player.grounded ? ease(Math.min(1, player.acts.guard * 2)) * Math.max(0, 1 - 1.6 * Math.max(0, sp - .35)) : 0;
           if (both > 0 && player.swingT <= 0) for (let n = 0; n < 3; n++) cur[n].lerp(AIM[n], both);
           if (id === 'rod' && player.rodBite) { cur[1].y += .035 * player.rodBite * Math.sin(t * 41) - .1 * player.rodBite; cur[0].y += .006 * player.rodBite * Math.sin(t * 37); }
