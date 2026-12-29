@@ -67,7 +67,7 @@ function colIn(s, x, z, y) {
 // full — все треугольники модели (верх, бока, низ). Если даны, опора строится по всему телу:
 // в каждой клетке верх = самая высокая точка модели, низ = самая низкая. Так выпуклые бока
 // твёрдые там, где их видно, а под скруглённым низом можно пройти — без невидимых стен.
-export function addMeshTop(tris, cell = 0.25, { soft = false, hang = false, slope = false, under, climb = false, roof = false, full = null } = {}) {
+export function addMeshTop(tris, cell = 0.25, { soft = false, hang = false, slope = false, under, climb = false, roof = false, full = null, easy = false } = {}) {
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y0 = 1e9;
   for (let i = 0; i < tris.length; i += 3) {
     x0 = Math.min(x0, tris[i]); x1 = Math.max(x1, tris[i]);
@@ -85,7 +85,7 @@ export function addMeshTop(tris, cell = 0.25, { soft = false, hang = false, slop
   rasterTris(tris, f, null, x0, z0, nx, nz, cell);
   if (full) rasterTris(full, f, bf, x0, z0, nx, nz, cell);
   const cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2;
-  const s = { x: cxm, z: czm, field: f, bf, x0, z0, nx, nz, cell, top: -1e9, bottom: under !== undefined ? under : hang || full ? y0 : -1e9, soft, off: false, slope, climb, roof };
+  const s = { x: cxm, z: czm, field: f, bf, x0, z0, nx, nz, cell, top: -1e9, bottom: under !== undefined ? under : hang || full ? y0 : -1e9, soft, off: false, slope, climb, roof, easy };   // easy — лиана: держаться легче, чем за камень
   insert(s, Math.hypot(x1 - x0, z1 - z0) / 2 + cell);
   return s; // off = true — объекта сейчас нет (разбитый валун)
 }

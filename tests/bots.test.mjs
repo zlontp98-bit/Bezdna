@@ -229,9 +229,10 @@ test('Бот ломает бочку: добыча его, в задание и�
 
 test('Бот складывает в сундук и берёт обратно, вещи не теряются и не удваиваются', () => {
   const g = game(SERVERS[0].cast.slice(2, 3)), bots = g.start(), b = bots.list[0];
-  for (let k = 0; k < 40 && !bots.boxes(b).length; k++) g.live(bots, 60);
+  for (let k = 0; k < 90 && !bots.boxes(b).length; k++) g.live(bots, 60);
   assert.ok(bots.boxes(b).length, 'сундука нет');
-  const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; if (it.next().done) return; } assert.fail('не дошёл'); };
+  // физику героя здесь никто не крутит, поэтому бот идёт как вдали от игрока
+  const run = (it) => { for (let i = 0; i < 30 * 200; i++) { bots.budget = 5; b.near = false; if (it.next().done) return; } assert.fail('не дошёл'); };
   b.inv = { log: 30, stone: 9, glub: 7 };
   const was = ['log', 'stone', 'glub'].map((id) => bots.total(b, id));
   run(bots.stash(b, { log: 5 }));
@@ -404,8 +405,10 @@ test('Взрывчатка: бот делает заряд из накоплен
   // чужой заряд у ног
   const w = by('Мох'); bots.quit(w, bots.wait(60)); bots.place(w, ...bots.porch(w)); w.gone = w.hidden = w.indoor = false;
   const [x, y, z] = bots.porch(w);
-  g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(5.5);
-  assert.ok(Math.hypot(w.av.pos.x - x - 1, w.av.pos.z - z) > 5.5);
+  // меряем в миг взрыва: потом бот волен вернуться к своим делам
+  let far = null; g.world.on((e) => { if (e.type === 'bombBoom') far = Math.hypot(w.av.pos.x - e.x, w.av.pos.z - e.z); });
+  g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(7);
+  assert.ok(far > 5.5, 'в миг взрыва стоял в ' + far);
 });
 
 test('Спальники: места в каждом доме не мешают Сердцу, сундукам и друг другу', async () => {

@@ -6,7 +6,7 @@ import { Ruins } from './ruins-view.js';
 import { ruinPoint, ruinSites } from './ruins-plan.js';
 import { HALF } from './temple-plan.js';
 import { groveLayout, registerGrove, beginRide, vineCatch, vineY, REGROW, RESINS } from './grove.js';
-import { thornLayout, registerThorns } from './thorn-vines.js';
+import { thornLayout, hangLayout, registerThorns } from './thorn-vines.js';
 import { BLOOMS } from './mother-tree.js';
 import { buildGroveView } from './grove-view.js';
 import { sfx } from './sound.js';
@@ -138,7 +138,7 @@ export class Expedition {
       return [v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 1, v.a[2] + (v.b[2] - v.a[2]) * t];
     }));
     const list = thornLayout(UW.CX, UW.CZ, uwGround,
-      (x, z) => meadow(x, z) || nearLake(x, z, 5) || atTemple(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans);
+      (x, z) => meadow(x, z) || nearLake(x, z, 5) || atTemple(x, z) || uwSpace(x, z, uwGround(x, z) + 3) == null || keep.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4), spans).concat(hangLayout(UW.CX, UW.Y0, UW.CZ, UW.hangs));
     registerThorns(list);
     return list;
   }

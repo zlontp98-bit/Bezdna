@@ -242,6 +242,8 @@ export const Raids = {
   *dodge(b, q, what = 'взрывчатки', rest = 1.5) {
     b.busy = true; b.doing = 'убегает от ' + what;
     for (let t = 0, bad = 0; t < 6 && b.hp > 0 && this.danger(b.av.pos); t += 1 / 30) if (!(yield* this.toward(b, q, true, true)) && ++bad > 20) return false;
+    // к горящему заряду не возвращается, пока не рванёт
+    for (let t = 0; t < 8 && b.hp > 0 && this.world.auth.bombs.some((o) => Math.hypot(o.x - b.av.pos.x, o.z - b.av.pos.z) < HIDE * 2); t += 1 / 30) yield* this.wait(1 / 30, 'ждёт взрыва');
     yield* this.wait(rest, 'осматривается');
     return true;
   },

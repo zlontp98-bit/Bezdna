@@ -70,8 +70,8 @@ test('До каждого дерева долины есть дорога, да�
   assert.deepEqual(bad.map((t) => t.id), []);
 });
 
-test('Долинная дорога не идёт сквозь дома', () => {
-  for (const H of bots.bases) if (!H.lane) for (const q of world.auth.base.pieces) if (q.t === 'fnd' && q.by === H.id) assert.ok(bots.nav.height(bots.nav.cell(q.x, q.z)) > 1e8, H.name);
+test('Долинная дорога не идёт сквозь дома', () => {   // под свисающим с края скалы полом (hang) пройти можно
+  for (const H of bots.bases) if (!H.lane) for (const q of world.auth.base.pieces) if (q.t === 'fnd' && !q.hang && q.by === H.id) assert.ok(bots.nav.height(bots.nav.cell(q.x, q.z)) > 1e8, H.name);
 });
 
 test('Дома на бота напали снаружи: выходит через дверь, а не лезет в стену', () => {
