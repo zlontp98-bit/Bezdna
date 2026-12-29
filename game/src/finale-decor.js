@@ -7,7 +7,8 @@ import { mat, LITE } from './shaders.js';
 
 const TAU = Math.PI * 2, clamp = (v) => Math.min(1, Math.max(0, v));
 
-export function finaleDecor(field, PASS, layer) {
+// шагами: целиком это заметный рывок, а пещера достраивается, когда игрок уже в мире
+export function* finaleDecor(field, PASS, layer) {
   const rnd = mulberry32(80813), pos = [], col = [], sway = [];
   const tri = (a, b, c, k, s) => { pos.push(...a, ...b, ...c); for (const q of s) sway.push(q); for (let i = 0; i < 3; i++) col.push(...k); };
   const ray = (x, y, z, dy, lim) => { let q = y; for (let i = 0; i < 80 && Math.abs(q - y) < lim; i++) { const d = field(x, q, z); if (d < 0.04) return q; q += dy * Math.max(0.05, d * 0.7); } return null; };
@@ -26,6 +27,7 @@ export function finaleDecor(field, PASS, layer) {
   // папоротники: у стен и на глыбах, посередине остаётся тропа
   const N = LITE ? 60 : 130;
   for (let n = 0, t = 0; n < N && t < N * 12; t++) {
+    if (t % 8 === 0) yield;
     const x = 9 - Math.pow(rnd(), 1.5) * 62, A = axis(x), u = (rnd() < 0.5 ? -1 : 1) * (0.42 + 0.6 * rnd()) * A[3], z = A[2] + u, y0 = A[1] + 2 + rnd() * 6;
     if (field(x, y0, z) < 0.5) continue;
     const y = ray(x, y0, z, -1, 10); if (y === null || y < A[1] - 1.5) continue;
@@ -37,6 +39,7 @@ export function finaleDecor(field, PASS, layer) {
   // плети с потолка: гуще у выхода, у арки свисают занавесом по краям
   const V = LITE ? 34 : 70;
   for (let n = 0, t = 0; n < V && t < V * 12; t++) {
+    if (t % 8 === 0) yield;
     const x = 9 - Math.pow(rnd(), 1.7) * 66, A = axis(x), z = A[2] + (rnd() * 2 - 1) * A[3] * 0.95, y0 = A[1] + 5;
     if (field(x, y0, z) < 0.3) continue;
     const y = ray(x, y0, z, 1, 18); if (y === null) continue;

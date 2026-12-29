@@ -74,8 +74,15 @@ export class Spiders {
   }
 
   // ---------- расстановка: один раз, когда поле пещеры готово ----------
-  build() {
-    this.ready = true;
+  // порциями: целиком — рывок на десятую долю секунды посреди игры (пещера достраивается, когда игрок уже в мире)
+  build(ms = Infinity) {
+    this.job ||= this.assemble();
+    for (const end = performance.now() + ms; ;) {
+      if (this.job.next().done) { this.job = null; this.ready = true; return true; }
+      if (performance.now() >= end) return false;
+    }
+  }
+  *assemble() {
     this.thread = threadMesh(); this.thread2 = threadMesh();
     this.cocoon = new THREE.Mesh(cocoonGeo(), cocoonMaterial());
     this.cocoon.visible = false; this.cocoon.layers.set(1); this.cocoon.renderOrder = 2;
@@ -83,8 +90,8 @@ export class Spiders {
     this.gem.frustumCulled = false; this.gem.visible = false; this.gem.layers.set(1);
     this.scene.add(this.thread, this.thread2, this.cocoon, this.gem);
     const clumps = [], lights = [];
-    for (const q of this.nests) this.nest(q, clumps, lights);
-    LONERS.forEach(([kind, x, y, z], i) => this.loner(kind, V(x, y, z), i, clumps));
+    for (const q of this.nests) yield* this.nest(q, clumps, lights);
+    for (let i = 0; i < LONERS.length; i++) { const [kind, x, y, z] = LONERS[i]; this.loner(kind, V(x, y, z), i, clumps); yield; }
     this.deep.extraLights = (this.deep.extraLights || []).concat(lights);
     this.clumps = new Pickups(this.scene, 'web', clumps, clumpGeo(), this.player, this.inv, this.world, this.toast);
     this.clumps.mesh.layers.set(1); this.clumps.mesh.renderOrder = 1;
@@ -131,7 +138,7 @@ export class Spiders {
     B.sheet(o, ends, n);
     return true;
   }
-  nest(q, clumps, lights) {
+  *nest(q, clumps, lights) {
     const rnd = mulberry32(SEED ^ (q.c[0] * 131 | 0)), c = V(...q.c), B = new WebBuf(), [count, nWeb] = NEST[q.id];
     const hug = (p) => { const n = V(); stick(p, n, 3); return n; };
     const spot = (k = 1) => { const a = rnd() * PI * 2, r = q.r * sqrt(rnd()) * k; return V(c.x + cos(a) * r, c.y + 1.6, c.z + sin(a) * r); };
@@ -141,23 +148,27 @@ export class Spiders {
       const o = spot(0.95); o.y = c.y + 1 + rnd() * q.h * 0.75;
       const a = rnd() * PI * 2;
       if (this.net(B, o, V(cos(a), (rnd() - 0.5) * 1.1, sin(a)).normalize(), rnd, 3.4, 5)) made++;
+      yield;
     }
     // лаз: рваная сеть под сводом, чтобы снизу можно было пройти
     const lane = (t, h) => V(q.a[0] + q.ux * q.L * t - q.uz * 1.3 * sin(t * PI * 2), q.a[1] + h, q.a[2] + q.uz * q.L * t + q.ux * 1.3 * sin(t * PI * 2));
     for (let k = 0, n = 0; k < 40 && n < 4; k++) {
       const o = lane(0.16 + rnd() * 0.32, 1.4), s = ray(o, UP, 8);
       if (s !== null && s > 1.7) { o.y += s - 0.55 - rnd() * 0.4; if (this.net(B, o, V(q.ux + (rnd() - 0.5) * 0.7, 0.4 * (rnd() - 0.3), q.uz).normalize(), rnd, 3.2, 4)) n++; }
+      yield;
     }
     // у входа паутина на стенах и полу: гнездо видно ещё из хода
     for (let k = 0; k < 9; k++) {
       const o = lane(0.1 + rnd() * 0.3, 1.2), a = rnd() * PI * 2, d = k < 3 ? DOWN : V(-q.uz * cos(a), abs(sin(a)), q.ux * cos(a)), s = ray(o, d, 7);
       if (s !== null) { const p = at(o, d, s), n = hug(p); B.patch(p, n, 0.9 + rnd() * 0.9, hug, rnd); }
+      yield;
     }
     { const p = lane(0.2, 2.2); lights.push({ x: p.x, y: p.y, z: p.z, r: 5, k: 0.35, col: [0.5, 0.42, 1] }); }
-    for (let k = 0; k < 7; k++) { const p = drop(spot(0.8)); if (p) { const n = hug(p); B.patch(p, n, 1.3 + rnd() * 1.2, hug, rnd); } }
+    for (let k = 0; k < 7; k++) { const p = drop(spot(0.8)); if (p) { const n = hug(p); B.patch(p, n, 1.3 + rnd() * 1.2, hug, rnd); } yield; }
     for (let k = 0; k < 8; k++) {
       const o = V(c.x, c.y + 1 + rnd() * 3, c.z), a = rnd() * PI * 2, d = V(cos(a), rnd() * 0.5, sin(a)).normalize(), s = ray(o, d, 14);
       if (s !== null) { const p = at(o, d, s), n = hug(p); B.patch(p, n, 1 + rnd() * 1.2, hug, rnd); }
+      yield;
     }
     // добыча пауков: коконы на нитях под сводом
     for (let k = 0, n = 0; k < 14 && n < 3; k++) {
@@ -169,11 +180,13 @@ export class Spiders {
       B.strand(V(o.x, y + sc * 1.75, o.z), top, 0.02); n++;
     }
     this.webMesh(B, c);
+    yield;
     for (let k = 0, n = 0; k < 120 && n < nWeb; k++) {
       const o = spot(1.05), g = drop(o); if (!g) continue;
       let p = g;
       if (rnd() < 0.55) { const a = rnd() * PI * 2, d = V(cos(a), 0, sin(a)), w = V(g.x, g.y + 0.5 + rnd() * 0.7, g.z), s = ray(w, d, 5); if (s !== null) p = at(w, d, s); }
       if (this.clump(clumps, p, g.y, rnd)) n++;
+      if (k % 8 === 0) yield;
     }
     lights.push({ x: c.x, y: c.y + q.h * 0.55, z: c.z, r: q.r * 1.25, k: 0.85, col: [0.42, 0.42, 1] });
     for (let i = 0, k = 0; i < count && k < 200; k++) {
@@ -183,6 +196,7 @@ export class Spiders {
       const p = at(o, d, s);
       if (this.list.some((e) => e.p.distanceTo(p) < 2)) continue;
       this.add(`spider:${q.id}:${i}`, p, up, i ? 0.78 + rnd() * 0.24 : 1.3, { nest: q, wake: 0 }); i++;
+      yield;
     }
   }
   clump(out, p, floor, rnd) {
@@ -485,7 +499,7 @@ export class Spiders {
   // ---------- каждый кадр ----------
   update(dt, want, active, pick, cam) {
     const pl = this.player, p = pl.pos;
-    if (!this.ready) { if (p.y > -150) return; this.build(); }
+    if (!this.ready) { if (p.y > -150) return; if (!this.build(2.5)) return; }
     this.time = performance.now() / 1000;
     const below = p.y < -150, now = this.world.now();
     this.prey = [];

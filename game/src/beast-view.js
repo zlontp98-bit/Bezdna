@@ -361,6 +361,7 @@ export function sculpt(kind, ms = 3) {
   do { const r = g.next(); if (r.done) { finish(kind, r.value); return true; } } while (performance.now() < end);
   return false;
 }
+export const SHAPES = Object.keys(KINDS);
 export function shapeOf(kind) { sculpt(kind, Infinity); return shapes[kind]; }
 
 // Один зверь на экране. turn(сустав, x, y, z) — повороты, shift — сдвиг всего тела; apply() отправляет позу в шейдер

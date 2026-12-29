@@ -371,7 +371,7 @@ export class Expedition {
         n.hidden = hidden;
       }
       if (hidden) continue;
-      const [x, y, z] = n.pos;
+      const x = n.pos[0], y = n.pos[1], z = n.pos[2];
       if (
         n.groveIndex != null &&
         !this.scan &&

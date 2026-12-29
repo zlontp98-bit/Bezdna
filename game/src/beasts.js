@@ -9,7 +9,7 @@ import { idRand, RULES } from './world.js';
 import { Nav } from './bots/nav.js';
 import { WEAPONS, sight, weapon } from './bots/fight.js';
 import { mat } from './shaders.js';
-import { Puppet, sculpt } from './beast-view.js';
+import { Puppet, sculpt, SHAPES } from './beast-view.js';
 import { moveBeast } from './beast-moves.js';
 import { cry, sfx } from './sound.js';
 
@@ -365,6 +365,16 @@ export class Beasts {
     P.shadow = new THREE.Mesh(this.blob, this.shade); P.shadow.renderOrder = 1;
     for (const m of [P.mesh, P.shadow]) { m.layers.set(s.zone === 'valley' ? this.layer : 0); this.scene.add(m); }
   }
+  // Под экраном загрузки: слепить фигуру и отдать её видеокарте. Первый зверь каждого вида остаётся спрятанным,
+  // чтобы видеокарта не забыла его шейдер
+  get kinds() { return SHAPES; }
+  warm(kind) {
+    const all = this.ready ||= new Map();
+    let m = all.get(kind);
+    if (!m) { m = new Puppet(kind).mesh; m.frustumCulled = false; m.position.set(0, -3000, 0); all.set(kind, m); this.scene.add(m); }
+    m.visible = true;
+  }
+  warmed() { for (const m of this.ready?.values() || []) m.visible = false; }
   hide(s) { this.scene.remove(s.puppet.mesh, s.puppet.shadow); s.puppet.mesh.material.dispose(); s.puppet = null; }
   pose(s, dt) {
     const P = s.puppet, m = P.mesh, K = s.K;

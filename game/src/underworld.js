@@ -751,11 +751,21 @@ export function commitShade() { shadeTex.needsUpdate = true; }
 // RGBA half: r — высота пола ОТ уровня долины (Y0; в half-float мировые −526 м огрубились бы до полуметра),
 // g — густота: трава на пологом полу, не на камнях гор, не у луча и не под низким сводом.
 // Ячейка ≈ 2 м, центры ячеек — как у LinearFilter текстуры (−EXT + (i + 0.5)·cell).
-export function valleyGrassMap() {
+// ms — сколько можно считать за этот вызов: карта большая, и целиком она давала рывок. null — ещё не готова
+let grassJob = null;
+export function valleyGrassMap(ms = Infinity) {
   if (!UW.ready) return null;
   if (UW.grassTex) return UW.grassTex;
+  grassJob ||= grassRows();
+  for (const end = performance.now() + ms; ;) {
+    const { done, value } = grassJob.next();
+    if (done) { grassJob = null; return value; }
+    if (performance.now() >= end) return null;
+  }
+}
+function* grassRows() {
   const N = 512, cell = (2 * EXT) / N, data = new Uint16Array(N * N * 4), half = THREE.DataUtils.toHalfFloat;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++, yield) for (let i = 0; i < N; i++) {
     const x = -EXT + (i + 0.5) * cell, z = -EXT + (j + 0.5) * cell, o = (j * N + i) * 4;
     const g = gridH(FL, x, z), c = gridH(CE, x, z);
     let d = 0;

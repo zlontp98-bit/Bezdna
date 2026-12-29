@@ -4,14 +4,15 @@ import { terrainAt } from './terrain.js';
 // На них можно стоять и запрыгивать, под арками — проходить.
 const CELL = 6;
 export const COL_WALL = 40; // насколько «выше ног» считается тело колонны
-const grid = new Map();
+// ключ клетки — число: строка на каждую из сотен точек за кадр мусорила в памяти, и сборка мусора давала рывки
+const grid = new Map(), cell = (i, j) => (i + 32768) * 65536 + j + 32768;
 export let hitSolid = false; // последняя точка опирается на объект, а не на землю
 export let ceiling = 1e9;    // низ ближайшего объекта над головой
 export let lastSolid = null; // объект, на котором стоит последняя точка (для наклона)
 
 // есть ли на этом месте твёрдая постройка (плита, столб, арка): растения на неё не ставим
 export function blockedByStone(x, z, rad) {
-  const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  const list = grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL)));
   if (!list) return false;
   for (const s of list) {
     if (s.field || s.base) continue; // валуны и острова — отдельные модели, их растения уже обходят; постройки игрока — не помеха
@@ -24,7 +25,7 @@ function insert(s, rad) {
   s.rad = rad;
   for (let cx = Math.floor((s.x - rad) / CELL); cx <= Math.floor((s.x + rad) / CELL); cx++)
     for (let cz = Math.floor((s.z - rad) / CELL); cz <= Math.floor((s.z + rad) / CELL); cz++) {
-      const k = cx + ',' + cz;
+      const k = cell(cx, cz);
       (grid.get(k) || grid.set(k, []).get(k)).push(s);
     }
 }
@@ -34,7 +35,7 @@ export function removeSolid(s) {
   const rad = s.rad;
   for (let cx = Math.floor((s.x - rad) / CELL); cx <= Math.floor((s.x + rad) / CELL); cx++)
     for (let cz = Math.floor((s.z - rad) / CELL); cz <= Math.floor((s.z + rad) / CELL); cz++) {
-      const l = grid.get(cx + ',' + cz), i = l ? l.indexOf(s) : -1;
+      const l = grid.get(cell(cx, cz)), i = l ? l.indexOf(s) : -1;
       if (i >= 0) l.splice(i, 1);
     }
 }
@@ -156,7 +157,7 @@ export function addBox(x, z, hx, hz, rot, top, bottom = -1e9) {
 export function groundAt(x, z, y, forCamera = false) {
   let h = terrainAt(x, z, y);   // в туннеле под скалой — его пол
   hitSolid = false; ceiling = 1e9; lastSolid = null;
-  const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  const list = grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL)));
   if (!list) return h;
   for (const s of list) {
     if (s.off || (forCamera && s.soft)) continue;
@@ -216,7 +217,7 @@ export function stackTop(s, x, z) {
 // Верх ветки или корня большого дерева в точке: не выше top и не ниже top − span (null — ветки нет)
 export function limbTop(x, z, top, span) {
   let best = null;
-  for (const s of grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) || []) {
+  for (const s of grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL))) || []) {
     if (!s.limb || s.off) continue;
     const h = fieldAt(s, x, z);
     if (h <= top && h >= top - span && (best === null || h > best)) best = h;
@@ -225,7 +226,7 @@ export function limbTop(x, z, top, span) {
 }
 // Лазание по бокам скал (climb: true): есть ли в точке (x, y, z) сама скала — а не только её верх?
 export function rockAt(x, z, y) {
-  const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  const list = grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL)));
   if (!list) return null;
   for (const s of list) {
     if (s.off || !s.climb) continue;
@@ -301,7 +302,7 @@ export function solidNormal(x, z, out, e = 0.3) {
 // Твёрдые постройки (плиты, столбы, арки) вокруг точки с их высотами — для проверки, не мешают ли они
 // чему-то построенному на другой высоте. Плиты-карты высот (камни, острова) не включены.
 export function solidsNear(x, z, rad) {
-  const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)), out = [];
+  const list = grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL))), out = [];
   if (!list) return out;
   for (const s of list) {
     if (s.field) continue;
@@ -337,7 +338,7 @@ const KNEE = 0.66, HEAD = 1.25;
 export function wallBetween(x0, y0, z0, x1, y1, z1) {
   const ax = Math.floor(x0 / CELL), az = Math.floor(z0 / CELL), bx = Math.floor(x1 / CELL), bz = Math.floor(z1 / CELL);
   for (let i = Math.min(ax, bx); i <= Math.max(ax, bx); i++) for (let j = Math.min(az, bz); j <= Math.max(az, bz); j++)
-    for (const s of grid.get(i + ',' + j) || []) {
+    for (const s of grid.get(cell(i, j)) || []) {
       if (!s.box || s.off) continue;
       const u = (x0 - s.x) * s.c - (z0 - s.z) * s.s, w = (x0 - s.x) * s.s + (z0 - s.z) * s.c;
       if (Math.abs(u) <= s.hx && Math.abs(w) <= s.hz) continue;
@@ -367,7 +368,7 @@ export function inSight(a, b) {
 
 // Как solidAt, но возвращает сам объект. Рельеф проверяется отдельно.
 export function solidObjectAt(x, y, z, pad = 0, soft = false, accept = null) {
-  const list = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  const list = grid.get(cell(Math.floor(x / CELL), Math.floor(z / CELL)));
   if (!list) return null;
   for (const s of list) {
     if (s.off || (s.soft && !s.col && !soft) || (accept && !accept(s))) continue;

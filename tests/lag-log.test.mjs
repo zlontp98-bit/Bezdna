@@ -57,3 +57,12 @@ test('Журнал не растёт без конца и помещается �
   assert.ok(g.lag.places.size <= 120 && g.lag.hitches.size <= 120);
   assert.ok(g.lag.text().length < 16000, 'длина ' + g.lag.text().length);
 });
+test('Непонятный рывок: видно, был ли занят поток игры и собирался ли мусор; опоздавший кадр ищет виновника в позапрошлом', () => {
+  const g = make(); g.play(3, 16.6);
+  g.frame(120); g.lag.busy(-60, 90); g.lag.swept();
+  assert.match(g.lag.text(), /поток игры был занят 90 мс, собирался мусор/);
+  g.lag.clear(); g.play(3, 16.6); g.frame(130);
+  assert.match(g.lag.text(), /поток игры был свободен/);
+  g.lag.clear(); g.play(3, 16.6); g.frame(16.6, { боты: 100 }); g.frame(120, { камера: 1 });
+  assert.deepEqual([...g.lag.hitches.values()].map((e) => e.cause), ['боты']);
+});
