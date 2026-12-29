@@ -50,7 +50,9 @@ test('Гнёзда вырезаны в пещере, а кристаллы и р
     assert.ok(W.before(x, y + 2.5, z) < 0, q.id + ': раньше здесь был камень');
     for (let k = 0; k <= 1; k += 0.05) assert.ok(W.field(q.a[0] + (x - q.a[0]) * k + 1.3 * Math.sin(k * Math.PI * 2) * -q.uz, q.a[1] + (y - q.a[1]) * k + 1.4, q.a[2] + (z - q.a[2]) * k + 1.3 * Math.sin(k * Math.PI * 2) * q.ux) > 0, `${q.id}: лаз свободен, ${k.toFixed(2)}`);
   }
-  const was = all({ ...W, field: W.before }), now = new Set(all(W));
+  // последний зал перед лучом вырезан заново (finale.js), там всё разложено по новому рельефу
+  const old = (s) => { const [x, y, z] = s.split(',').map(Number); return !W.finale.inside(x, y, z); };
+  const was = all({ ...W, field: W.before, finale: null }).filter(old), now = new Set(all(W).filter(old));
   const lost = was.filter((s) => !now.has(s));
   assert.ok(now.size <= was.length && lost.length <= 2, 'пропало: ' + lost.join(' | '));
   for (const s of now) assert.ok(was.includes(s), 'сдвинулось: ' + s);
