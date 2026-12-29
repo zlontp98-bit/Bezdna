@@ -1397,7 +1397,7 @@ async function openBots() {
     hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp, god: () => vitals.god }, say: toast,
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
-    world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
+    world, store, player, cast: server.cast, raids: !server.calm, clan: server.clan, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
     giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), animals: () => beasts.game(), iron: mine.list.filter((t) => t.ore && uwInside(t.x, t.z, t.y + 1)),
     slug: (o, v) => zapper.launch(o, v, false),
     arrow: (o, v, hot) => Object.assign(bow.launch(o, v, false, hot), { keep: true }), crack: (i) => salvage.shake(i),
@@ -1413,7 +1413,7 @@ async function openBots() {
 }
 const serverList = new ServerList($('serverDialog'), {
   raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
-  live: (id) => bots?.status(id), diary: () => bots?.diary,
+  live: (id) => bots?.status(id), diary: () => bots?.diary, news: () => bots?.clan && bots.clanLine(),
   leave: () => { bots?.save(); store.flush(); },
 });
 $('serversOpen').addEventListener('click', () => serverList.open());
