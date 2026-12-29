@@ -59,10 +59,13 @@ export const PIECES = {
 // не детали, а то, что ставится на деталь
 export const ADDONS = {
   door: { name: 'Дверь', icon: '🚪', on: ['doorway', 'hatch'], cost: { log: 4 } },
+  gate: { name: 'Ворота', icon: '🚧', on: ['arch'], cost: { metal: 12, gear: 2 } },   // лежат в p.door, как дверь: замок и открывание те же
   bars: { name: 'Решётка', icon: '▦', on: ['window'], cost: { metal: 4 } },
   lock: { name: 'Замок', icon: '🔒', cost: { metal: 2 } },
 };
-export const addonFits = (id, p) => (id === 'lock' ? !!p.door && !p.door.lock : ADDONS[id].on.includes(p.t) && !p[id]);
+export const addonFits = (id, p) => (id === 'lock' ? !!p.door && !p.door.lock : ADDONS[id].on.includes(p.t) && !(id === 'gate' ? p.door : p[id]));
+export const isGate = (p) => p.t === 'arch' && !!p.door;                          // железные ворота: поднимаются вверх
+export const addonOf = (p, part) => ADDONS[part === 'door' && isGate(p) ? 'gate' : part];
 export const WALLS = new Set(['wall', 'doorway', 'window', 'arch', 'half', 'low']);
 export const isWall = (t) => WALLS.has(t);
 export const isFnd = (t) => t === 'fnd' || t === 'tfnd';
@@ -83,16 +86,16 @@ export function cost(t, g = WOOD) {
 }
 // ---------- прочность ----------
 // Что ломают: саму деталь, а если на ней дверь или решётка — сначала их (они слабее стены)
-export const PART_HP = { door: 150, bars: 100, heart: 150 };
+export const PART_HP = { door: 150, gate: 750, bars: 100, heart: 150 };
 export const CALM_MS = 30000; // после удара деталь полминуты нельзя чинить и улучшать
 // урон за один удар: дерево берёт только топор, камень и железо — ничто из ручного
 const HIT = { wood: { axe: 1.5 }, stone: {}, metal: {} };
 export const weakPart = (p) => (p.door ? 'door' : p.bars ? 'bars' : 'body');
-export const partMax = (p, part) => part !== 'body' ? PART_HP[part] : p.t === 'heart' ? PART_HP.heart : TIERS[p.g].hp;
+export const partMax = (p, part) => part === 'door' && isGate(p) ? PART_HP.gate : part !== 'body' ? PART_HP[part] : p.t === 'heart' ? PART_HP.heart : TIERS[p.g].hp;
 // p.hp — остаток прочности частей; нет записи — часть целая
 export const partHp = (p, part) => p.hp?.[part] ?? partMax(p, part);
 export function hitDamage(p, part, tool) {
-  const kind = part !== 'body' || p.t === 'heart' ? 'wood' : TIERS[p.g].id;
+  const kind = part === 'door' && isGate(p) ? 'metal' : part !== 'body' || p.t === 'heart' ? 'wood' : TIERS[p.g].id;
   return Object.hasOwn(HIT[kind], tool) ? HIT[kind][tool] : 0;
 }
 // насколько видны трещины: 0 — целая, 3 — вот-вот сломается
@@ -111,7 +114,7 @@ export function blast(pieces, at, { main, near, r }) {
 export function repairCost(p) {
   const out = {};
   for (const part in p.hp || {}) {
-    const price = part === 'body' ? cost(p.t, p.g) : ADDONS[part].cost, lost = 1 - partHp(p, part) / partMax(p, part);
+    const price = part === 'body' ? cost(p.t, p.g) : addonOf(p, part).cost, lost = 1 - partHp(p, part) / partMax(p, part);
     for (const id in price) out[id] = (out[id] || 0) + Math.max(1, Math.ceil(price[id] * 0.5 * lost));
   }
   return out;
@@ -129,6 +132,7 @@ export function refund(p) {
   const c = cost(p.t, p.g), out = {};
   for (const id in c) { const n = Math.floor(c[id] / 2); if (n > 0) out[id] = n; }
   if (p.door && p.t === 'doorway') out.door = 1;
+  if (isGate(p)) out.gate = 1;
   if (p.door?.lock) out.lock = 1;
   if (p.bars) out.bars = 1;
   return out;
