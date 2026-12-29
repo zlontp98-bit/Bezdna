@@ -105,6 +105,7 @@ export function pickSpots(n, nav, trees, busy = [], rnd = Math.random) {
   return out.map((s) => ({ x: s.x, z: s.z, r: +(rnd() * Math.PI).toFixed(3) }));
 }
 
+const FACES = ['wall', 'doorway', 'window'];   // стены, которые бот может перепутать
 export class Bots {
   // cast — [{ id, name, color, trait, team? }]: у команды один дом на всех; trees и rocks — списки { id, x, y, z, s } (chop.js, mine.js)
   // giants — деревья у луча (grove.js), up — лес и камни на лугу у лагеря { log, stone }, lift — подъёмник (ящики станции),
@@ -298,7 +299,11 @@ export class Bots {
         const t0 = performance.now(), r = g.next();
         this.budget -= performance.now() - t0;
         if (r.done) {
-          if (!r.value) this.diary.note('noway', b, p, `цель ${Math.round(x)}, ${Math.round(z)}`);
+          if (!r.value) {
+            this.diary.note('noway', b, p, `цель ${Math.round(x)}, ${Math.round(z)}`);
+            const i = b.isle;   // сколько раз отсюда не нашлось дороги: может, стоит там, откуда не слезть
+            b.isle = i && Math.hypot(p.x - i.x, p.z - i.z) < 25 ? { ...i, n: i.n + 1 } : { x: p.x, z: p.z, n: 1 };
+          }
           return r.value;
         }
       }
@@ -337,7 +342,7 @@ export class Bots {
   }
   // Свалился туда, откуда нет дороги домой: выбирается, пока игрок не смотрит
   *rescue(b) {
-    b.lost = 0;
+    b.lost = 0; b.isle = null;
     const [x, y, z] = this.porch(b);
     if (yield* this.walk(b, x, z, 3)) return;
     yield* this.unseen(b, 40);
@@ -364,13 +369,24 @@ export class Bots {
   *unblock(b) {
     const w = b.wallAt, find = () => this.pieces().find((q) => q.door && !q.door.open && dist(q, w) < 0.3 && Math.abs(q.y - w.bottom) < 0.5), q = find();
     b.wall = 0;
-    if (!q) { this.diary.note('stuck', b, b.av.pos, 'стена'); return false; }
+    if (!q) { this.diary.note('stuck', b, b.av.pos, 'стена'); yield* this.pry(b); return false; }
     if (B.canOpen(b.home.id, q)) { this.act(b, { type: 'bDoor', id: q.id }); yield* this.wait(0.35); return !find(); }
     if (!this.roof(b) || this.within(b)) return false;
     const held = b.av.held;
     for (let n = 0; n < 60 && b.hp > 0 && find(); n++) yield* this.swing(b, 'axe', q, 1, () => { if (b.hp > 0 && find()) this.act(b, { type: 'bHit', id: q.id, tool: 'axe' }); });
     b.av.held = held;
     return b.hp > 0 && !find();
+  }
+  // Второй раз подряд упёрся в стену на том же месте: дверей там нет (дом недостроен или стена между ним и дорогой).
+  // Выбирается к порогу этого дома, пока на него не смотрят
+  *pry(b) {
+    const p = b.av.pos, j = b.jam;
+    if (!j || Math.hypot(p.x - j.x, p.z - j.z) > 3 || this.world.now() - j.at > 300000) { b.jam = { x: p.x, z: p.z, at: this.world.now() }; return; }
+    b.jam = null;
+    const H = this.bases.reduce((m, q) => (dist(q.spot, p) < dist(m.spot, p) ? q : m), b.home);
+    if (dist(H.spot, p) > 16) return;
+    yield* this.unseen(b, 20);
+    if (b.hp > 0) this.place(b, ...this.porch(H.mates[0]));
   }
   // Сорвался, пока игрок не видел: ушибся, иногда насмерть
   *tumble(b) {
@@ -390,6 +406,11 @@ export class Bots {
     if (b.oops < -20 && b.hp > 45) {
       if (gr && steep && this.rnd() < 0.012 * b.T.clumsy) b.oops = 0.7;
       else if (a.climbing && this.rnd() < 0.001 * b.T.clumsy) { b.oops = -5; b.slips = (b.slips || 0) + 1; return { mx: 0, my: 0, jump: false, grab: true, sprint: false, yaw }; }
+    }
+    // повис на скале, а дорога внизу: у земли спрыгивает, выше — слезает, а не лезет дальше вверх
+    if (a.climbing && up < -1.5 && !(f3 && f3[1] > p.y - 1)) {
+      if (this.groundUnder(p) > p.y - 5) { a.letGo(); return stand(); }
+      return { mx: 0, my: -1, jump: false, grab: false, sprint: false, yaw: a.face ? Math.atan2(a.face.nx ?? a.n.x, a.face.nz ?? a.n.z) : yaw };
     }
     if (b.oops > 0) return { mx: 0, my: 1, jump: gr && b.oops < 0.35, grab: false, sprint: true, yaw };
     return {
@@ -456,7 +477,7 @@ export class Bots {
   roof(b) {
     const p = b.av.pos;
     return this.pieces().find((q) => {
-      if (q.t !== 'fnd' || Math.abs(q.x - p.x) > B.S || Math.abs(q.z - p.z) > B.S || p.y < q.y - 0.4 || p.y > q.y + 2.6) return false;
+      if (q.t !== 'fnd' || Math.abs(q.x - p.x) > B.S || Math.abs(q.z - p.z) > B.S || p.y < q.y - 1.5 || p.y > q.y + 2.6) return false;
       const [x, z] = B.rot(p.x - q.x, p.z - q.z, -q.r);
       return Math.abs(x) < B.S / 2 && Math.abs(z) < B.S / 2;
     })?.by;
@@ -561,8 +582,11 @@ export class Bots {
   // Как войти: двери по порядку снаружи внутрь (соты могли ещё не вырасти) и готов ли дом
   indoors(b) {
     const E = b.home.entry, all = this.near(b), way = E.way.filter((w) => !w.gate || findPiece(all, w.door));
-    return { ...E, way, ok: !!findPiece(all, E.heart) && E.way.every((w) => w.gate || findPiece(all, w.door)?.door) };
+    // на месте ворот пока глухая стена — внутрь не попасть
+    return { ...E, way, ok: !!findPiece(all, E.heart) && E.way.every((w) => (w.gate ? !this.wrong(all, w.door) : findPiece(all, w.door)?.door)) };
   }
+  // Не та деталь на месте детали p: стена вместо двери или окна
+  wrong(all, p) { return FACES.includes(p.t) && all.find((q) => q.t !== p.t && FACES.includes(q.t) && Math.abs(q.y - p.y) < 0.3 && dist(q, p) < 0.3); }
   *door(b, at, open) {
     const q = findPiece(this.near(b), at);
     if (!q?.door || !!q.door.open === open) return;
@@ -705,7 +729,7 @@ export class Bots {
     for (;;) {
       if (b.hp <= 0) { yield* this.fallen(b); continue; }
       if (b.band) { yield* this.raid(b); continue; }
-      if (b.lost > 3) yield* this.rescue(b);
+      if (b.lost > 3 || b.isle?.n > 3) yield* this.rescue(b);
       const now = this.world.now(), H = b.home, foe = !b.T.nosy && b.shyAt < now && this.stranger(b, b.av.pos, CAUTION);
       if (foe) { b.shyAt = now + 90000; yield* this.avoid(b, foe); continue; }
       if (b.invite > now) { b.invite = 0; yield* this.homey(b); continue; }
@@ -883,12 +907,14 @@ export class Bots {
     if (dist(p, t) > 5.5) {
       const l = dist(t, b.spot) || 1, k = (l + 4) / l;
       let [x, z] = [b.spot.x + (t.x - b.spot.x) * k, b.spot.z + (t.z - b.spot.z) * k];
-      if (l < 0.5 || (b.home.yard && !(Math.abs(this.land(b.home, x, z) - b.home.yard[0][1]) < 3))) [x, , z] = this.porch(b);   // на склоне и на ветке дом не обойти кругом
+      if (l < 0.5 || b.home.lane || (b.home.yard && !(Math.abs(this.land(b.home, x, z) - b.home.yard[0][1]) < 3))) [x, , z] = this.porch(b);   // на склоне и на ветке дом не обойти кругом
       if (!(yield* this.go(b, x, z, 1.4))) { yield* this.go(b, ...this.porch(b).filter((_, i) => i !== 1), 2); if (dist(p, b.spot) > 16) return; }
     }
     if (s.stage && this.saving(b, s)) return;   // пока шёл, запас могли украсть или потратить
     yield* this.swing(b, 'hammer', t, s.g || s.what ? 2 : 1);
-    if (s.p && ['wall', 'doorway', 'window'].includes(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log >= stepCost(s).log * 2) yield* this.blunder(b, s);
+    const odd = s.p && this.wrong(this.near(b), s.p);   // осталась от прошлой ошибки
+    if (odd?.by === b.home.id) this.act(b, { type: 'bDemolish', id: odd.id });
+    if (s.p && FACES.includes(s.p.t) && this.rnd() < 0.07 * b.T.clumsy && b.inv.log >= stepCost(s).log * 2) yield* this.blunder(b, s);
     if (!this.apply(b, s)) { if (++b.home.denials > 4) this.settle(b); yield* this.wait(3); } else b.home.denials = 0;
   }
   // Поставил не ту деталь: посмотрел, сломал, поставит как надо
@@ -897,10 +923,13 @@ export class Bots {
     if (!this.act(b, { type: 'bPlace', p })) return;
     b.blunders = (b.blunders || 0) + 1;
     b.doing = 'ой, не то поставил';
-    yield* this.wait(2 + this.rnd() * 2);
-    yield* this.swing(b, 'hammer', p, 2);
-    const q = findPiece(this.near(b), p);
-    if (q) this.act(b, { type: 'bDemolish', id: q.id });
+    try {
+      yield* this.wait(2 + this.rnd() * 2);
+      yield* this.swing(b, 'hammer', p, 2);
+    } finally {   // отвлекли дракой — лишнюю деталь всё равно убирает
+      const q = findPiece(this.near(b), p);
+      if (q) this.act(b, { type: 'bDemolish', id: q.id });
+    }
     yield* this.wait(0.8);
   }
   // Стройку не пускают (на поляне поселился игрок): дома ещё нет — ищем другую поляну, есть — займёмся другим
