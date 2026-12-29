@@ -104,7 +104,7 @@ export const Fights = {
     if (by !== this.hero && this.friends(t, by)) return;   // своего задело взрывом: не ссорятся
     this.react(t, by);
     // свои рядом видят и бегут на помощь
-    for (const m of this.list) if (m !== t && m !== by && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && (this.ranged(m) || flat(m.av.pos, q) < 34) && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
+    for (const m of this.list) if (m !== t && m !== by && !(this.clan && by === this.hero && this.crowd() >= this.clan.crowd) && m.hp > 40 && !m.war && m.T.brave > 0 && this.friends(m, t) && !(by !== this.hero && this.friends(m, by)) && flat(m.av.pos, p) < 32 && (this.ranged(m) || flat(m.av.pos, q) < 34) && this.steady(m)) this.quit(m, this.fight(m, by), { foe: by, run: false });
   },
   heard(p) { return p.distanceTo(this.player.pos) < 40; },
   react(b, foe) {
@@ -127,6 +127,7 @@ export const Fights = {
     if (bomb) { this.quit(b, this.dodge(b, { x: bomb.x, y: b.av.pos.y, z: bomb.z }, bomb.until ? 'огня' : 'взрывчатки')); return; }
     if (b.war || b.hp < 50 || !(b.T.brave > 0) || !this.steady(b) || !uwInside(b.av.pos.x, b.av.pos.z, b.av.pos.y + 1) || b.indoor) return;
     const p = b.av.pos, H = this.hero, near = this.spots(b);
+    if (this.clan) { this.prowl(b, near); return; }
     // задиры сами нападают на игрока, но редко и не на раненого; обиженные узнают обидчика
     // грабят дом игрока, а он рядом
     if (near < (this.ranged(b) ? 25 : 9) && b.near && b.band?.me && now > (b.again || 0) && H.hp() > 25) { b.again = now + 15000; this.quit(b, this.fight(b, H), { foe: H, run: false }); return; }

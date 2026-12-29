@@ -405,7 +405,8 @@ class LocalAuthority {
       const p = { t: q.t, g: B.WOOD, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
       // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
       const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
-      const why = B.check(p, by, B.stability(by), env);
+      // прочность держится на соседях: дальше двенадцати метров смотреть незачем, а у клана деталей сотни
+      const why = B.check(p, by, B.stability(by.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < 12)), env);
       if (why) return deny(why);
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];

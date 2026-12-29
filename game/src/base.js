@@ -70,6 +70,7 @@ export function pieceSolids(p, ground) {
 const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
 
 const GATE_S = 1.3; // за сколько секунд поднимаются ворота
+const CHUNK = 14, CLAN_ID = 'bot:clan';
 const HIT_AT = SWING * 0.42; // удар приходится на середину взмаха
 export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
@@ -106,7 +107,7 @@ export class Base {
       if (!p) return;
       const was = B.cracks(p, ev.part);
       p.hp = { ...p.hp, [ev.part]: ev.hp }; p.hitAt = ev.hitAt;
-      if (B.cracks(p, ev.part) !== was) this.dirtyOf.add(this.owner(p)); // сетку дома пересобираем, только когда трещин прибавилось
+      if (B.cracks(p, ev.part) !== was) this.stain(p); // сетку дома пересобираем, только когда трещин прибавилось
       if (this.close(p)) sfx('chop', mine ? 1 : 0.6);
       this.alarm(p, mine);
       return;
@@ -119,7 +120,7 @@ export class Base {
         const was = B.cracks(p, 'body');
         U.setHp(p, hp);
         if (rot) p.rot = rot; else delete p.rot;
-        if (B.cracks(p, 'body') !== was) { this.dirtyOf.add(this.owner(p)); this.geo.delete(id); }
+        if (B.cracks(p, 'body') !== was) { this.stain(p); this.geo.delete(id); }
       }
       for (const [id, stock, pre] of ev.stock) { const p = this.pieces.get(id); if (p) { p.stock = stock; p.pre = pre; } }
       return;
@@ -131,7 +132,7 @@ export class Base {
       this.addSolids(ev.piece);
       // ворота едут сами: остальной дом от этого не меняется
       const swung = old && B.isGate(old) && B.isGate(ev.piece) && old.door.open !== ev.piece.door.open;
-      if (!swung) this.dirtyOf.add(this.owner(ev.piece));
+      if (!swung) this.stain(ev.piece);
       else if (this.close(ev.piece)) sfx('gate', mine ? 0.8 : 0.4);
       if (ev.broke) {
         if (this.close(ev.piece)) sfx('barrelBreak');
@@ -155,7 +156,7 @@ export class Base {
       const was = ev.rot ? [...this.pieces.values()] : null;
       for (const id of ev.ids) {
         const p = this.pieces.get(id);
-        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= this.close(p); if (ev.broke && !ev.rot) this.alarm(p, mine); if (ev.rot && B.isOwn(this.world.me, p, was)) fell++; }
+        if (p) { this.stain(p); heard ||= this.close(p); if (ev.broke && !ev.rot) this.alarm(p, mine); if (ev.rot && B.isOwn(this.world.me, p, was)) fell++; }
         this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id);
       }
       if (heard) sfx('land', 1);
@@ -307,7 +308,10 @@ export class Base {
       a.needsUpdate = true;
     }
   }
-  owner(p) { return p.by === this.world.me || p.by === undefined ? '' : p.by; }
+  // База клана в разы больше обычного дома: её сетка разрезана на куски по CHUNK метров, иначе каждая новая деталь давала бы рывок
+  owner(p, dx = 0, dz = 0) { return p.by === this.world.me || p.by === undefined ? '' : p.by.startsWith(CLAN_ID) ? `${p.by}#${Math.floor((p.x + dx) / CHUNK)},${Math.floor((p.z + dz) / CHUNK)}` : p.by; }
+  // Деталь изменилась: пересобрать её сетку, а у клана и соседние куски — вид деталей зависит от соседей
+  stain(p) { for (const dx of [-4.5, 0, 4.5]) for (const dz of [-4.5, 0, 4.5]) this.dirtyOf.add(this.owner(p, dx, dz)); }
   // опора всех деталей нужна только с молотком в руке
   get st() { if (this.stOld) { this.stOld = false; this._st = B.stability([...this.pieces.values()]); } return this._st; }
 
