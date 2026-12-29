@@ -99,7 +99,9 @@
   .levels.muted {opacity:.62;}
   #settingsDialog small {font:13px/1.4 system-ui,sans-serif;color:#c6dfdd;}
   #panel .settingLine strong {color:#acdcd9;font-weight:600;}
-  #adminTip {margin:0 0 6px;font-size:13px;line-height:1.35;color:#9fb4c0;}
+  #settingsDialog .lagCopy {display:flex;justify-content:space-between;gap:10px;width:100%;min-height:44px;align-items:center;margin-top:10px;padding:6px 12px;border:0;border-radius:9px;background:#253e50;color:#ecf5f6;font:600 14px/1.2 system-ui,sans-serif;}
+  #settingsDialog .lagCopy strong {color:#acdcd9;}
+  #adminTip, #panel .tipLine {margin:0 0 6px;font-size:13px;line-height:1.35;color:#9fb4c0;}
   .switchTrack {width:36px;height:20px;border-radius:12px;background:#576979;padding:3px;box-sizing:border-box;}
   .switchTrack::before {content:'';display:block;width:14px;height:14px;border-radius:50%;background:#f1f6f5;}
   [aria-pressed=true]>.switchTrack {background:#479690;}
@@ -362,6 +364,9 @@
         <div class="seg"><button data-veg="near">Близко</button><button data-veg="mid">Средне</button><button data-veg="far">Далеко</button></div>
       </fieldset>
       <button id="showfps" class="settingLine" aria-pressed="false"><span>Счётчик FPS</span><span class="switchTrack" aria-hidden="true"></span></button>
+      <button class="settingLine lagCopy"><span>Скопировать журнал лагов</span><strong></strong></button>
+      <button id="lagClear" class="settingLine"><span>Начать журнал лагов заново</span></button>
+      <p class="tipLine">Игра сама записывает, где тормозила и что в этот миг считала. Скопируй и вставь в чат.</p>
       <h3>Камера и звук</h3>
       <button id="view" class="settingLine"><span>Камера</span><strong id="panelCamera">От третьего лица</strong></button>
       <button id="sound" class="settingLine"><span>Звук</span><span class="switchTrack" aria-hidden="true"></span></button>
@@ -457,6 +462,7 @@
   <h3>ЗВУК</h3>
   <div class="levels"></div>
   <small>Тема меню «Когда просыпается луч»</small>
+  <button class="lagCopy"><span>Скопировать журнал лагов</span><strong></strong></button>
   </dialog><div id="ver" hidden></div>
 </div>
 <dialog id="updatedDialog" aria-labelledby="updatedTitle">
