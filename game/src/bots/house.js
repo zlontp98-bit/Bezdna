@@ -157,13 +157,13 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (Math.max(Math.abs(i), Math.abs(j)) === n) rim.push([i, j]);
     for (const [i, j] of rim) for (const [a, b, r] of SIDES) {
       const far = Math.max(Math.abs(i + a), Math.abs(j + b)), gate = i === 0 && j === n && b === 1;
-      if (far > n) { out.push(at2(gate ? 'doorway' : 'wall', i + a / 2, j + b / 2, 0, r)); if (!corner(i, j)) fence.push(at2('low', i + a / 2, j + b / 2, B.H, r)); }
+      if (far > n) { out.push(at2(gate ? 'arch' : 'wall', i + a / 2, j + b / 2, 0, r)); if (!corner(i, j)) fence.push(at2('low', i + a / 2, j + b / 2, B.H, r)); }
       if (far < n && (i + j) % 2 === 0) arches.push(at2('arch', i + a / 2, j + b / 2, 0, r));
       if (corner(i, j)) { tower.push(at2(far > n ? 'window' : 'arch', i + a / 2, j + b / 2, B.H, r)); fence.push(at2('low', i + a / 2, j + b / 2, B.H * 2, r)); }
     }
-    const base = rim.map(([i, j]) => at2('fnd', i, j, 0)), walk = rim.filter(([i, j]) => !(i === STAIR && j === n)).map(([i, j]) => at2('floor', i, j, B.H)), gate = out.find((p) => p.t === 'doorway');
-    add(7, ...base.map((p) => ({ p, rim: true })), { p: at2('steps', 0, n + 1, 0) }, { p: at2('steps', 0, n - 1, 0, Math.PI) }, ...out.map((p) => ({ p })), { on: gate, what: 'door' });
-    if (lock) add(7, { on: gate, what: 'lock' });
+    const base = rim.map(([i, j]) => at2('fnd', i, j, 0)), walk = rim.filter(([i, j]) => !(i === STAIR && j === n)).map(([i, j]) => at2('floor', i, j, B.H)), gate = out.find((p) => p.t === 'arch');
+    add(7, ...base.map((p) => ({ p, rim: true })), { p: at2('steps', 0, n + 1, 0) }, { p: at2('steps', 0, n - 1, 0, Math.PI) }, ...out.map((p) => ({ p })),
+      { on: gate, what: 'gate', late: true }, ...(lock ? [{ on: gate, what: 'lock', late: true }] : []));   // железные ворота: ждут изучения и шестерёнок, стройку не держат
     add(7, ...[...arches, ...walk, at2('stairs', STAIR, n, 0, Math.PI / 2), ...tower, ...rim.filter((c) => corner(...c)).map(([i, j]) => at2('floor', i, j, B.H * 2)), ...fence].map((p) => ({ p, walk: true })));
     stone(7, [...out, ...arches, ...walk, ...base]);
   }
@@ -192,5 +192,5 @@ export function stepDone(all, s) {
   const q = findPiece(all, s.p || s.on);
   if (s.p) return !!q;
   if (!q) return false;
-  return s.what === 'lock' ? !!q.door?.lock : s.what ? !!q[s.what] : q.g >= s.g;
+  return s.what === 'lock' ? !!q.door?.lock : s.what === 'gate' ? !!q.door : s.what ? !!q[s.what] : q.g >= s.g;
 }

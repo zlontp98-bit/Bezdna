@@ -304,7 +304,7 @@ test('Дорога к сундуку: в каменный дом — через 
     for (const s of houseSteps(name, at, 1, { tier: 2, lock: true })) {
       if (s.p) { all.push({ ...s.p, g: 1, id: all.length + 1, by: 'a' }); continue; }
       const q = findPiece(all, s.on);
-      if (s.what === 'door') q.door = {}; else if (s.what === 'lock') q.door.lock = { auth: ['a'] }; else if (s.g) q.g = s.g;
+      if (s.what === 'door' || s.what === 'gate') q.door = {}; else if (s.what === 'lock') q.door.lock = { auth: ['a'] }; else if (s.g) q.g = s.g;
     }
     const box = { x: E.box[0][0], y: E.box[0][1], z: E.box[0][2] }, P = breach(all, box, 'b', () => 0.4);
     assert.ok(P && P.steps.length === E.way.length && P.hits < 100 * E.way.length + 10, `${name}: ${P?.hits}`);
