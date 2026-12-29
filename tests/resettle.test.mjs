@@ -53,3 +53,20 @@ test('Переезд один раз, вместе с сундуком; дома
   assert.equal(seen.filter((t) => t === 'bChanged').length, 5);
   assert.equal(settleOnce(world, store), 0);
 });
+
+test('Сердце лагеря переезжает вместе с домом, сарай рядом остаётся в его круге, запас цел', () => {
+  let n = 0, moved = 0;
+  for (const [x, z] of spots) {
+    const main = home(x, uwGround(x, z) + 25, z, 1), shed = home(x + 14, uwGround(x + 14, z) + 25, z, 20);
+    if (!Number.isFinite(shed[0].y)) continue;
+    const heart = { id: 9, t: 'heart', x: x + 1.5, y: main[0].y, z: z + 1.5, r: 0, g: 1, by: 'me', auth: ['me'], stock: { log: 40 }, pre: { log: 0.5 } }, all = [...shed, ...main, heart], data = new Map();
+    const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }, world = new World(store, new Inventory({ get: (k, d) => d, set() {} }));
+    world.auth.base.pieces = all;
+    if (settleOnce(world, store) !== 2) continue;   // рядом ветка дерева: такой дом не трогаем
+    moved++;
+    assert.ok(Math.abs(heart.x - main[0].x - 3) < 1e-6 && Math.abs(heart.y - main[0].y) < 1e-6);
+    assert.deepEqual([heart.stock, heart.pre], [{ log: 40 }, { log: 0.5 }]);
+    if (shed.every((p) => Math.hypot(p.x - heart.x, p.z - heart.z) < B.HEART_R)) n++;
+  }
+  assert.ok(moved > 12 && n >= moved * 0.9, `в круге осталось ${n} из ${moved}`);
+});
