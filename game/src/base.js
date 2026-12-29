@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.min.js';
 import * as B from './build/engine.js';
+import * as U from './build/upkeep.js';
 import { part, merge, propMaterial } from './flora.js';
 import { pieceParts, wallRects, SPIRAL, STEPS, HATCH, hatchFloor } from './build/look.js';
 export { pieceParts, wallRects };
@@ -109,6 +110,19 @@ export class Base {
       this.alarm(p, mine);
       return;
     }
+    // минута без запаса или починка временем: сетку дома пересобираем, только когда трещин стало больше или меньше
+    if (ev.type === 'bRot') {
+      for (const [id, hp, rot] of ev.hp) {
+        const p = this.pieces.get(id);
+        if (!p) continue;
+        const was = B.cracks(p, 'body');
+        U.setHp(p, hp);
+        if (rot) p.rot = rot; else delete p.rot;
+        if (B.cracks(p, 'body') !== was) { this.dirtyOf.add(this.owner(p)); this.geo.delete(id); }
+      }
+      for (const [id, stock, pre] of ev.stock) { const p = this.pieces.get(id); if (p) { p.stock = stock; p.pre = pre; } }
+      return;
+    }
     if (ev.type === 'bPlaced' || ev.type === 'bChanged') {
       const old = this.pieces.get(ev.piece.id);
       if (old) this.dropSolids(old.id);
@@ -122,18 +136,26 @@ export class Base {
       }
       if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
       if (mine && ev.cost && !this.inv.free) for (const id in ev.cost) this.inv.remove(id, ev.cost[id]);
+      if (mine && ev.stocked) { sfx('pick', 0.8); this.toast(`❤️ В Сердце: ${costText(ev.cost)}. ${this.stockText(ev.piece)}`); }
+      if (mine && ev.give) {
+        const { got, left } = this.inv.collect(ev.give);
+        if (Object.keys(left).length) this.world.send({ type: 'bStock', id: ev.piece.id, put: left, back: true });   // не влезло в рюкзак
+        this.toast(Object.keys(got).length ? `Забрано: ${costText(got)}` : '⛔ Рюкзак полон');
+      }
       if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
-      let heard = mine;
+      let heard = mine, fell = 0;
+      const was = ev.rot ? [...this.pieces.values()] : null;
       for (const id of ev.ids) {
         const p = this.pieces.get(id);
-        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= this.close(p); if (ev.broke) this.alarm(p, mine); }
+        if (p) { this.dirtyOf.add(this.owner(p)); heard ||= this.close(p); if (ev.broke && !ev.rot) this.alarm(p, mine); if (ev.rot && B.isOwn(this.world.me, p, was)) fell++; }
         this.dropSolids(id); this.pieces.delete(id); this.geo.delete(id);
       }
       if (heard) sfx('land', 1);
+      if (fell) this.toast(`🏚️ Дом рушится без запаса: деталей ${fell}. Положи ресурсы в Сердце лагеря`);
       if (mine) {
         for (const id in ev.refund || {}) this.inv.add(id, ev.refund[id]);
         const r = costText(ev.refund || {});
@@ -148,6 +170,25 @@ export class Base {
     if (mine || !B.isOwn(this.world.me, p, [...this.pieces.values()]) || performance.now() - this.alarmAt < 20000) return;
     this.alarmAt = performance.now();
     this.toast('⚠️ Твой дом ломают!');
+  }
+  // ---------- содержание дома (build/upkeep.js) ----------
+  hoursText(h) { const m = Math.max(0, Math.round(h * 60)); return m >= 60 ? `${Math.floor(m / 60)} ч${m % 60 && m < 600 ? ` ${m % 60} мин` : ''}` : `${m} мин`; }
+  stockText(h) {
+    const s = U.status(h, [...this.pieces.values()]);
+    return !Object.keys(s.per).length ? 'Рядом пока нет деталей' : s.hours > 0 ? `Хватит на ${this.hoursText(s.hours)} игры` : `Не хватает: ${s.lack.map((id) => ITEMS[id].icon).join(' ')}`;
+  }
+  // Раз в десять минут игры напоминаем, что запас кончается или у дома нет Сердца
+  remind(dt) {
+    if ((this.warnT = (this.warnT ?? 25) - dt) > 0) return;
+    this.warnT = 600;
+    const all = [...this.pieces.values()], me = this.world.me, grace = this.world.grace / 3600000;
+    const own = all.filter((p) => p.t === 'heart' && (p.by === me || (p.auth || []).includes(me)));
+    const low = own.map((h) => U.status(h, all)).filter((s) => Object.keys(s.per).length && s.hours < 1).sort((a, b) => a.hours - b.hours)[0];
+    const bare = U.wards(all).lost.some((p) => p.by === me);
+    if (!low && !bare) return;
+    const till = grace > 0 ? ` Ещё ${this.hoursText(grace)} игры дом постоит и так` : '';
+    this.toast(low ? low.hours > 0 && !grace ? `❤️ Запаса в Сердце на ${this.hoursText(low.hours)}: положи ещё, иначе дом начнёт рушиться` : `❤️ Дому нужен запас: положи ресурсы в Сердце лагеря, иначе он рушится.${till}`
+      : `❤️ У твоего дома нет Сердца лагеря: без него и запаса он рушится.${till}`);
   }
   // Чужая деталь, до которой достаёт инструмент: под прицелом или прямо перед героем
   findRaid(hit) {
@@ -264,6 +305,7 @@ export class Base {
       this.reground();
     }
     if (this.dirty || this.dirtyOf.size) this.rebuild();
+    this.remind(dt);
     const held = this.inv.held && this.inv.held.id === 'hammer';
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); if (!held) this.menu.show(false); }
     this.act = ''; this.cand = null; this.target = null; this.raid = null;
@@ -417,14 +459,24 @@ export class Base {
   toggleDoor() { if (this.actPiece) this.world.send({ type: 'bDoor', id: this.actPiece.id }); }
   // окно Сердца лагеря (в том же окне, что и разговор с жителями)
   heartDialog() {
-    const h = this.actPiece, me = this.world.me;
-    if (!h || !this.pieces.has(h.id)) return { name: 'Сердце лагеря', text: 'Его уже нет.', acts: [] };
+    const h = this.pieces.get(this.actPiece?.id), me = this.world.me;
+    if (!h) return { name: 'Сердце лагеря', text: 'Его уже нет.', acts: [] };
     const auth = h.auth || [], inList = auth.includes(me);
-    const n = [...this.pieces.values()].filter((p) => p.t !== 'heart' && Math.hypot(p.x - h.x, p.z - h.z) < B.HEART_R).length;
+    const all = [...this.pieces.values()], st = U.status(h, all), ids = Object.keys(st.per), can = inList || h.by === me, grace = this.world.grace / 3600000;
+    // сколько доложить до hours часов; чего не хватает в рюкзаке — кладём, что есть
+    const fill = (hours) => { const c = U.need(h, all, hours), out = {}; for (const id in c) { const k = this.inv.free ? c[id] : Math.min(c[id], this.inv.count(id)); if (k > 0) out[id] = k; } return out; };
+    const put = (hours, name) => { const c = fill(hours), any = Object.keys(c).length > 0; return { label: any ? `${name} · ${costText(c)}` : name, can: can && any, run: () => this.world.send({ type: 'bStock', id: h.id, put: fill(hours) }) }; };
+    const have = Object.fromEntries(U.STOCK.filter((id) => h.stock?.[id] > 0).map((id) => [id, h.stock[id]]));
+    const lack = st.lack.map((id) => ITEMS[id].icon).join(' '), rate = ids.map((id) => `${ITEMS[id].icon} ${+st.per[id].toFixed(1)}`).join(' ');
+    const now = st.hours > 0 ? `Запаса хватит на ${this.hoursText(st.hours)} игры.` : grace > 0 ? `Запаса нет, но ещё ${this.hoursText(grace)} игры дом постоит и так.` : `Дом рушится: не хватает ${lack}.`;
+    const stock = !ids.length ? 'Поставь рядом дом, и Сердце будет его держать.' : `${now}\nЛежит: ${costText(have) || 'пусто'}. За час игры уходит: ${rate}. Пока игра закрыта, запас не тратится.`;
     return {
       name: '❤️ Сердце лагеря',
-      text: `В круге ${B.HEART_R} м строят только записанные. Записаться может любой, кто дошёл до Сердца, поэтому ставь на дверь замок.\nЗаписано: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'никого — строить может любой'}. Деталей рядом: ${n}.\nДверь, решётку и замок возьми в руку и наведи на проём, окно или дверь.`,
+      prog: ids.length ? Math.min(1, st.hours / U.FILL_H) : undefined,
+      text: `${stock}\nРядом (${B.HEART_R} м) строят только записанные: ${auth.length ? (inList ? 'ты' + (auth.length > 1 ? ` и ещё ${auth.length - 1}` : '') : auth.length + ' чужих') : 'пока никто'}. Записаться может любой, кто дошёл: ставь на дверь замок.`,
       acts: [
+        put(4, 'Запас на 4 часа'), put(U.FILL_H, `Запас на ${U.FILL_H} часа`),
+        { label: 'Забрать запас', can: can && Object.keys(have).length > 0, run: () => this.world.send({ type: 'bStock', id: h.id, take: true }) },
         ...Object.keys(B.ADDONS).map((id) => ({
           label: `${B.ADDONS[id].name} · ${costText(B.ADDONS[id].cost)}${this.inv.count(id) ? ` (есть ${this.inv.count(id)})` : ''}`,
           can: !!this.craft?.canMake(id), run: () => this.craft.make(id),
@@ -456,7 +508,7 @@ export class Base {
     if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart') for (const g of [B.STONE, B.METAL]) if (p.g < g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `${g === B.STONE ? 'В камень' : 'В железо'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
-    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.door ? `<br>дверь ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
+    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.rot ? '<br>🏚️ рушится от времени' : ''}${p.door ? `<br>дверь ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
     const sig = p.id + about + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
     if (sig === this.menuSig) return;
     this.menuSig = sig;

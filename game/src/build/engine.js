@@ -410,5 +410,8 @@ export function pack(p) {
   if (p.hang) o.hang = 1;
   if (p.auth) o.auth = p.auth.slice();
   if (p.hp) { o.hp = { ...p.hp }; o.hitAt = p.hitAt; }
+  if (p.rot) o.rot = p.rot;                      // сколько прочности съело время (upkeep.js)
+  if (p.stock) o.stock = { ...p.stock };         // запас Сердца
+  if (p.pre) o.pre = { ...p.pre };
   return o;
 }
