@@ -65,6 +65,7 @@ function war(data) {
 }
 const local = (H, p) => B.rot(p.x - H.spot.x, p.z - H.spot.z, -H.spot.r);
 const run = (g, bots, b, gen, sec) => { let done = false, out; b.mind = (function* () { out = yield* gen; done = true; for (;;) yield { mx: 0, my: 0 }; })(); for (let t = 0; t < sec && !done; t++) g.live(bots, 1); return done ? out : 'не успел'; };
+const rich = (H) => { H.known.push('gate'); H.mates[0].inv.gear = 2; };   // ворота изучены, шестерёнки есть
 const only = (bots, b) => { for (const m of bots.list) if (m !== b) { m.hidden = m.gone = true; m.av.pos.x += 5000; } };
 
 test('Клан: двадцать ботов, база и два поста на своих местах; крепость, двор и посты строятся целиком', () => {
@@ -77,17 +78,25 @@ test('Клан: двадцать ботов, база и два поста на 
     assert.ok(P.post && d > B.HEART_R * 2 && d < 90, 'пост в ' + d);
     assert.ok(bots.early(P), 'пост ждёт крепости');
   }
-  bots.grow(H, 1e4);
+  rich(H); bots.grow(H, 1e4);
   for (const P of bots.bases) if (P.post) bots.grow(P, 1e4);
   for (const P of bots.bases) assert.deepEqual(P.steps.filter((s) => !(P.big ? s.ok : stepDone(bots.pieces(), s))), [], P.name);
   assert.ok(bots.pieces().filter((p) => p.by === H.id).length < 600);
   assert.ok(bots.fenced(H));
+  const G = bots.gate(H);
+  assert.ok(B.isGate(G) && G.door.lock, 'во дворе железные ворота с замком');
+  // без изучения и шестерёнок стройка не стоит, а сломанные ворота ставят заново
+  delete G.door; H.known = [];
+  g.world.emit({ type: 'bChanged', piece: B.pack(G), by: 'x', broke: 'door', at: g.clock.t });
+  assert.equal(bots.nextStep(H.mates[0]), undefined);
+  rich(H); H.mates[0].inv.metal = 12;
+  assert.equal(bots.nextStep(H.mates[0])?.what, 'gate');
 });
 
 test('Клан: ворота двора пропускают своих в обе стороны, вблизи и вдали, дозорный ходит по стене и слезает', (t) => {
   const g = war(), bots = g.start(), H = bots.fort(), b = bots.list.find((m) => m.trait === 'guard' && m.home === H);
   t.after(walls(g.world));
-  bots.grow(H, 1e4);
+  rich(H); bots.grow(H, 1e4);
   only(bots, b);
   const { inn, out } = H.entry.court.gate;
   for (const near of [true, false]) {
@@ -142,7 +151,7 @@ test('Клан: первые 15 минут мир, потом разведчик
 test('Клан: сломанное Сердце — победа, двери открыты, база не растёт; потом приходит новый клан, всё помнится после выхода', () => {
   const g = war();
   let bots = g.start(), H = bots.fort();
-  bots.grow(H, 1e4);
+  rich(H); bots.grow(H, 1e4);
   const heart = bots.pieces().find((p) => p.t === 'heart' && p.by === H.id), n = () => bots.pieces().filter((p) => p.by === H.id).length;
   bots.pieces().splice(bots.pieces().indexOf(heart), 1);
   g.world.emit({ type: 'bRemoved', ids: [heart.id], by: H.id, at: g.clock.t, fell: 0 });
