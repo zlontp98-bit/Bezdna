@@ -33,7 +33,7 @@ export const Archers = {
     return o;
   },
   // место под печь: у стены, где не лягут спальники
-  hearth(b) { const H = b.home; return bedSpots(H.house, H.spot, this.floorOf(H), H.mirror)[H.mates.length]; },
+  hearth(b) { const H = b.home, all = bedSpots(H.house, H.spot, this.floorOf(H), H.mirror); return all[H.big ? all.length - 1 : H.mates.length]; },
   // Одно дело ради арбалета. false — сейчас делать нечего, пусть займётся другим
   *arm(b) {
     if (!b.archer || !this.indoors(b).ok || b.away > this.world.now()) return false;
@@ -114,14 +114,19 @@ export const Archers = {
 
   // ---------- стрелять ----------
   // Один ход стрелка в драке: прицелился и выстрелил или заряжает на ходу. false — цель не видно, надо подойти
+  // Откуда стреляет: дозорный на стене перегибается через перила, иначе они закрывают всё внизу
+  muzzle(b, q) {
+    const p = b.av.pos, l = flat(p, q) || 1;
+    return b.onWall && l > 3 ? { x: p.x + (q.x - p.x) / l * 2, y: p.y + 0.2, z: p.z + (q.z - p.z) / l * 2 } : p;
+  },
   *snipe(b, foe) {
     const p = b.av.pos, q = foe.av.pos, now = this.world.now();
-    if (!clear(p, q)) return false;
+    if (!clear(this.muzzle(b, q), q)) return false;
     b.av.held = 'crossbow';
-    if (now < (b.bowAt || 0)) {
+    if (now < Math.max(b.bowAt || 0, this.clan && foe === this.hero ? this.clan.volley : 0)) {   // клан стреляет в игрока по очереди
       this.face(b, q);
       const d = flat(p, q);
-      if (!b.near) { yield { ...REST }; return true; }
+      if (!b.near || b.onWall) { yield { ...REST }; return true; }   // на стене не пляшет: упадёт
       if (b.frozen > 0.3 || this.rnd() < 0.02) { b.side = -(b.side || 1); b.frozen = 0; }   // упёрся — в другую сторону
       const a = Math.atan2(-(q.x - p.x), -(q.z - p.z)) + (b.side || 1) * (d < BACK ? 2.5 : 1.57);
       const safe = groundAt(p.x - Math.sin(a) * 1.4, p.z - Math.cos(a) * 1.4, p.y + 1) > p.y - 3;
@@ -131,11 +136,11 @@ export const Archers = {
     if (foe === this.hero && now > (this.warnAt || 0)) { this.warnAt = now + 15000; this.say(`🏹 ${b.name} целится в тебя из арбалета!`); }
     b.doing = 'целится: ' + foe.name;
     for (let t = 0, end = 0.9 + this.rnd() * 0.7; t < end && b.hp > 0 && !this.over(foe); t += DT) { this.face(b, q); yield { ...REST }; }
-    if (b.hp > 0 && !this.over(foe) && this.ranged(b) && clear(p, q)) this.loose(b, foe);
+    if (b.hp > 0 && !this.over(foe) && this.ranged(b) && clear(this.muzzle(b, q), q)) this.loose(b, foe);
     return true;
   },
   loose(b, foe) {
-    const p = b.av.pos, q = foe.av.pos, hero = foe === this.hero, o = { x: p.x, y: p.y + 1.15, z: p.z };
+    const p = b.av.pos, q = foe.av.pos, hero = foe === this.hero, m = this.muzzle(b, q), o = { x: m.x, y: m.y + 1.15, z: m.z };
     const T = Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) / BOW.speed, u = hero ? this.player.vel : foe.av.vel, lead = T * this.rnd();   // упреждение берёт на глаз
     const v = { x: q.x + (u?.x || 0) * lead - o.x, y: q.y + (foe.beast?.K.aim ?? (hero && this.player.sneaking ? 0.55 : 0.8)) + BOW.g * T * T / 2 - o.y, z: q.z + (u?.z || 0) * lead - o.z };
     const l = Math.hypot(v.x, v.y, v.z) || 1, miss = l * (0.008 + 0.014 * b.T.clumsy), off = () => (this.rnd() + this.rnd() - 1) * 2 * miss;
@@ -145,6 +150,7 @@ export const Archers = {
     b.inv[hot ? 'firebolt' : 'bolt']--; b.shots = (b.shots || 0) + 1;
     b.bowAt = this.world.now() + BOW.reload * 1000 + this.rnd() * 1500;
     b.av.shotT = 1;
+    if (this.clan && hero) this.clan.volley = this.world.now() + 1800;
     if (this.heard(p)) { sfx('swing', 0.8); sfx('doorClose', 0.3); }
     this.bolts.push({ b, o, v, t: 0, hot, view: this.arrow(o, v, hot) });
   },

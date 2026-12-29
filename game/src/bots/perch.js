@@ -26,6 +26,10 @@ export const Perches = {
   yardOf(H) {
     const { spot, entry: E } = H, [ox, oz] = E.out, { door } = E.way[0];
     H.lane = H.yard = null;
+    if (H.big) {   // двор клана: перед домом, между ним и стеной
+      H.yard = Array.from({ length: 14 }, (_, k) => { const [dx, dz] = B.rot((k % 7 - 3) * 2.6 + 1.2, 9.8 + (k > 6 ? 1.7 : 0), spot.r), x = spot.x + dx, z = spot.z + dz; return [x, uwGround(x, z), z]; });
+      return;
+    }
     if (spot.tree !== undefined) {
       const edge = (layout(H.house).half[1] + 0.5) * B.S + 1.4;
       H.lane = lane(rests(this.giants[spot.tree])[spot.arm], spot.k).filter((q) => Math.hypot(q[0] - spot.x, q[2] - spot.z) > edge);
