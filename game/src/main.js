@@ -662,7 +662,7 @@ const CAM_R = 0.3;
 const _cr = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
 const EYE_R = 0.16; // шар «глаз» от первого лица
 function camBlocked(x, y, z, r = CAM_R, soft = true) {
-  for (const [a, b, c] of _cr) if (solidAt(x + a * r, y + b * r, z + c * r, 0, soft)) return true;
+  for (let i = 0; i < _cr.length; i++) { const q = _cr[i]; if (solidAt(x + q[0] * r, y + q[1] * r, z + q[2] * r, 0, soft)) return true; }
   return false;
 }
 // на каком расстоянии от головы героя луч назад упирается в камень (или вся длина, если свободно).
@@ -1063,6 +1063,9 @@ lag = new LagLog(localStorage, { version: (window.BezdnaApp?.version() || 'бр�
 addEventListener('visibilitychange', () => { lag.skip(); if (document.hidden) lag.save(); else lag.after('после сворачивания'); });
 addEventListener('pagehide', () => lag.save());
 addEventListener('blur', () => { if (running) lag.after('после шторки или скриншота'); });
+try { new PerformanceObserver((l) => { for (const e of l.getEntries()) lag.busy(e.startTime, e.duration); }).observe({ entryTypes: ['longtask'] }); } catch (_) { /* старый WebView */ }
+// пустышка пропала из памяти — значит, прошла большая сборка мусора
+if (window.FinalizationRegistry) { const r = new FinalizationRegistry(() => { lag.swept(); r.register({}, 0); }); r.register({}, 0); }
 // телефон, видеокарта и настройки: без них цифры не сравнить
 function lagHead() {
   const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), n = navigator;
@@ -1095,7 +1098,8 @@ function frame(now) {
   const caveT = performance.now(), caveReady = caveTick(waitingForCave ? 5 : 2), caveMs = performance.now() - caveT;
   if (!running) { lag.skip(); if (!starting) titleStage?.draw(now); return; }
   if (lost) return lag.skip();   // картинки нет: игра ждёт, а не идёт вслепую
-  lag.begin(frameMs);
+  if (hidden > 0) { hidden--; lag.skip(); }
+  lag.begin(frameMs, performance.now() - now);
   lag.add('загрузка пещеры', caveMs);
   adaptQuality(dtMs);
   const began = performance.now();
@@ -1244,7 +1248,8 @@ function frame(now) {
   player.m.wing.position.set(0, overhead ? -0.32 : 0, overhead ? 0.55 : 0);
   player.haloPts.visible = body;
 
-  if (!expedition.inside) updateOuter(player.pos.x, player.pos.z);
+  // под землёй горы большого мира не видны: их куски там не строим
+  if (!expedition.inside && player.pos.y > -330) updateOuter(player.pos.x, player.pos.z);
   updateFloraDist(camera.position.x, camera.position.z, vegDist);
   U.uCenter.value.copy(player.pos);
   U.uPlayer.value.copy(player.pos);
@@ -1259,7 +1264,7 @@ function frame(now) {
     const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
     const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
     // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
-    if (UW.ready && !grass.valley) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
+    if (UW.ready && !grass.valley && valleyGrassMap(inUW ? Infinity : 2)) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
     grass.showValley(inUW && !expedition.inside);
     if (expedition.inside || (expedition.valley && inUW)) {
       U.uUW.value.w=1;
@@ -1297,10 +1302,12 @@ function frame(now) {
 
 // Вход в игру — тоже за экраном загрузки: сначала собираем шейдеры и прогоняем кадр во все стороны
 // (геометрия и текстуры уходят в видеокарту), и только потом показываем мир — без лагов первых секунд
-let starting = false, warmed = false;
+let starting = false, warmed = false, hidden = 0;   // hidden — сколько ещё кадров прячем за экраном загрузки
 // Прогрев: собираем шейдеры и один раз рисуем всё вокруг, чтобы видеокарта получила мир сразу, а не кусками на ходу
 async function warmUp(pct, text) {
   hands.hide();
+  // звери: фигуры лепим сейчас, а не когда зверь впервые покажется
+  for (const kind of beasts.kinds) { beasts.warm(kind); await loadStep(pct, text); }
   // собираем всё, включая шахты, — без лагов на спуске
   camera.layers.enableAll();
   deep.cull(camera.position);
@@ -1317,6 +1324,7 @@ async function warmUp(pct, text) {
     renderer.render(scene, camera);
     await loadStep(pct + (95 - pct) * (i + 1) / 6, text);
   }
+  beasts.warmed();
   camera.fov = fov; camera.updateProjectionMatrix(); camera.quaternion.copy(q);
   warmed = true;
 }
@@ -1418,12 +1426,15 @@ async function start() {
     updateCamera(1 / 60, { lookX: 0, lookY: 0 });
     await warmUp(55, 'Входим в мир…');
   } catch (e) { console.warn(e); }
+  titleStage?.sleep(true);
+  // первые кадры — самые долгие: собираются дома, трава долины, просыпаются боты. Пусть пройдут под экраном загрузки
+  hidden = 8; running = true;
+  for (let n = 0; hidden > 0 && n < 100; n++) await new Promise((r) => setTimeout(r, 40));
+  hidden = 0;
   await loadStep(100, 'Готово!');
   $('hud').classList.add('show');
   frames = fpsT = work = 0;
   lag.after('сразу после входа');
-  titleStage?.sleep(true);
-  running = true;
   setTitleMusic(false);
   if (survival.state.death) showDeath();
   if (wiped) { wiped = false; toast('На сервере был вайп: все начинают заново'); }
