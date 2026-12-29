@@ -107,7 +107,7 @@ export class ServerList {
     location.reload();
   }
 }
-async function copyText(text) {
+export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* старый WebView: копируем через поле */ }
   const t = el('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
   (document.querySelector('dialog[open]') || document.body).append(t); t.select();
