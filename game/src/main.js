@@ -1214,7 +1214,7 @@ function frame(now) {
       travelers.traverseVisible(o=>o.layers.enable(L_TRAVELERS));
       camera.layers.set(L_TRAVELERS);
       if (!expedition.inside) camera.layers.enable(VALLEY_LAYER);
-    }
+    } else if (U.uFin.value.z && cp.x > -75) camera.layers.enable(VALLEY_LAYER);   // из хода к лучу долину видно целиком
     if (bg!==caveBg) {
       camera.far = bg === 3 ? 310 : 1400;
       camera.updateProjectionMatrix();

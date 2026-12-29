@@ -10,7 +10,7 @@ import { SWING } from './player.js';
 import { sfx } from './sound.js';
 import { objId, RULES } from './world.js';
 import { stoneTint } from './flora.js';
-import { planIronCave } from './iron.js';
+import { planIronCave, onTrail } from './iron.js';
 import { PLAN2 } from './minegen/cave2.js';
 const NO_TRIS = new Float32Array(0); // верх отдельно не передаём: всё тело — в full
 
@@ -384,7 +384,7 @@ export function planDeep(boulders = [], cave = null) {
 // Кристаллы растут кучками по полу ходов, залов и спусков; фиолетовых тем больше, чем глубже.
 // Жёлтые: на низком потолке (висят вниз, достать — встав под ними) и на верхушках высоких глыб.
 function planCave(W, out, colliders, rnd) {
-  const F = W.before || W.field, P = W.plan, b = W.bounds;   // места — по пещере без паучьих гнёзд: сохранённые номера кристаллов не меняются
+  let F = W.before || W.field; const P = W.plan, b = W.bounds;   // места — по пещере без паучьих гнёзд: сохранённые номера кристаллов не меняются
   const pit = P.pit;
   const inPit = (x, y, z) => y < pit.c[1] + 6 && Math.hypot((x - pit.c[0]) / (pit.r[0] + 4), (z - pit.c[2]) / (pit.r[2] + 4)) < 1;
   const inBox = (x, y, z) => x > b.x[0] + 2 && x < b.x[1] - 2 && z > b.z[0] + 2 && z < b.z[1] - 2 && y > b.y[0] + 2 && y < b.y[1] - 2;
@@ -505,6 +505,36 @@ function planCave(W, out, colliders, rnd) {
     const firm = (o) => W.field(o.x, o.y + (o.hang ? 0.5 : -0.5), o.z) < 0;
     for (const k in out) out[k] = out[k].filter((o) => o.y > W.bounds.y[1] || firm(o));
     planCave.iron = planCave.iron.filter(firm);
+  }
+  if (W.finale) {   // последний зал вырезан заново: старые места в нём не годятся, раскладываем по новому рельефу
+    const old = (o) => W.finale.inside(o.x, o.y, o.z);
+    for (const k in out) out[k] = out[k].filter((o) => !old(o));
+    planCave.iron = planCave.iron.filter((o) => !old(o));
+    F = W.field; used.length = 0;
+    const r2 = mulberry32(SEED + 131), at = (x, y, z, lim) => { const g = F(x, y, z) > 0 ? floor(x, y, z, lim) : null; return g === null || onTrail(x, g, z, 1.2) ? null : g; };
+    // [x, z, откуда вниз, сколько кучек, разброс]: дно разлома, северные уступы, столб, верхняя галерея, грот
+    for (const [X, Z, Y, n, dx, dz] of [[-172, -205, -348, 9, 30, 11], [-175, -178, -300, 7, 38, 9], [-200, -190, -300, 3, 12, 12], [-104, -161, -331, 3, 26, 1.5], [-62, -184, -338, 3, 10, 9], [-150, -243, -315, 3, 40, 3]]) {
+      for (let c = 0, t = 0; c < n && t < n * 25; t++) {
+        const cx = X + (r2() - 0.5) * 2 * dx, cz = Z + (r2() - 0.5) * 2 * dz, g = at(cx, Y, cz, 40);
+        if (g === null || !W.finale.inside(cx, g, cz) || !flatAt(cx, g, cz, 0.6, 1.6) || !free(cx, g, cz, 5)) continue;
+        const m = 3 + Math.floor(r2() * 4), withBig = r2() < 0.55; c++;
+        for (let i = 0; i < m; i++) {
+          const big = withBig && i === 0, a = r2() * TAU, d = big ? 0 : 0.8 + r2() * 1.9, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, y = at(x, g + 1.5, z, 4), s = big ? 2 + r2() * 0.9 : 0.7 + r2() * 0.9, r = 0.5 * s;
+          if (y === null || !free(x, y, z, r + 0.2) || !flatAt(x, y, z, r, 1.2 * s)) continue;
+          used.push([x, y, z, r + 0.3]);
+          const o = { x, y: y - 0.03, z, s, rot: r2() * TAU, tilt: (r2() - 0.5) * 0.3, hue: r2(), kk: 1 }, purple = posRand(x, z) < purpleShare(y);
+          out[big ? (purple ? 'pbigcrystal' : 'bigcrystal') : (purple ? 'pcrystal' : 'crystal')].push(o);
+        }
+      }
+    }
+    // жёлтый — награда на столбе посреди разлома: туда ведёт мост
+    { const [x, , z] = W.finale.column, y = floor(x, W.finale.column[1] + 2, z, 5); if (y !== null) { used.push([x, y, z, 3]); out.gcrystal.push({ x, y: y - 0.03, z, s: 0.55, rot: 1, tilt: 0.1, hue: 0.5, kk: 1, where: 'top', h: 30 }); topN++; } }
+    // железо: у стен зала, по две-три глыбы на ярус
+    for (let i = 0, t = 0; i < 9 && t < 900; t++) {
+      const a = r2() * TAU, e = 0.55 + r2() * 0.4, x = -168 + Math.cos(a) * 60 * e, z = -206 + Math.sin(a) * 39 * e, s = 0.8 + r2() * 0.6, g = at(x, -295 - r2() * 45, z, 45);
+      if (g === null || !free(x, g, z, 8) || onTrail(x, g, z, s + 1.5) || !flatAt(x, g, z, s * 0.5, 1.4 * s)) continue;
+      used.push([x, g, z, s + 0.3]); planCave.iron.push({ x, y: g, z, s, rot: r2() * TAU, hue: r2() }); i++;
+    }
   }
   planCave.stats = { iron: planCave.iron.length, clusters: nCl, ceil: ceilN, top: topN };
 }

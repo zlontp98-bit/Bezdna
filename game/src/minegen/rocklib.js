@@ -63,9 +63,11 @@ export function makeRock(kind, id, x, y, z, r, o = {}) {
   return { id, kind, x, y, z, r, pl, notches, cracks, bound: r * Math.max(ax, ay, az) * 1.35 + 0.3, k: r * 0.05 };
 }
 
-export function rockD(k, x, y, z) {
+// exact — без прикидки по шару: на границе шара она прыгает на метры, и на стене рядом с камнем появляются
+// тёмные прямоугольники (по скачку считаются нормали и тень щелей)
+export function rockD(k, x, y, z, exact = false) {
   const dx = x - k.x, dy = y - k.y, dz = z - k.z;
-  const far = Math.hypot(dx, dy, dz) - k.bound; if (far > 0.5) return far + 0.3;
+  const far = Math.hypot(dx, dy, dz) - k.bound; if (far > 0.5 && !exact) return far + 0.3;
   let d = -1e9; for (const p of k.pl) d = smax(d, dx * p[0] + dy * p[1] + dz * p[2] - p[3], k.k);
   const d0 = d;
   for (const q of k.notches) {   // снять угол «выше полки И снаружи боковой плоскости» → ступень
@@ -77,7 +79,7 @@ export function rockD(k, x, y, z) {
     const S = Math.max(s, -d0 - q.depth);
     d = Math.max(d, -S);
   }
-  return d;
+  return exact ? Math.max(d, far) : d;
 }
 
 // выставка: по 2 камня каждого вида в ряд на ровном полу (для сравнения с образцом)

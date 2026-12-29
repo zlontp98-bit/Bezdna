@@ -107,7 +107,7 @@ function buildProp(defines = {}) {
         vGlow = aFx.x; vStone = aFx.z; vL = position; vLN = normal;
         if (aFx.z == 3.0 || aFx.z > 5.5) vL = vec3(uv, position.y); // развёртка вдоль каждой ветки
         vec3 probe = vec3(o.x + uSun.x*2.5, o.y + 1.0, o.z + uSun.z*2.5);
-        vSh = uwIn(wp.xyz) ? mix(0.65, 1.0, uwShade(wp.xz)) : shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
+        vSh = uwK(wp.xyz) > 0.0 ? mix(0.65, 1.0, uwShade(wp.xz)) : shadowAt3(aFx.y > 0.0 ? wp.xyz : probe);
         // Скобки важны во всех шейдерах: иначе видеокарта сперва перемножает матрицы, глубина теряет сантиметры
         // (мир далеко от нуля), и вблизи камеры с near 5 см сквозь доски мигает тёмная серединка.
         gl_Position = projectionMatrix * (viewMatrix * wp);
@@ -215,7 +215,9 @@ function buildProp(defines = {}) {
           float moss = smoothstep(0.5, 0.9, n.y) * smoothstep(0.53, 0.76, wear);
           alb = mix(alb, vec3(0.24,0.34,0.17) * (0.8 + 0.4*wear), moss*0.8);
         }
-        vec3 c = uwIn(vW) ? alb * soft(uwLight(n, vW, vSh), 1.0, 1.1) : soft(shade(alb, n, vSh), 0.78, 3.2);
+        float uk = uwK(vW);
+        vec3 c = uk >= 1.0 ? vec3(0.0) : soft(shade(alb, n, vSh), 0.78, 3.2);
+        if (uk > 0.0) c = mix(c, alb * soft(uwLight(n, vW, vSh), 1.0, 1.1), uk);
         #ifdef HERO
           vec3 hl = uwIn(vW) ? vec3(0.50, 0.78, -0.37) : normalize(uSun + vec3(0.0, 0.35, 0.0));
           float w = smoothstep(0.10, 0.94, dot(n, hl) * 0.5 + 0.5);

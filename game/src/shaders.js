@@ -33,6 +33,7 @@ export const U = {
   uRockWall: { value: null }, uRockPlain: { value: null }, uGround: { value: null }, uRockMtn: { value: null }, uGrass: { value: null }, uPath: { value: null },
   uLeaf: { value: null }, uBark: { value: null }, uWater: { value: null },
   uStoneA: { value: null }, uStoneB: { value: null }, // добываемый камень: поверхность и свежий скол (как на иконке «Камень»)
+  uFin: { value: new THREE.Vector4(0, 2, 0, 0) },  // последний зал и ход к лучу (minegen/finale.js): камера внутри (0..1), x ворот в долину, долина рисуется (0/1)
   uUW: { value: new THREE.Vector4(0, 0, 0, 0) },   // главная локация под пещерами (underworld.js): центр xz, радиус, камера внутри (1)
   uVShade: { value: null },                         // тень долины сверху (underworld.js): скалы, кроны, подножия
   uLure: { value: new THREE.Vector4(0, -1e4, 0, 0) }, // фонарик героя: где он и насколько ярко светит
@@ -157,7 +158,7 @@ uniform vec3 uSun, uSunCol, uAmbHi, uAmbLo, uFogCol, uAbyssA, uAbyssB;
 uniform float uFogDen, uTime, uExt, uSat;
 uniform vec3 uZenith;
 uniform vec4 uLure;
-uniform vec4 uUW;
+uniform vec4 uUW, uFin;
 uniform sampler2D uVShade;
 uniform vec4 uPit, uPitR;
 #define GLOW_N ${GLOW_N}
@@ -190,7 +191,9 @@ vec3 soft(vec3 c, float knee, float k){
   return c * ((p - o + o / (1.0 + o*k)) / max(p, 0.001));
 }
 // ---- долина у луча: один свет на пол, скалы, траву и предметы ----
-bool uwIn(vec3 w){ return uUW.w > 0.5 && w.y < -300.0 && distance(w.xz, uUW.xy) < uUW.z; }
+// насколько предмет освещён долиной: в ходе перед воротами её свет плавно сходит на нет
+float uwK(vec3 w){ return uUW.w + uFin.z > 0.5 && w.y < -300.0 && distance(w.xz, uUW.xy) < uUW.z ? smoothstep(uFin.y - 26.0, uFin.y + 3.0, w.x) : 0.0; }
+bool uwIn(vec3 w){ return uwK(w) > 0.5; }
 float uwShade(vec2 p){ return texture2D(uVShade, (p - uUW.xy) / ${(2 * VALLEY_EXT).toFixed(1)} + 0.5).r; }
 vec3 uwLight(vec3 n, vec3 w, float sh){
   float up = n.y*0.5 + 0.5;
@@ -225,7 +228,7 @@ vec3 waterTex(vec2 xz, float speed){
 vec3 mineFog(vec3 c, vec3 w, float d){
   vec2 dp = w.xz - uPit.xy;
   float ce = length(vec2(dot(dp, uPit.zw), dot(dp, vec2(-uPit.w, uPit.z))) / uPitR.xy);
-  float inCh = 1.0 - smoothstep(0.92, 1.6, ce), yc = uPitR.z;
+  float yc = uPitR.z, inCh = (1.0 - smoothstep(0.92, 1.6, ce)) * smoothstep(yc - 42.0, yc - 26.0, w.y);   // под дном ямы красного нет: там ход к лучу
   // свет снизу: чем ближе к облаку, тем краснее и ярче (стены подсвечены снизу)
   float red = inCh * (0.12 * smoothstep(yc + 70.0, yc + 22.0, w.y) + 0.9 * smoothstep(yc + 22.0, yc - 4.0, w.y));
   c += (c*1.6 + 0.04) * vec3(1.0, 0.22, 0.07) * red * 1.3;
@@ -236,7 +239,7 @@ vec3 mineFog(vec3 c, vec3 w, float d){
   if (inCh > 0.0) {
     float y0 = yc, H = 8.0;
     float ya = cameraPosition.y - y0, yb = w.y - y0;
-    if (min(ya, yb) < 40.0) {
+    if (min(ya, yb) < 40.0 && ya > -30.0) {   // ниже облака взгляд сквозь него не проходит (раньше на высоте глаз светилась красная полоса)
       float dy = yb - ya;
       float ea = exp(-max(ya, -6.0)/H), eb = exp(-max(yb, -6.0)/H);
       float I = abs(dy) > 0.05 ? (ea - eb) * H / dy : 0.5*(ea + eb);
@@ -248,6 +251,46 @@ vec3 mineFog(vec3 c, vec3 w, float d){
   }
   return c;
 }
+// Воздух долины на отрезке a — w
+vec3 valleyAir(vec3 c, vec3 p, vec3 w){
+  float d = distance(p, w);
+  // Воздух светится там, где взгляд проходит рядом с лучом: ближайшая к лучу точка отрезка камера — предмет.
+  vec2 a=p.xz-uUW.xy, b=w.xz-p.xz;
+  float t=clamp(-dot(a,b)/max(dot(b,b),.01),0.,1.);
+  float glow=exp(-length(a+b*t)*.016)*smoothstep(0.,70.,d*t+12.);
+  vec3 haze=mix(vec3(.33,.53,.52),vec3(.66,.84,.76),smoothstep(-530.,-350.,w.y));
+  haze=mix(haze,vec3(1.,.86,.60),glow*.8);
+  float near=exp(-d*mix(.0024,.0056,smoothstep(-420.,-325.,w.y)));   // свод тонет в светлой дымке, как небо
+  c=(c-.12)*1.06+.12;
+  c=soft(c,.78,3.2);
+  return mix(max(c,vec3(.018)), haze, 1.-near);
+}
+// Воздух последнего зала и хода к лучу: сине-зелёная тьма, к воротам светлеет и теплеет. Так видно, куда идти.
+vec3 finAir(vec3 c, vec3 a, vec3 w){
+  float x = mix(a.x, w.x, 0.62), g = smoothstep(-122.0, 4.0, x);
+  vec3 f = mix(vec3(0.020,0.040,0.062), vec3(0.050,0.125,0.140), smoothstep(-225.0, -128.0, x));
+  f += vec3(0.0,0.075,0.085) * smoothstep(-338.0, -370.0, w.y) * (1.0 - g);
+  f = mix(f, vec3(0.50,0.56,0.42), g*g);
+  c = mix(c, f, 1.0 - exp(-distance(a, w) * mix(0.0105, 0.0075, g)));
+  // из зала проём хода светится: за аркой — тёплый воздух, вокруг неё ореол
+  float hall = smoothstep(-96.0, -118.0, a.x);
+  if (hall > 0.0) {
+    vec3 q = vec3(-105.0, -341.0, -207.5), s = w - a;
+    float t = clamp(dot(q - a, s) / max(dot(s, s), 0.01), 0.0, 1.0), r = length(a + s*t - q);
+    c += hall * smoothstep(4.0, 50.0, distance(a, q)) * vec3(1.0,0.74,0.40) * (0.62 * smoothstep(-112.0, -84.0, w.x) + 0.30 * exp(-r * r / 260.0) + 0.10 * exp(-r / 26.0));
+  }
+  return c;
+}
+// Воздух пещеры: где что — обычный ход и яма, последний зал или долина за воротами
+vec3 caveAir(vec3 c, vec3 w, float d){
+  if (uFin.z > 0.5 && w.x > uFin.y && w.y < -200.0) {   // свод долины выше −300
+    vec3 q = mix(cameraPosition, w, clamp((uFin.y - cameraPosition.x) / max(w.x - cameraPosition.x, 0.01), 0.0, 1.0));
+    return finAir(valleyAir(c, q, w), cameraPosition, q);
+  }
+  if (uFin.x <= 0.0) return mineFog(c, w, d);
+  vec3 f = finAir(c, cameraPosition, w);
+  return uFin.x >= 1.0 ? f : mix(mineFog(c, w, d), f, uFin.x);
+}
 // Дымка: вдали — цвет неба, в глубине провала — бирюзовый и фиолетовый туман
 vec3 applyFog(vec3 c, vec3 w){
   float d = distance(w, cameraPosition);
@@ -258,16 +301,12 @@ vec3 applyFog(vec3 c, vec3 w){
     float ll0 = uLure.w / (1.0 + ld0 * ld0 * 0.09) * smoothstep(9.0, 2.5, ld0) * mix(0.35, 1.0, smoothstep(0.5, 1.8, ld0));
     c += (c * 1.2 + 0.02) * vec3(1.0, 0.82, 0.55) * ll0 * 0.4 * (1.0 - 0.85*smoothstep(0.25, 0.75, max(c.r, max(c.g, c.b))));
     if(distance(w.xz,uUW.xy)<uUW.z){
-      // Воздух светится там, где взгляд проходит рядом с лучом: ближайшая к лучу точка отрезка камера — предмет.
-      vec2 a=cameraPosition.xz-uUW.xy, b=w.xz-cameraPosition.xz;
-      float t=clamp(-dot(a,b)/max(dot(b,b),.01),0.,1.);
-      float glow=exp(-length(a+b*t)*.016)*smoothstep(0.,70.,d*t+12.);
-      vec3 haze=mix(vec3(.33,.53,.52),vec3(.66,.84,.76),smoothstep(-530.,-350.,w.y));
-      haze=mix(haze,vec3(1.,.86,.60),glow*.8);
-      float near=exp(-d*mix(.0024,.0056,smoothstep(-420.,-325.,w.y)));   // свод тонет в светлой дымке, как небо
-      c=(c-.12)*1.06+.12;
-      c=soft(c,.78,3.2);
-      return grade(mix(max(c,vec3(.018)), haze, 1.-near));
+      if (w.x < uFin.y && cameraPosition.x > uFin.y) {   // из долины смотрим в ход
+        vec3 q = mix(cameraPosition, w, (cameraPosition.x - uFin.y) / max(cameraPosition.x - w.x, 0.01));
+        return grade(valleyAir(finAir(c, q, w), cameraPosition, q));
+      }
+      if (cameraPosition.x < uFin.y) return grade(caveAir(c, w, d));
+      return grade(valleyAir(c, cameraPosition, w));
     }
     return grade(mix(c, vec3(0.31, 0.54, 0.52), 1.0 - exp(-d * 0.0021)));
   }
@@ -378,7 +417,7 @@ vec3 applyFog(vec3 c, vec3 w){
       c = mix(c, mc, clamp(m * lk, 0.0, 0.75));
     }
   }
-  if (mineK > 0.0) c = mix(c, mineFog(cMine, w, d), mineK);
+  if (mineK > 0.0) c = mix(c, caveAir(cMine, w, d), mineK);
   return grade(c);
 }
 // Цвет травы: наверху сочная зелень, глубже — бирюза, ещё глубже — сиреневый мох

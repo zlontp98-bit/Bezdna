@@ -81,7 +81,7 @@ export class Expedition {
   }
   atValley() {
     const { x, y, z } = this.player.pos;
-    return uwInside(x, z, y) && Math.hypot(x - UW.CX, z - UW.CZ) < 435;
+    return uwInside(x, z, y) && Math.hypot(x - UW.CX, z - UW.CZ) < 444;
   }
   prepare() {
     if (this.model) return;

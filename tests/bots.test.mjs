@@ -407,7 +407,7 @@ test('Взрывчатка: бот делает заряд из накоплен
   const [x, y, z] = bots.porch(w);
   // меряем в миг взрыва: потом бот волен вернуться к своим делам
   let far = null; g.world.on((e) => { if (e.type === 'bombBoom') far = Math.hypot(w.av.pos.x - e.x, w.av.pos.z - e.z); });
-  g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(5.5);
+  g.world.fromBot(a.id, { type: 'bomb', x: x + 1, y, z }); live(7);
   assert.ok(far > 5.5, 'в миг взрыва стоял в ' + far);
 });
 

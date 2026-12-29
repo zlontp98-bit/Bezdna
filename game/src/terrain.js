@@ -133,7 +133,14 @@ export function terrainAt(x, z, y) {
   }
   // Долина луча — раньше всего остального: туннели выше −300 м, а рельеф над долиной ей не нужен.
   // Его расчёт (outer.js) съедал треть работы процессора: по земле щупают и камера, и герой, и каждый бот.
-  if (uwSpace && y < -300) { const f = uwSpace(x, z, y); if (f !== undefined) return f === null ? heightAt(x, z) : f; }
+  if (uwSpace && y < -300) { const f = uwSpace(x, z, y); if (f !== undefined) {
+    // ворота: ход пещеры выходит на балкон долины. Здесь опора — то, что выше из двух: порода хода или пол долины
+    if (x < 20 && y > -374 && y < -314 && z > -237 && z < -177 && mineSpace) {
+      const m = mineSpace(x, z, y);
+      return f === null || m === null ? heightAt(x, z) : Math.max(f, m);
+    }
+    return f === null ? heightAt(x, z) : f;
+  } }
   const h = heightAt(x, z);
   let noCave = false;
   for (const T of TUNNELS) {

@@ -7,6 +7,7 @@ import { rng, n3, fbm, smin, smax, makeBoulder, boulderD } from './fused.js';
 import { stemD } from './shapes.js';
 import { makeWorld, runSpawner, PRE } from './spawn.js';
 import { placeNests, carveNests } from './nest-rooms.js';
+import { buildFinale } from './finale.js';
 
 const R = (r, a) => a[0] + (a[1] - a[0]) * r();
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -634,9 +635,11 @@ export function buildCave2(seed = 3, opts = {}) {
     { name: 'нижняя линия: зал', p: rooms.find((m) => m.line === 'L3').c }, { name: 'нижняя линия: окно в яму', p: [-52, -234, -213] },
     { name: 'спуск: середина (−275)', p: [-140, -275, -205] }, { name: 'спуск: дно (−352)', p: [-146, -351, -235] }, { name: 'низ: завал', p: [W.c[0] - 34, W.floor, W.c[1] - 18] },
   ];
-  const slickNear = (x, y, z) => domes.some(({ b }) => Math.abs(x - b.x) < b.rx + 2 && Math.abs(z - b.z) < b.rx + 2 && Math.abs(y - b.y) < b.ry + 2);
   const nests = placeNests(TW.field);   // паучьи гнёзда: вырезаем из готовой пещеры, камни вокруг не сдвигаются
-  return { seed, field: carveNests(TW.field, nests), before: TW.field, slickNear, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, nests, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), floating, ledges, pillars, well, nodes: nodesOut,
+  const fin = buildFinale(carveNests(TW.field, nests), seed);   // последний зал и ход к лучу — самым последним
+  for (let i = domes.length; i--;) if (fin.inside(domes[i].b.x, domes[i].b.y, domes[i].b.z)) domes.splice(i, 1);
+  const slickNear = (x, y, z) => domes.some(({ b }) => Math.abs(x - b.x) < b.rx + 2 && Math.abs(z - b.z) < b.rx + 2 && Math.abs(y - b.y) < b.ry + 2);
+  return { seed, field: fin.field, finale: fin, before: TW.field, slickNear, thrown, throwLog: tlog, boulders: B, bounds, plan: { ...P, scree: scree.map((q) => ({ a: q.s.a, b: q.s.b, desc: !!q.desc, line: q.s.line })), segs, rooms, nests, barriers, mazes, chokes, puzzles: puzzles.map((q) => q.at), puzzleInfo: puzzles.map((q) => q.info), floating, ledges, pillars, well, nodes: nodesOut,
     crossers: crossers.map((c) => ({ type: c.type, at: [c.x, c.ref, c.z], line: c.s.line, h: c.h, w: c.w })), uppers: uppers.map((u) => ({ name: u.name, kind: u.kind, start: u.start, end: u.pts[u.pts.length - 1], lip: u.lip })),
     hints, domes: domes.map(({ b }) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rx: b.rx, ry: b.ry, rz: b.rz, yaw: b.yaw, top: b.top })), beams, entries: [ANCHORS.A.end, ANCHORS.B.end] }, NET: { pit: { c: pit.c, r: pit.r, cloud: pit.cloud } } };
 }
