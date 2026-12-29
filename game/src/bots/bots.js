@@ -212,7 +212,7 @@ export class Bots {
     const y = this.floorOf(H);
     H.steps = firmFirst(houseSteps(H.house, H.spot, y, { ...H.T, flaw: H.flaw, mirror: H.mirror })).filter((s) => !(H.spot.bare && s.p?.t === 'steps'));
     H.entry = entry(H.house, H.spot, y, H.mirror);
-    if (H.big) this.ledger(H);
+    if (H.big) { this.regate(H); this.ledger(H); }
     this.yardOf(H);
   }
   // верх фундаментов: как у стоящих, а у нового дома — по самой высокой земле под ним
@@ -301,7 +301,7 @@ export class Bots {
     const H = b.home;
     if (!H.big) { const all = this.near(b); return H.steps.find((s) => !stepDone(all, s)); }
     const busy = new Set(H.crew.values());
-    return H.steps.find((s) => !s.ok && !busy.has(s));
+    return H.steps.find((s) => !s.ok && !busy.has(s) && (!s.late || this.handy(b, s)));
   }
   near(b) { const all = this.pieces(); return all.filter((p) => dist(p, b.spot) < 30); }
   ready(kind, t) {
@@ -851,10 +851,10 @@ export class Bots {
   // Дом подождёт: чего не хватает, чтобы строить дальше и не остаться без запаса ('' — можно строить).
   // Этап начинают, когда отложено и на него, и на чёрный день; дошли до запаса — снова копят
   saving(b, next) {
-    const H = b.home, st = next.stage, keep = H.big ? 40 : (RESERVE[st] || 60) * H.mates.length, need = { log: 0, stone: 0 }, floor = (id) => (id === 'metal' ? 0 : keep);
+    const H = b.home, st = next.stage, keep = H.big ? 40 : (RESERVE[st] || 60) * H.mates.length, need = { log: 0, stone: 0 }, floor = (id) => (id in need && (id === 'log' || id === 'stone') ? keep : 0);
     if (!st) return '';
     if (H.open === st) Object.assign(need, stepCost(next));
-    else for (const s of H.steps) if (s.stage === st && !this.done(b, s)) { const c = stepCost(s); for (const id in c) need[id] = Math.min(PORTION, (need[id] || 0) + c[id]); }
+    else for (const s of H.steps) if (s.stage === st && !s.late && !this.done(b, s)) { const c = stepCost(s); for (const id in c) need[id] = Math.min(PORTION, (need[id] || 0) + c[id]); }
     const lack = Object.keys(need).filter((id) => (H.open !== st || need[id]) && this.total(b, id) < floor(id) + need[id]).sort((p, q) => this.total(b, p) - this.total(b, q))[0];
     H.open = lack ? 0 : st;
     return lack || '';
@@ -928,6 +928,7 @@ export class Bots {
   // Один шаг постройки: сначала ресурсы, потом подойти и поставить
   *work(b, s) {
     const cost = stepCost(s);
+    if (s.late && Object.keys(cost).some((id) => (b.inv[id] || 0) < cost[id]) && !(yield* this.fetch(b, cost))) return;
     for (const kind in cost) if ((b.inv[kind] || 0) < cost[kind]) {
       // копит сразу на несколько деталей, чтобы не бегать за каждым бревном
       const want = Math.max(cost[kind], kind === 'log' ? b.T.carry : 12);
