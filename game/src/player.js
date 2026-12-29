@@ -165,6 +165,7 @@ export function buildModel(look) {
     const t = heldMesh(id, M);
     t.visible = false;
     fist.add(t);
+    if (id === 'molotov') { t.scale.setScalar(1.6); t.position.y = 0.06; }
     if (id === 'spyglass') t.position.y = 0.1;   // держит за глазок
     if (id === 'crossbow' || id === 'flamer' || id === 'zapper') t.scale.setScalar(1.25);   // со стороны ружьё должно читаться
     tools[id] = t;

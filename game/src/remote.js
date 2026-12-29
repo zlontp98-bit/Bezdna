@@ -19,8 +19,9 @@ function lerpAngle(a, b, k) {
 }
 
 export class RemotePlayers {
-  constructor(scene, labelsEl) {
-    this.scene = scene; this.labelsEl = labelsEl;
+  // fx — следы ударов и вспышки попаданий (strike-fx.js)
+  constructor(scene, labelsEl, fx = null) {
+    this.fx = fx; this.scene = scene; this.labelsEl = labelsEl;
     this.clk = 0;
     this.list = new Map(); // id → { m, color, label, pose }
   }
@@ -90,6 +91,12 @@ export class RemotePlayers {
       carry(m, r.drawn, r.drawK, free);
       poseActs(m, A, { held: r.drawn, drawK: r.drawK, run: r.run, free }, dt, this.clk + (r.off ??= Math.random() * 9));
       showHeld(m, r.drawK > 0.35 ? r.drawn : null, A, heldGeometry);
+      this.fx?.follow(m, A, dt, camera.position);
+      if (A.hurt && A.hurt !== r.hurt) {   // попали: вспышка с той стороны, откуда ударили
+        const a = (A.hurt.a ?? 0) + c[4], big = !!A.tied;
+        this.fx?.pop(c[0] + Math.sin(a) * 0.36, c[1] + 0.95, c[2] + Math.cos(a) * 0.36, big);
+      }
+      r.hurt = A.hurt;
       for (const t in m.back) m.back[t].visible = p.held === t && !(r.drawn === t && r.drawK > 0.35);
 
       // имя над головой: аккуратная плашка, только рядом с нами и не сквозь стены

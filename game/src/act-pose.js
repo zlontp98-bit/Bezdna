@@ -422,15 +422,28 @@ export function basePose(m, out = []) {
   return out;
 }
 
+// Концы следа от удара в мире: a — кончик, b — ближе к руке. false — сейчас не мах
+const SMEAR = { axe: [0.42, 0.16], pickaxe: [0.4, 0.14], hammer: [0.36, 0.14], spear: [0.62, 0.36], glider: [0.4, 0.1] };
+export function smear(m, A, a, b) {
+  const act = A.act, L = act && act.kind === 'strike' && act.tool && SMEAR[act.tool];
+  if (!L || act.t < 0.09 || act.t > 0.25) return false;
+  m.root.updateMatrixWorld(true);
+  m.fist.localToWorld(a.set(0, L[0], 0)); m.fist.localToWorld(b.set(0, L[1], 0));
+  return true;
+}
+
 // Какая вещь видна в кулаке, на арбалете ли болт, болт и коробочка в левой руке
 export function showHeld(m, id, A, geometry) {
   const act = A.act, food = act && (act.kind === 'eat' || act.kind === 'drink') ? act.tool : null;
-  const own = food ? null : m.tools[id];
+  const gone = act && act.kind === 'strike' && act.tool === 'molotov' && act.t > 0.176;   // бутылка уже летит
+  const own = food || (gone && id === 'molotov') ? null : m.tools[id];
   for (const k in m.tools) m.tools[k].visible = m.tools[k] === own;
   // остальные вещи — тоже в руке: ягоды, зелье, бревно
-  const thing = food || (own || !id ? null : id);
+  const thing = food || (own || gone || !id ? null : id);
   m.thing.visible = !!thing && !(food && act.t > lasts(act.kind) * 0.86);
+  if (m.thing.visible) m.thing.rotation.z = (1 - (m.pose ? m.pose.c[12] : 0)) * Math.PI / 2;   // в опущенной руке вещь стоит на ладони, а не лежит
   if (m.thing.visible && m.thing.userData.id !== thing) { m.thing.userData.id = thing; m.thing.geometry = geometry(thing); }
+  if (own && id === 'molotov') own.rotation.z = (1 - (m.pose ? m.pose.c[12] : 0)) * Math.PI / 2;   // бутылку носят горлышком вверх
   if (id === 'crossbow') { const g = geometry(bowModel(A.k, A.loaded)); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = g; }
   if (id === 'zapper') { const g = geometry(zapModel(A.k)); if (m.tools.zapper.geometry !== g) m.tools.zapper.geometry = g; }
   m.bolt.visible = !!own && (id === 'crossbow' ? boltInHand(A.k) : id === 'zapper' && clipInHand(A.k));

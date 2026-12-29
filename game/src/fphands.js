@@ -305,7 +305,7 @@ export function buildHands() {
       const nock = .194 - .222 * L.pull;
       if (L.string) { at(_v, nock + .012, .105, .004).addScaledVector(_y, -.105).addScaledVector(_z, .02); want[0].lerp(_v, L.string); wcurl[0] += (.8 - wcurl[0]) * L.string; }
       if (L.hip) { _v.set(-.2, -.52, -.24); want[0].lerp(_v, L.hip); }
-      if (L.lay) { at(_v, .13 - .11 * L.push, .125 + .03 * (1 - L.push), .01).addScaledVector(_y, -.085).addScaledVector(_z, .022); want[0].lerp(_v, L.lay); wcurl[0] += (.62 - wcurl[0]) * L.lay; }
+      if (L.lay) { at(_v, .25 - .05 * L.push, .125 + .03 * (1 - L.push), .01).addScaledVector(_y, -.085).addScaledVector(_z, .022); want[0].lerp(_v, L.lay); wcurl[0] += (.62 - wcurl[0]) * L.lay; }
     }
     quickL = 1;
     bolt.visible = boltInHand(k); if (bolt.visible) bolt.geometry = heldGeometry('bolt_one');
@@ -313,7 +313,7 @@ export function buildHands() {
     if (bolt.visible) {
       _qi.copy(wrot[0]).invert();
       bolt.quaternion.setFromUnitVectors(UP, _v.copy(_bz).applyQuaternion(_qi));
-      bolt.position.set(.006, .098, -.03).addScaledVector(_v, .11);   // держит за хвост, дальше болт ляжет сам собой
+      bolt.position.set(.006, .098, -.03).addScaledVector(_v, -.09);   // держит за середину: хвост с перьями виден и ложится на тетиву
     }
   }
   // Автомат: наклонил к себе, левая вынимает пустой кристалл, приносит новый и досылает ладонью
@@ -388,7 +388,7 @@ export function buildHands() {
       [.55, V(.14, -.205, -.52), V(-.03, 1, .1), V(-.12, .05, -1)]],
     // бутылка: замах через плечо и бросок вперёд
     molotov: [[.2, V(.3, .02, -.34), V(.3, .75, .6), V(-.4, .55, -.74)], [.42, V(.14, -.08, -.66), V(-.2, .5, -.84), V(-.5, -.5, -.7)],
-      [.6, V(.16, -.3, -.6), V(-.2, .5, -.84), V(-.5, -.5, -.7)]],
+      [.7, V(.24, -.55, -.45), V(-.2, .6, -.7), V(-.5, -.5, -.7)]],
     // копьё — обеими руками: отвести к боку и всадить вперёд, остриё идёт в прицел; второй укол чуть снизу
     spear: [[.24, V(.235, -.2, -.2), V(-.2, .1, -.97), V(-.86, .4, -.1)], [.42, V(.1, -.145, -.64), V(-.125, .1, -.99), V(-.86, .4, -.1)],
       [.6, V(.105, -.15, -.62), V(-.13, .105, -.99), V(-.86, .4, -.1)]],
@@ -535,6 +535,7 @@ export function buildHands() {
             const back = 1 - out, a = Math.min(1, back * 2), b = Math.max(0, back * 2 - 1);
             for (let n = 0; n < 3; n++) cur[n].lerp(BACK[n], a).lerp(GONE[n], b);
           }
+          if (id === 'molotov' && player.swingT > 0) { const f = 1 - player.swingT / SWING; if (f > .42 && f < .7) tools.molotov.visible = false; }   // улетела; снизу достаёт следующую
           holdTool(cur[0], cur[1], cur[2]);
           if (both > .02 && out > .9) shaftPose(both);
         } else {

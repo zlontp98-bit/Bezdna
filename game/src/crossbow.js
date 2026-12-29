@@ -4,6 +4,7 @@ import { heldGeometry } from './held-items.js';
 import { weapon } from './bots/fight.js';
 import * as P from './lift-plan.js';
 import { sfx } from './sound.js';
+import { LOAD } from './act-pose.js';
 
 // Арбалет: прицел, перезарядка, полёт болта. Урон и дальность — WEAPONS.bolt и boltHead (bots/fight.js),
 // рецепты — RULES.recipes. Болт летит сам и проверяет путь мелкими шагами: стена дома всего 0.24 м.
@@ -132,8 +133,9 @@ export class Crossbow {
     if (this.wait > 0 && up && this.bolts) {
       const was = this.wait;
       this.wait -= dt;
-      if (was > BOW.reload * 0.62 && this.wait <= BOW.reload * 0.62) sfx('climb', 0.45);
-      if (this.wait <= 0) sfx('click', 1);
+      const at = (k) => was > BOW.reload * (1 - k) && this.wait <= BOW.reload * (1 - k);
+      if (at(LOAD.take)) sfx('climb', 0.45);              // тянет тетиву
+      if (at(LOAD.cocked) || at(LOAD.seat)) sfx('click', 1);   // тетива встала на замок, болт лёг
     }
     pl.bowK = this.charge;
     pl.bowLoaded = this.bolts > 0 && this.charge > 0.72;

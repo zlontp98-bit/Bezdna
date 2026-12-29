@@ -218,7 +218,7 @@ export const Archers = {
       if (s.hot) this.send(b, { type: 'fire', kind: 'bolt', x: c.av.pos.x, y: c.av.pos.y, z: c.av.pos.z });
       if (c !== this.hero) { this.wound(c, dmg, b, false, push); return false; }
       const l = Math.hypot(s.v.x, s.v.z) || 1;
-      c.hurt(dmg); this.player.vel.x += s.v.x / l * 2 * push; this.player.vel.z += s.v.z / l * 2 * push;
+      c.av.hitFrom = { x: b.av.pos.x, z: b.av.pos.z }; c.hurt(dmg); this.player.vel.x += s.v.x / l * 2 * push; this.player.vel.z += s.v.z / l * 2 * push;
       return false;
     });
   },
