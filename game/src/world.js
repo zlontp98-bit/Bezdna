@@ -11,7 +11,9 @@ import { CONTRACT, RESPAWN_MS, SITES, STUDIES, openedSites, reachable, salvageLo
 import { SEED } from './noise.js';
 import * as B from './build/engine.js';
 import * as F from './build/fire.js';
-import { BENCH, campRule, applyCamp, sweep } from './storage.js';
+import * as U from './build/upkeep.js';
+import { ITEMS } from './inventory.js';
+import { BENCH, DROP, campRule, applyCamp, sweep } from './storage.js';
 
 // Версия мира: растёт, когда меняется генерация так, что старые сохранения к ней не подходят.
 // Сервер по ней отличит клиент со старой картой.
@@ -141,7 +143,7 @@ export const rockRule = (id) => (String(id).startsWith('iron:') ? RULES.iron : R
 // что подбирают рукой — тоже по началу номера
 const pickRule = (id) => (id.startsWith('bush:') ? RULES.bush : id.startsWith('cotton:') ? RULES.cotton : id.startsWith('web:') ? RULES.web : RULES.pebble);
 
-const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair']);
+const BUILD_EV = new Set(['bPlace', 'bUpgrade', 'bDemolish', 'bAddon', 'bDoor', 'bAuth', 'bHit', 'bRepair', 'bStock']);
 
 // Пока сервера нет: решает сама игра и хранит состояние в памяти телефона
 class LocalAuthority {
@@ -159,7 +161,7 @@ class LocalAuthority {
     this.chest = null; // { id, island, seed, opened, respawn } — где сейчас старый ящик
     this.treasury = { logs: 0 }; // (устарело) казна лагеря
     this.project = {}; // задание на доске: сколько чего внесено в улучшение дома
-    this.base = { next: 1, pieces: [] }; // постройки игроков (стройка как в Rust)
+    this.base = { next: 1, pieces: [], play: 0, free: 0 }; // постройки игроков (стройка как в Rust)
     this.camp = { next: 1, objects: [] }; // сундуки, спальники и рюкзаки погибших (storage.js)
     this.campNow = () => this.camp; // у гостя верстак стоит в мире хозяина (World)
     this.salvage = { sites: {}, paid: false };
@@ -182,11 +184,13 @@ class LocalAuthority {
       if (d && d.treasury) this.treasury = d.treasury;
       if (d && d.project) this.project = d.project;
       if (d && d.base && Array.isArray(d.base.pieces)) this.base = d.base;
+      // play — сколько наиграли в этом мире; до free дома стоят без запаса: их построили, когда правила ещё не было
+      if (!Number.isFinite(this.base.play)) { this.base.play = 0; this.base.free = this.base.pieces.length ? U.FREE_MS : 0; }
       for (const p of this.base.pieces) p.g ||= B.WOOD; // каркасы из прутьев старых сохранений стали дощатыми
       if (d && d.camp && Array.isArray(d.camp.objects)) this.camp = d.camp;
     } catch (_) { /* пустой мир */ }
   }
-  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, camp: this.camp, base: { next: this.base.next, pieces: this.base.pieces.map(B.pack) } })); }
+  save() { this.store.set('bezdna.world', JSON.stringify({ v: WORLD_VERSION, salvage: this.salvage, cut: this.cut, built: this.built, wallets: this.wallets, treasury: this.treasury, project: this.project, known: this.known, picked: this.picked, mined: this.mined, dug: this.dug, killed: this.killed, chest: this.chest, camp: this.camp, base: { next: this.base.next, play: Math.round(this.base.play), free: this.base.free, pieces: this.base.pieces.map(B.pack) } })); }
   snapshot(now) {
     // выросшие деревья из списка убираем — список не растёт бесконечно
     for (const id in this.cut) if (now - this.cut[id] > RULES.tree.regrowMs(id) + 60000) delete this.cut[id];
@@ -196,7 +200,7 @@ class LocalAuthority {
     for (const id in this.killed) if (now - this.killed[id] > (RULES.mob[id.split(':')[0]] || RULES.mob.jelly).respawnMs(id) + 60000) delete this.killed[id];
     this.ensureChest(now);
     this.save();
-    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, camp: JSON.parse(JSON.stringify(this.camp)), base: this.base.pieces.map(B.pack) };
+    return { salvage: JSON.parse(JSON.stringify(this.salvage)), cut: { ...this.cut }, built: { ...this.built }, wallet: this.wallets[this.me] || 0, treasury: { ...this.treasury }, project: { ...this.project }, known: (this.known[this.me] || []).slice(), picked: { ...this.picked }, mined: { ...this.mined }, dug: { ...this.dug }, killed: { ...this.killed }, chest: { ...this.chest }, camp: JSON.parse(JSON.stringify(this.camp)), base: this.base.pieces.map(B.pack), grace: this.grace };
   }
   // Ящика нет или открытый простоял своё — ставим новый на другой остров.
   // Мир выбирает только остров и «зерно»; точное место на острове игра выводит из них сама,
@@ -210,6 +214,7 @@ class LocalAuthority {
     this.save();
     return true;
   }
+  get grace() { return Math.max(0, this.base.free - this.base.play); }
   // ключ выпадает по-настоящему случайно, у каждого мира свой
   luck() { return Math.random(); }
   handle(ev, now, emit) {
@@ -297,6 +302,7 @@ class LocalAuthority {
       if (old.length) this.save();
       for (const obj of old) emit({ type: 'camp', op: 'gone', obj, gone: true });
     }
+    if (ev.type === 'tick') this.upkeep(now, emit);
     if (ev.type === 'tick' && this.ensureChest(now)) emit({ type: 'chestSpawned', chest: { ...this.chest } });
     if (ev.type === 'openChest' && this.chest && this.chest.id === ev.id && !this.chest.opened) {
       const { got, left } = this.inv.collect(this.chest.left || RULES.chest.loot);
@@ -423,6 +429,22 @@ class LocalAuthority {
       p.auth = ev.op === 'clear' ? [] : [...new Set([...(p.auth || []), me])];
       return done({ type: 'bChanged', piece: B.pack(p) });
     }
+    // Запас Сердца: put — { вещь: сколько } положить, take — забрать всё. back — вернуть то, что не влезло в рюкзак
+    if (ev.type === 'bStock' && p.t === 'heart') {
+      if (p.by !== me && !(p.auth || []).includes(me)) return deny('Сначала запишись в Сердце');
+      if (ev.take) {
+        const give = Object.fromEntries(Object.entries(p.stock || {}).filter(([, n]) => n > 0));
+        if (!Object.keys(give).length) return deny('В Сердце пусто');
+        delete p.stock;
+        return done({ type: 'bChanged', piece: B.pack(p), give });
+      }
+      const room = ev.back ? null : U.need(p, all, U.FILL_H), put = {};
+      for (const id of U.STOCK) { const n = Math.min(Math.floor(+ev.put?.[id]) || 0, room ? room[id] || 0 : Infinity); if (n > 0) put[id] = n; }
+      if (!Object.keys(put).length) return deny(`Запаса хватит на ${U.FILL_H} ч, больше не влезет`);
+      p.stock = { ...p.stock };
+      for (const id in put) p.stock[id] = (p.stock[id] || 0) + put[id];
+      return done({ type: 'bChanged', piece: B.pack(p), ...(ev.back ? {} : { cost: put, stocked: true }) });
+    }
     // Удар по чужому дому: ev.tool — чем бьют. Сначала страдает дверь или решётка, потом сама деталь
     if (ev.type === 'bHit') {
       const part = B.weakPart(p), dmg = B.hitDamage(p, part, ev.tool);
@@ -443,7 +465,7 @@ class LocalAuthority {
     if (ev.type === 'bRepair') {
       if (!p.hp) return;
       const cost = B.repairCost(p);
-      delete p.hp; delete p.hitAt;
+      delete p.hp; delete p.hitAt; delete p.rot;
       return done({ type: 'bChanged', piece: B.pack(p), cost, repaired: true });
     }
     if (ev.type === 'bUpgrade') {
@@ -451,6 +473,7 @@ class LocalAuthority {
       if (p.t === 'heart' || g <= p.g || !B.TIERS[g]) return;
       p.g = g;
       if (p.hp) delete p.hp.body; // новая ступень — новая стена
+      delete p.rot;
       if (p.hp && !Object.keys(p.hp).length) delete p.hp;
       return done({ type: 'bChanged', piece: B.pack(p), cost: B.cost(p.t, g) });
     }
@@ -466,8 +489,36 @@ class LocalAuthority {
       const fall = B.collapseAfter(all, [p.id]);
       const gone = new Set([p.id, ...fall.map((q) => q.id)]);
       this.base.pieces = all.filter((q) => !gone.has(q.id));
-      return done({ type: 'bRemoved', ids: [...gone], refund: B.refund(p), fell: fall.length });
+      const refund = B.refund(p);
+      for (const id in p.stock || {}) if (p.stock[id] > 0) refund[id] = (refund[id] || 0) + p.stock[id];   // запас снесённого Сердца — в сумку
+      this.spill(fall, now, done);
+      return done({ type: 'bRemoved', ids: [...gone], refund, fell: fall.length });
     }
+  }
+  // Сердце сломали или оно рухнуло: запас высыпается на землю, взять может любой
+  spill(gone, now, done) {
+    for (const h of gone) for (const id in h.stock || {}) for (let n = h.stock[id]; n > 0; n -= ITEMS[id].max) {
+      const out = campRule(this.camp, { op: 'place', obj: { kind: DROP, item: { id, n }, x: h.x, y: h.y, z: h.z, yaw: 0 } }, { me: this.me, now, pieces: this.base.pieces });
+      if (out) done(out);
+    }
+  }
+  // Содержание домов (build/upkeep.js). Время идёт, только пока играют: длинный перерыв между «tick» не считаем
+  upkeep(now, emit) {
+    const D = this.base, gap = now - (this.tickAt ?? now);
+    this.tickAt = now;
+    if (!(gap > 0 && gap < 10000)) return;
+    const minutes = Math.floor((D.play + gap) / U.STEP_MS) - Math.floor(D.play / U.STEP_MS);
+    D.play += gap;
+    if (!minutes || D.play <= D.free) return;
+    const out = U.wear(D.pieces, { now, minutes, online: (id) => this.isOnline(id), rnd: idRand }), done = (o) => emit({ ...o, by: '', at: now, rot: true });
+    if (out.hp.length || out.stock.length) emit({ type: 'bRot', hp: out.hp, stock: out.stock, by: '', at: now });
+    if (out.dead.length) {
+      const fall = B.collapseAfter(D.pieces, out.dead), gone = new Set([...out.dead, ...fall.map((q) => q.id)]), was = D.pieces.filter((q) => gone.has(q.id));
+      D.pieces = D.pieces.filter((q) => !gone.has(q.id));
+      this.spill(was, now, done);
+      done({ type: 'bRemoved', ids: [...gone], broke: 'body', fell: fall.length });
+    }
+    this.save();
   }
   // Заряды, у которых догорел фитиль. Взрыв ломает любой дом рядом, и свой тоже, кроме дома того, кого нет в игре
   blowUp(now, emit) {
@@ -536,6 +587,7 @@ class LocalAuthority {
     }
     const all = this.base.pieces, fall = B.collapseAfter(all, [p.id]), gone = new Set([p.id, ...fall.map((q) => q.id)]);
     this.base.pieces = all.filter((q) => !gone.has(q.id));
+    this.spill([p, ...fall], now, done);
     return done({ type: 'bRemoved', ids: [...gone], broke: 'body', fell: fall.length });
   }
 }
@@ -565,6 +617,8 @@ export class World {
   }
   // сундуки, спальники и рюкзаки: у гостя — из мира хозяина
   get camp() { return this.shared ? (this.shared.camp ??= { next: 1, objects: [] }) : this.auth.camp; }
+  // сколько мс игры дома ещё стоят без запаса (только миры, где дома были до этого правила)
+  get grace() { return this.shared ? this.shared.grace || 0 : this.auth.grace; }
   // общие часы мира (мс)
   now() { return Date.now() + this.offset; }
   // состояние мира на момент входа
@@ -636,6 +690,13 @@ export class World {
       case 'bPlaced': S.base.push(out.piece); break;
       case 'bChanged': S.base = S.base.map((p) => (p.id === out.piece.id ? out.piece : p)); break;
       case 'bHurt': { const p = S.base.find((q) => q.id === out.id); if (p) { p.hp = { ...p.hp, [out.part]: out.hp }; p.hitAt = out.hitAt; } break; }
+      case 'bRot': {
+        const by = new Map(S.base.map((p) => [p.id, p]));
+        for (const [id, hp, rot] of out.hp) { const p = by.get(id); if (p) { U.setHp(p, hp); if (rot) p.rot = rot; else delete p.rot; } }
+        for (const [id, stock, pre] of out.stock) { const p = by.get(id); if (p) { p.stock = stock; p.pre = pre; } }
+        S.grace = 0;
+        break;
+      }
       case 'bRemoved': S.base = S.base.filter((p) => !out.ids.includes(p.id)); break;
     }
     // добыча гостя: хозяин её только разрешил, в рюкзак кладём сами

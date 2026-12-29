@@ -15,6 +15,7 @@ import { FINDS, findBow } from '../finds.js';
 import { FOOD } from '../vitals.js';
 import { Player, U_LURE, FALL_SAFE, FALL_HP } from '../player.js';
 import * as B from '../build/engine.js';
+import * as U from '../build/upkeep.js';
 import { RULES, rockRule } from '../world.js';
 import { UW, uwGround, uwInside, meadow, uwCanBuild, nearLake } from '../underworld.js';
 import { caveBounds } from '../cave.js';
@@ -71,6 +72,7 @@ export const TRAITS = {
 const TEAM_HOUSES = { 2: ['hall', 'post', 'fort', 'villa'], 3: ['manor', 'keep', 'fort', 'villa'] };
 // Копят, а не спускают всё на дом: сколько брёвен и камня должно оставаться в запасе на каждом этапе (на одного жильца)
 // и сколько ещё надо отложить, прежде чем этап начать
+const FEED_LOW = 3, FEED_H = 8;   // запас в Сердце: меньше трёх часов игры — пора нести, кладут на восемь
 const RESERVE = [0, 20, 40, 60, 60, 60], PORTION = 90;
 const KEEP = new Set(['spear', 'charge', 'crossbow', 'bolt', 'firebolt', 'molotov', 'rod', 'potion', 'glider', ...Object.keys(ARMOR)]);   // носят с собой
 const DRESSED = Object.fromEntries(Object.keys(ARMOR).map((id) => [id, 1]));   // броня всегда на себе
@@ -206,13 +208,15 @@ export class Bots {
   // Съезжает из старого дома: детали и сундук убирает, запас уносит. Возвращает, сколько дел было вложено в дом
   moveOut(id, s) {
     const ids = [];
+    const stock = {};   // и запас из Сердца
     let work = 0;
-    for (const p of this.pieces()) if (p.by === id) { ids.push(p.id); work += 1 + p.g; }
+    for (const p of this.pieces()) if (p.by === id) { ids.push(p.id); work += 1 + p.g; for (const k in p.stock || {}) stock[k] = (stock[k] || 0) + p.stock[k]; }
     const b = { id, inv: { log: 0, stone: 0, ...s?.inv }, home: { id } };
     this.list.push(b);
     for (const o of this.boxes(b)) this.takeAll(b, o);
     for (const o of this.world.auth.camp.objects.filter((q) => q.by === id && ['bedroll', 'furnace'].includes(q.kind))) { this.takeAll(b, o); delete b.inv[o.kind]; }
     this.list.pop();
+    for (const k in stock) b.inv[k] = (b.inv[k] || 0) + stock[k];
     if (s) s.inv = b.inv;
     if (ids.length) {
       this.world.auth.base.pieces = this.pieces().filter((p) => p.by !== id);
@@ -706,6 +710,7 @@ export class Bots {
       if (foe) { b.shyAt = now + 90000; yield* this.avoid(b, foe); continue; }
       if (b.invite > now) { b.invite = 0; yield* this.homey(b); continue; }
       if (this.mayScout(b)) { yield* this.scout(b); continue; }
+      if (yield* this.feed(b)) continue;
       if (yield* this.mend(b)) continue;
       if (this.wantsBed(b) && (yield* this.nest(b))) continue;
       if (b.T.spear && !b.inv.spear && this.indoors(b).ok && (yield* this.forge(b))) continue;
@@ -740,6 +745,45 @@ export class Bots {
       if (lack || (this.total(b, kind) < b.T.stock * H.mates.length && this.rnd() < 0.8)) yield* this.gather(b, kind);
       else yield* this[this.rnd() < 0.5 ? 'homey' : 'idle'](b);
     }
+  }
+  // Сердце своего дома
+  heart(b) { return this.pieces().find((p) => p.t === 'heart' && p.by === b.home.id); }
+  // Положить в Сердце из рук столько, чтобы хватило на hours часов игры; чего мало — сколько есть
+  feedHeart(b, hours) {
+    const h = this.heart(b), put = {};
+    if (!h) return false;
+    const c = U.need(h, this.pieces(), hours);
+    for (const id in c) { const n = Math.min(c[id], Math.floor(b.inv[id] || 0)); if (n > 0) put[id] = n; }
+    return Object.keys(put).length > 0 && this.act(b, { type: 'bStock', id: h.id, put });
+  }
+  // Запас в Сердце кончается: несёт со склада, а чего нет — добывает. false — пока хватает или занят другой из команды
+  *feed(b) {
+    const H = b.home, now = this.world.now(), h = b.feedAt > now || H.feeder ? null : this.heart(b);
+    if (!h || H.pause > now || !this.indoors(b).ok) return false;
+    b.feedAt = now + 60000;
+    // пока нет сундука, держит совсем немного: сначала обживается
+    const all = this.pieces(), s = U.status(h, all), [low, full] = this.boxes(b).length ? [FEED_LOW, FEED_H] : [1, FEED_LOW];
+    if (!Object.keys(s.per).length || s.hours >= low) return false;
+    H.feeder = b; b.busy = true;
+    try {
+      const want = U.need(h, all, full), least = U.need(h, all, low);
+      b.aim = 'копит запас для Сердца';
+      for (const id in least) for (let n = 0; n < 6 && b.hp > 0 && this.total(b, id) < least[id]; n++) {
+        if (id === 'metal' ? !(yield* this.ore(b, least[id])) : (yield* this.gather(b, id)) === undefined) break;
+      }
+      if (b.hp <= 0) return true;
+      const take = Object.fromEntries(Object.entries(want).map(([id, n]) => [id, Math.min(n, this.total(b, id))]).filter(([, n]) => n > 0));
+      if (!Object.keys(take).length) return false;
+      if (Object.keys(take).some((id) => (b.inv[id] || 0) < take[id])) yield* this.fetch(b, take);
+      if (b.hp <= 0) return true;
+      const ok = yield* this.inside(b, function* () {
+        b.doing = 'кладёт запас в Сердце';
+        yield* this.wait(0.6);
+        if (this.feedHeart(b, full)) b.fed = (b.fed || 0) + 1;
+        yield* this.wait(0.4);
+      }.bind(this));
+      return ok !== false;
+    } finally { H.feeder = null; }
   }
   // Дом подождёт: чего не хватает, чтобы строить дальше и не остаться без запаса ('' — можно строить).
   // Этап начинают, когда отложено и на него, и на чёрный день; дошли до запаса — снова копят
@@ -1224,7 +1268,7 @@ export class Bots {
   // n дел за кадром: ходка за брёвнами или камнем; что можно по правилам запаса — сразу в дом, остальное в сундук
   grow(H, n) {
     const [b] = H.mates;
-    if (n) for (const p of this.pieces()) if (p.by === H.id && p.hp) { delete p.hp; delete p.hitAt; }   // починили
+    if (n) for (const p of this.pieces()) if (p.by === H.id && p.hp) { delete p.hp; delete p.hitAt; delete p.rot; }   // починили
     for (const o of this.boxes(b)) this.takeAll(b, o);
     for (const m of H.mates) if (m !== b) for (const id in m.inv) if (!KEEP.has(id)) { b.inv[id] = (b.inv[id] || 0) + m.inv[id]; m.inv[id] = 0; }
     for (let k = 0; k < n; k++) {
@@ -1236,6 +1280,7 @@ export class Bots {
     }
     if (!this.indoors(b).ok) return;
     this.putBox(b); if (b.inv.log > 60) this.putBox(b);
+    this.feedHeart(b, FEED_H);
     if (n) for (const m of H.mates) if (!this.bed(m)) {   // и спальники постелили; хлопок за это время собрали сами
       const cost = RULES.recipes.bedroll.cost, own = m.inv;
       if (cost.log > b.inv.log) break;
