@@ -7,6 +7,7 @@ import { groundAt, solidObjectAt } from '../solids.js';
 const N = 960, HALF = N / 2, STEP = 40;
 const FAR = 1e9;           // сюда не попасть: стена, свод, дерево, дом
 const UP = 14, DOWN = 5;   // выше не полезем одним махом, глубже не спрыгнем (больно — от 8 м)
+const LAST = 200;   // куда залез, оттуда и слезет: ниже DOWN спускается, только если иной дороги нет (такой шаг стоит как долгий обход)
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // Точка над фундаментом дома или вплотную к нему
@@ -58,10 +59,11 @@ export class Nav {
   // Цена шага с клетки k на соседнюю (a, b) или Infinity
   cost(k, a, b) {
     const y = this.height(k), d = a && b ? Math.SQRT2 : 1, u = this.height(k + b * N + a) - y;
-    if (!(u <= UP && u >= -DOWN)) return Infinity;
+    if (!(u <= UP && u >= -UP)) return Infinity;
     // наискосок — только если оба соседних угла проходимы
     if (a && b && !(Math.abs(this.height(k + a) - y) < 1.9 && Math.abs(this.height(k + b * N) - y) < 1.9)) return Infinity;
     const s = u / d;
+    if (u < -DOWN) return LAST - u * 8;
     if (u > 0) return d + (s < 0.8 ? u : s < 1.9 ? 3 + u * 2 : 6 + u * 4);
     return d + (s > -0.9 ? 0 : 3 - u * 2);
   }
