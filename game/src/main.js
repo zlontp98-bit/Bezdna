@@ -67,6 +67,7 @@ import { settleOnce } from './build/resettle.js';
 import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
 import { UpdateNotice } from './updated.js';
 import { LagLog, DRAW } from './lag-log.js';
+import { GpuWatch, probe, probeText } from './gpu-probe.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { Shover } from './shove.js';
@@ -86,7 +87,7 @@ let bombs, bow, fires, arms, zapper, rivals = null, expedition, salvage, worksho
 const footsteps = new Footsteps();
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
-let saveT = 0, lag = null;
+let saveT = 0, lag = null, gpuWatch = null;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
   const t0 = performance.now();
@@ -233,7 +234,7 @@ async function build() {
   const t0 = performance.now();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance', stencil: false });
   renderer.info.autoReset = false;
-  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextlost', onLost); canvas.addEventListener('webglcontextlost', () => gpuWatch?.reset());
   canvas.addEventListener('webglcontextrestored', onRestored);
   renderer.setClearColor(0x8c96aa);
   scene = new THREE.Scene();
@@ -1072,7 +1073,7 @@ function lagSpot() {
   const p = player.pos, still = _lagP.distanceTo(p) < 1;
   _lagP.copy(p);
   const zone = expedition.inside ? 'Разлом' : lift.riding ? 'Подъёмник' : LEVELS[levelOf(p.x, p.y, p.z)].name;
-  const doing = creative.on ? 'творчество' : inv.open ? 'открыт рюкзак' : gameMap?.open ? 'открыта карта' : player.gliding ? 'летит на планере' : player.climbing ? 'лезет' : player.swimming ? 'плывёт' : base.on ? 'строит' : act === 'fish' ? 'рыбачит' : still ? 'стоит' : 'идёт';
+  const doing = creative.on ? 'творчество' : !$('panel').hidden ? 'открыты настройки' : inv.open ? 'открыт рюкзак' : gameMap?.open ? 'открыта карта' : player.gliding ? 'летит на планере' : player.climbing ? 'лезет' : player.swimming ? 'плывёт' : base.on ? 'строит' : act === 'fish' ? 'рыбачит' : still ? 'стоит' : 'идёт';
   let near = 0;
   if (bots) for (const b of bots.list) if (b.near && b.hp > 0) near++;
   return { zone: zone + (server ? ` «${server.name}»` : ''), x: p.x, y: p.y, z: p.z, doing, bots: near };
@@ -1095,7 +1096,8 @@ function lagHead() {
   return [`Телефон: ${phone}; ${gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}; экран ${innerWidth}×${innerHeight} ×${+devicePixelRatio.toFixed(2)}; ядер ${n.hardwareConcurrency || '?'}, память ${n.deviceMemory || '?'} ГБ`,
     `Сейчас: графика ${{ low: 'лёгкая', auto: 'авто', high: 'чёткая' }[Q.mode]}, чёткость ${Math.round(Q.scale * 100)}%, трава ${Math.round(Q.density * 100)}%, растительность до ${vegDist} м`];
 }
-function lagButtons() {
+function lagButtons(probed) {
+  if (!probed) $('lagProbe').firstElementChild.textContent = 'Проверить, что тормозит здесь';
   for (const b of document.querySelectorAll('.lagCopy')) { b.firstElementChild.textContent = 'Скопировать журнал лагов'; b.lastElementChild.textContent = lag.count || 'пусто'; }
   $('lagClear').firstElementChild.textContent = 'Начать журнал лагов заново';
 }
@@ -1106,13 +1108,48 @@ document.querySelectorAll('.lagCopy').forEach((b) => b.addEventListener('click',
 }));
 $('lagClear').addEventListener('click', () => { lag.clear(); lagButtons(); $('lagClear').firstElementChild.textContent = 'Журнал лагов очищен'; });
 
+// «Проверить, что тормозит здесь»: несколько секунд рисует этот же кадр без разных частей и пишет время видеокарты в журнал
+let probing = false;
+async function runProbe() {
+  if (probing || !running || lost || expedition.inside) return;
+  const gl = renderer.getContext(), at = lagSpot(), b = $('lagProbe').firstElementChild, size = renderer.getSize(new THREE.Vector2());
+  probing = true; $('probeShade').hidden = false;
+  const root = (n) => scene.children.filter((o) => o.name === n);
+  const parts = {
+    'скалы и земля': () => root('underworld'),
+    'роща': () => travelers.children.filter((o) => o.name === 'Роща у луча'),
+    'трава': () => scene.children.filter((o) => o.material?.defines?.VALLEY || o.material?.defines?.FLOWER),
+    'дома': () => [...base.meshes.values(), ...[...base.gates.values()].map((G) => G.mesh)],
+    'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
+    'герой': () => [player.m.root],
+    'огонь': () => [fires.mesh, fires.halo],
+  };
+  const draw = (mode) => {
+    if (mode === 'quarter') renderer.setViewport(0, 0, size.x / 2, size.y / 2);
+    if (mode === 'none') renderer.clear();
+    else { renderer.render(scene, camera); if (mode !== 'nohands') hands.render(renderer, camera); }
+    if (mode === 'quarter') renderer.setViewport(0, 0, size.x, size.y);
+  };
+  try {
+    await new Promise((r) => setTimeout(r, 300));   // заслонка успевает появиться
+    const r = await probe({ gl, draw, parts, wait: () => new Promise((f) => setTimeout(f, 30)) });
+    if (lost) throw new Error('видеопамять отняли');
+    const g = lagGpu();
+    lag.probed(probeText(r, `${at.zone} (${[at.x, at.y, at.z].map(Math.round).join(', ')}), ботов рядом ${at.bots}, чёткость ${g.sharp}%`));
+    b.textContent = 'Готово, теперь скопируй журнал лагов';
+  } catch (e) { b.textContent = 'Проверить не вышло'; }
+  finally { probing = false; $('probeShade').hidden = true; calmQuality(); lagButtons(true); }
+}
+$('lagProbe').addEventListener('click', runProbe);
+
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
 // что ещё меняет картинку на экране: по этим пометкам журнал лагов объясняет рывки вне кода игры
-let bagWas = false, mapWas = false;
+let bagWas = false, mapWas = false, panelWas = false;
 function lagNotes() {
   if (inv.open !== bagWas) { bagWas = inv.open; lag.note(bagWas ? 'открыл рюкзак' : 'закрыл рюкзак'); }
   if (gameMap.open !== mapWas) { mapWas = gameMap.open; lag.note(mapWas ? 'открыл карту' : 'закрыл карту'); }
+  if ($('panel').hidden === panelWas) { panelWas = !panelWas; lag.note(panelWas ? 'открыл настройки' : 'закрыл настройки'); }
   if (fires.mesh.visible) lag.note('рядом огонь');
   if (vitals.flash > 0) lag.note('красная вспышка от удара');
 }
@@ -1127,6 +1164,7 @@ function frame(now) {
   // Даже при открытом меню можно подключать порции уже рассчитанной геометрии.
   const caveT = performance.now(), caveReady = caveTick(waitingForCave ? 5 : 2), caveMs = performance.now() - caveT;
   if (!running) { lag.skip(); if (!starting) titleStage?.draw(now); return; }
+  if (probing) return lag.skip();   // идёт проверка видеокарты: игра на паузе
   if (lost) return lag.skip();   // картинки нет: игра ждёт, а не идёт вслепую
   if (hidden > 0) { hidden--; lag.skip(); }
   lag.begin(frameMs, performance.now() - now);
@@ -1320,6 +1358,7 @@ function frame(now) {
   renderer.info.reset(); // общая статистика мира и рук
   renderer.render(scene, camera);
   hands.render(renderer, camera);
+  (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => lag.drew(at, ms))).frame();
   lag.mark(DRAW);
   updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);

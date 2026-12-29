@@ -14,7 +14,7 @@ const sum = (o) => { let s = 0; for (const k in o) s += o[k]; return s; };
 const tops = (o, n, min) => Object.entries(o).filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]).slice(0, n);
 
 const proof = (e) => (e.cause !== OUT ? '' : (e.busy ? `, поток игры был занят ${e.busy} мс` : ', поток игры был свободен') + (e.gc ? ', собирался мусор' : '')
-  + (e.pre ? ', перед этим: ' + Object.entries(e.pre).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')).join(', ') : ''));
+  + (e.gpu ? `, видеокарта рисовала ${e.gpu} мс` : '') + (e.pre ? ', перед этим: ' + Object.entries(e.pre).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')).join(', ') : ''));
 
 export class LagLog {
   // spot() — где герой и что делает: { zone, x, y, z, doing, bots }; gpu() — счётчики видеокарты; now() — время в мс
@@ -38,11 +38,19 @@ export class LagLog {
     this.zones = o.zones || {};    // часть мира → [секунд, кадров, секунд с тормозами]
     this.places = new Map((o.places || []).map((e) => [e.key, e]));
     this.hitches = new Map((o.hitches || []).map((e) => [e.key, e]));
+    this.gpuMs = o.gpuMs || 0; this.gpuN = o.gpuN || 0; this.probes = o.probes || [];
     this.recent = o.recent || []; this.sweeps = o.sweeps || 0; this.open = null; this.last = null;
   }
   // Что случилось только что: если следом рывок без виновника, журнал это припомнит
   note(what) { this.notes = this.notes.filter(([, w]) => w !== what).slice(-20); this.notes.push([this.clock(), what]); }
-  window() { this.wMs = 0; this.wN = 0; this.wCode = 0; this.wDraw = 0; this.wWorst = 0; }
+  // Видеокарта закончила кадр: at — когда получила команды, ms — сколько на него ушло
+  drew(at, ms) {
+    this.wGpu += ms; this.wGpuN++; this.gpuMs += ms; this.gpuN++;
+    const o = this.open;
+    if (!o || at + ms < o.from || at > o.to - 500 || ms <= (o.r.gpu || 0)) return;
+    o.r.gpu = Math.round(ms); o.e.gpu = Math.max(o.e.gpu || 0, o.r.gpu);
+  }
+  window() { this.wGpu = 0; this.wGpuN = 0; this.wMs = 0; this.wN = 0; this.wCode = 0; this.wDraw = 0; this.wWorst = 0; }
 
   // ---- замеры внутри кадра ----
   // Кадра не было или он не в счёт (меню, загрузка, свёрнутая игра): перерыв рывком не считаем
@@ -77,7 +85,7 @@ export class LagLog {
     if (fps < SLOW) {
       this.slow += s; z[2] += s;
       const e = this.at(this.places, [at.zone], at, (o) => o.sec);
-      e.sec = (e.sec || 0) + s; e.n = (e.n || 0) + this.wN; e.code = (e.code || 0) + this.wCode; e.draw = (e.draw || 0) + this.wDraw;
+      e.sec = (e.sec || 0) + s; e.n = (e.n || 0) + this.wN; e.code = (e.code || 0) + this.wCode; e.draw = (e.draw || 0) + this.wDraw; e.gpu = (e.gpu || 0) + this.wGpu; e.gpuN = (e.gpuN || 0) + this.wGpuN;
       // подробности — от самой медленной секунды в этом месте
       if (!(e.min <= fps)) Object.assign(e, { min: r1(fps), calls: g.calls, tris: g.tris, sharp: g.sharp, doing: at.doing, bots: at.bots, why: this.why });
     }
@@ -130,11 +138,12 @@ export class LagLog {
   // ---- хранение и текст ----
   save() {
     this.saveT = 0;
-    const { version, prev, prevVersion, sec, frames, slow, losses, parts, zones, recent, sweeps } = this;
-    try { this.raw.setItem(KEY, JSON.stringify({ v: V, version, prev, prevVersion, sec, frames, slow, losses, parts, zones, recent, sweeps, places: [...this.places.values()], hitches: [...this.hitches.values()] })); } catch (_) { /* места нет — журнал живёт до закрытия */ }
+    const { version, prev, prevVersion, sec, frames, slow, losses, parts, zones, recent, sweeps, gpuMs, gpuN, probes } = this;
+    try { this.raw.setItem(KEY, JSON.stringify({ v: V, version, prev, prevVersion, sec, frames, slow, losses, parts, zones, recent, sweeps, gpuMs, gpuN, probes, places: [...this.places.values()], hitches: [...this.hitches.values()] })); } catch (_) { /* места нет — журнал живёт до закрытия */ }
   }
+  probed(text) { this.probes = [...this.probes, text].slice(-4); this.save(); }
   clear() { this.load({}); this.skip(); this.save(); }
-  get count() { let n = this.places.size; for (const e of this.hitches.values()) n += e.n; return n; }
+  get count() { let n = this.places.size + this.probes.length; for (const e of this.hitches.values()) n += e.n; return n; }
 
   body(max) {
     const pc = (a, b) => Math.round((a / Math.max(1, b)) * 100) + '%', where = (e) => `${e.zone} (${e.at.join(', ')})`;
@@ -142,11 +151,13 @@ export class LagLog {
     for (const [k, [s, n, w]] of Object.entries(this.zones).sort((a, b) => b[1][0] - a[1][0])) out.push(`  ${k}: ${span(s)}, ${Math.round(n / Math.max(1, s))} FPS, тормозило ${pc(w, s)}`);
     const parts = tops(this.parts, 12, 0).map(([k, v]) => `${k} ${r1(v / Math.max(1, this.frames))}`);
     if (parts.length) out.push(`Код за кадр, мс: ${parts.join(', ')}`);
+    if (this.gpuN) out.push(`Видеокарта за кадр: ${r1(this.gpuMs / this.gpuN)} мс`);
+    if (this.probes.length) out.push('', 'ПРОВЕРКА ВИДЕОКАРТЫ', ...this.probes);
     const slow = [...this.places.values()].sort((a, b) => b.sec - a.sec).slice(0, max);
     if (slow.length) out.push('', 'ГДЕ МЕДЛЕННО');
     for (const e of slow) {
       const all = (e.sec * 1000) / e.n, code = e.code / e.n, draw = e.draw / e.n;
-      out.push(`${where(e)}: ${span(e.sec)}, ${Math.round(e.n / e.sec)} FPS, худшее ${Math.round(e.min)}; кадр ${r1(all)} мс, из них код ${r1(code - draw)}, рисование ${r1(draw)}, ${code - draw > all * 0.5 ? 'упёрлось в код' : 'упёрлось в видеокарту или телефон'}; ${e.calls} вызовов, ${e.tris}k△, чёткость ${e.sharp}%; ${e.doing}${e.bots ? ', ботов рядом ' + e.bots : ''}${e.why ? ', ' + e.why : ''}`);
+      out.push(`${where(e)}: ${span(e.sec)}, ${Math.round(e.n / e.sec)} FPS, худшее ${Math.round(e.min)}; кадр ${r1(all)} мс, из них код ${r1(code - draw)}, рисование ${r1(draw)}${e.gpuN ? `, видеокарта ${r1(e.gpu / e.gpuN)}` : ''}, ${code - draw > all * 0.5 ? 'упёрлось в код' : 'упёрлось в видеокарту или телефон'}; ${e.calls} вызовов, ${e.tris}k△, чёткость ${e.sharp}%; ${e.doing}${e.bots ? ', ботов рядом ' + e.bots : ''}${e.why ? ', ' + e.why : ''}`);
     }
     const jerks = [...this.hitches.values()].sort((a, b) => b.ms - a.ms).slice(0, max);
     if (jerks.length) out.push('', 'РЫВКИ');

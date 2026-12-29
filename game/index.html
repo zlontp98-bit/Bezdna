@@ -75,7 +75,8 @@
     box-shadow:0 8px 36px #06132166; font:500 15px/1.35 system-ui,sans-serif;
   }
   #panel:not([hidden]) {display:flex;flex-direction:column;}
-  #panel[hidden], #panelShade[hidden], #toGrove[hidden], #stuck[hidden], #admin[hidden] {display:none!important;}
+  #probeShade { position: fixed; inset: 0; z-index: 60; background: #0d1b28; color: #ecf5f6; display: grid; place-content: center; text-align: center; font: 600 17px/1.5 system-ui, sans-serif; }
+  #probeShade[hidden], #panel[hidden], #panelShade[hidden], #toGrove[hidden], #stuck[hidden], #admin[hidden] {display:none!important;}
   #panelShade {position:absolute;inset:0;width:100%;height:100%;background:#09142170;z-index:11;border:0;}
   #panel .panelHead,#panel footer {flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;background:linear-gradient(105deg,#313952,#204151);}
   #panel .panelHead {border-bottom:1px solid #385065;}
@@ -330,6 +331,7 @@
 <!-- вспышка возврата закрывает только мир: кнопки (#hud ниже) остаются на экране -->
 <div id="fade"></div>
 
+<div id="probeShade" hidden>Проверяем видеокарту…<br>Это займёт несколько секунд</div>
 <div id="hud">
   <div id="scope" aria-hidden="true"></div>
   <div id="depthBox" class="glass">
@@ -365,6 +367,7 @@
       </fieldset>
       <button id="showfps" class="settingLine" aria-pressed="false"><span>Счётчик FPS</span><span class="switchTrack" aria-hidden="true"></span></button>
       <button class="settingLine lagCopy"><span>Скопировать журнал лагов</span><strong></strong></button>
+      <button id="lagProbe" class="settingLine"><span>Проверить, что тормозит здесь</span></button>
       <button id="lagClear" class="settingLine"><span>Начать журнал лагов заново</span></button>
       <p class="tipLine">Игра сама записывает, где тормозила и что в этот миг считала. Скопируй и вставь в чат.</p>
       <h3>Камера и звук</h3>
