@@ -26,8 +26,8 @@ const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false, why: 'с�
 export function barrier(w, who) {
   if (!w) return 0;
   const blows = (part) => { const d = B.hitDamage(w, part, TOOL); return d ? Math.ceil(B.partHp(w, part) / d) : Infinity; };
-  if (w.t === 'arch') return 0;
-  if (w.t === 'doorway') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
+  if (w.t === 'arch' && !w.door) return 0;
+  if (w.t === 'doorway' || w.t === 'arch') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
   return (w.bars ? blows('bars') : 0) + blows('body');
 }
 // Сколько зарядов нужно на то же самое
@@ -35,7 +35,7 @@ export function charges(w, who) {
   const cut = barrier(w, who);
   if (!cut) return 0;
   const n = (part) => Math.ceil(B.partHp(w, part) / RULES.bomb.main);
-  return w.t === 'doorway' ? n('door') : (w.bars ? 1 : 0) + n('body');
+  return w.door ? n('door') : (w.bars ? 1 : 0) + n('body');
 }
 // Дорога к сундуку в доме из деталей all: { hits, out: где стоять снаружи, steps: [{ at: середина стены, from, to, boom: взрывать ли }] } или null.
 // have — сколько зарядов у отряда: не хватает на всю дорогу — ищем ту, где справится топор.
@@ -207,7 +207,7 @@ export const Raids = {
         continue;
       }
       const part = B.weakPart(w), id = w.id;
-      b.doing = `ломает ${part === 'door' ? 'дверь' : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
+      b.doing = `ломает ${part === 'door' ? (B.isGate(w) ? 'ворота' : 'дверь') : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
       if (!told) { told = true; b.av.held = TOOL; }
       yield* this.swing(b, TOOL, w, 1, () => { if (b.hp > 0 && this.pieces().some((q) => q.id === id)) this.act(b, { type: 'bHit', id, tool: TOOL }); });
     }

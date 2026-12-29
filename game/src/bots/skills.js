@@ -4,6 +4,7 @@
 export const SKILLS = {
   bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm', firebolt: 'arm', molotov: 'cook',
   door: 'work', bars: 'work', lock: 'work', heart: 'work',
+  gate: null,      // взрывать умеют (raid.js), ставить будет клан: делает Вожак
   rod: 'fish',     // нитки берут с комков паутины у дороги и с убитых пауков
   glider: 'sew',   // шьют из добычи с охоты и слетают с гор и больших деревьев (pilot.js)
   hide_helmet: 'tailor', hide_jacket: 'tailor', hide_pants: 'tailor', hide_boots: 'tailor',   // шьют из добычи с охоты и носят (tailor.js)

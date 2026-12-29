@@ -2,7 +2,7 @@ import * as THREE from '../vendor/three.min.js';
 import * as B from './build/engine.js';
 import * as U from './build/upkeep.js';
 import { part, merge, propMaterial } from './flora.js';
-import { pieceParts, wallRects, SPIRAL, STEPS, HATCH, hatchFloor } from './build/look.js';
+import { pieceParts, wallRects, SPIRAL, STEPS, HATCH, hatchFloor, gateParts, liftGate } from './build/look.js';
 export { pieceParts, wallRects };
 import { addBox, addMeshTop, removeSolid, clearWay } from './solids.js';
 import { heightAt } from './terrain.js';
@@ -47,7 +47,7 @@ export function pieceSolids(p, ground) {
   } else if (p.t === 'steps') { const low = B.groundRange(p, ground).min - 1; for (const [y, z] of STEPS) box(0, z, 1.1, 0.16, p.y + y, Math.min(low, p.y + y - 0.3)); }
   else if (B.isWall(p.t)) {
     for (const [x0, x1, y0, y1] of wallRects(p.t)) box((x0 + x1) / 2, 0, (x1 - x0) / 2, B.WT / 2, p.y + y1, p.y + y0);
-    if (p.door && !p.door.open) box(0, 0, B.DOOR_W / 2, 0.06, p.y + B.DOOR_H, p.y);
+    if (p.door && !p.door.open) { const [w, h] = B.isGate(p) ? [B.ARCH_W, B.ARCH_H] : [B.DOOR_W, B.DOOR_H]; box(0, 0, w / 2, 0.06, p.y + h, p.y); }
     if (p.bars) box(0, 0, B.WIN_W / 2, 0.05, p.y + B.WIN_Y1, p.y + B.WIN_Y0);
   } else if (p.t === 'stairs') {
     for (let i = 0; i < 10; i++) box(0, -s / 2 + 0.15 + i * 0.3, 0.7, 0.16, p.y + (i + 1) * 0.3, p.y - 0.3);
@@ -69,11 +69,12 @@ export function pieceSolids(p, ground) {
 
 const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
 
+const GATE_S = 1.3; // за сколько секунд поднимаются ворота
 const HIT_AT = SWING * 0.42; // удар приходится на середину взмаха
 export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
     this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
-    this.pieces = new Map(); this.solids = new Map(); this.geo = new Map();
+    this.pieces = new Map(); this.solids = new Map(); this.geo = new Map(); this.gates = new Map();
     this.dirty = true; this.dirtyOf = new Set(); this.stOld = true;
     this.zone = residence;
     this.loadedValley = UW.ready;
@@ -128,10 +129,13 @@ export class Base {
       if (old) this.dropSolids(old.id);
       this.pieces.set(ev.piece.id, ev.piece);
       this.addSolids(ev.piece);
-      this.dirtyOf.add(this.owner(ev.piece));
+      // ворота едут сами: остальной дом от этого не меняется
+      const swung = old && B.isGate(old) && B.isGate(ev.piece) && old.door.open !== ev.piece.door.open;
+      if (!swung) this.dirtyOf.add(this.owner(ev.piece));
+      else if (this.close(ev.piece)) sfx('gate', mine ? 0.8 : 0.4);
       if (ev.broke) {
         if (this.close(ev.piece)) sfx('barrelBreak');
-        if (mine) this.toast(ev.broke === 'door' ? '💥 Дверь сломана' : '💥 Решётка сломана');
+        if (mine) this.toast(ev.broke === 'bars' ? '💥 Решётка сломана' : old && B.isGate(old) ? '💥 Ворота сломаны' : '💥 Дверь сломана');
         this.alarm(ev.piece, mine);
       }
       if (mine && ev.repaired) { sfx('build', 0.8); this.toast('🔨 Починено'); }
@@ -144,7 +148,7 @@ export class Base {
       }
       if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
       if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
-      if (mine && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
+      if (mine && !swung && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
       let heard = mine, fell = 0;
@@ -209,8 +213,8 @@ export class Base {
     return { p: best, part, tool, dmg: B.hitDamage(best, part, tool) };
   }
   get raidHint() {
-    const { p, part, dmg } = this.raid, name = part === 'body' ? B.PIECES[p.t].name : B.ADDONS[part].name;
-    if (!dmg) return `${name} · ${p.g > 1 && part === 'body' ? `${p.g === 2 ? 'камень' : 'железо'} рукой не сломать` : 'нужен топор'}`;
+    const { p, part, dmg } = this.raid, name = part === 'body' ? B.PIECES[p.t].name : B.addonOf(p, part).name;
+    if (!dmg) return `${name} · ${part === 'door' && B.isGate(p) ? 'железо рукой не сломать, нужна взрывчатка' : p.g > 1 && part === 'body' ? `${p.g === 2 ? 'камень' : 'железо'} рукой не сломать` : 'нужен топор'}`;
     return `Чужое: ${name.toLowerCase()} · ${Math.ceil(B.partHp(p, part))}/${B.partMax(p, part)}`;
   }
   // Удары по чужому дому: кнопку держат или нажимают. Удар засчитывается на середине взмаха
@@ -255,11 +259,11 @@ export class Base {
       const by = this.owner(p);
       if (owners && !owners.has(by)) continue;
       // от удара к удару вид тот же: важны только трещины
-      const key = JSON.stringify({ ...B.pack(p), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)),
+      const key = JSON.stringify({ ...B.pack(p), ...(B.isGate(p) ? { door: 1 } : {}), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)),
         // вид крыши и фундамента зависит от соседей
         by: B.isRoof(p.t) || B.isFnd(p.t) || B.isWall(p.t) ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2).map((q) => q.id + q.g) : 0 });
       let c = this.geo.get(p.id);
-      if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground, all) }; this.geo.set(p.id, c); }
+      if (!c || c.key !== key) { c = { key, parts: pieceParts(p, this.env.ground, all, false) }; this.geo.set(p.id, c); }
       (groups.get(by) || groups.set(by, []).get(by)).push(...c.parts);
     }
     for (const [by, parts] of groups) {
@@ -273,6 +277,34 @@ export class Base {
       m.geometry = parts.length ? merge(parts, true) : new THREE.BufferGeometry();
       if (parts.length && m !== this.mesh) m.geometry.computeBoundingSphere();   // чужой дом за спиной не рисуем
       m.visible = parts.length > 0;
+    }
+  }
+  // Полотна железных ворот: у каждых своя сетка, она ездит вверх и вниз, а дом не пересобирается
+  moveGates(dt) {
+    if (this.gatesOld) {
+      this.gatesOld = false;
+      for (const [id, G] of this.gates) if (!B.isGate(this.pieces.get(id) || {})) { this.scene.remove(G.mesh); G.mesh.geometry.dispose(); this.gates.delete(id); }
+      for (const p of this.pieces.values()) {
+        if (!B.isGate(p)) continue;
+        const key = JSON.stringify([p.x, p.y, p.z, p.r, !!p.door.lock, B.cracks(p, 'door')]);
+        let G = this.gates.get(p.id);
+        if (G?.key === key) continue;
+        if (!G) { G = { k: p.door.open ? 1 : 0, mesh: new THREE.Mesh(new THREE.BufferGeometry(), this.mesh.material) }; G.mesh.layers.mask = this.mesh.layers.mask; this.scene.add(G.mesh); this.gates.set(p.id, G); }
+        G.key = key; G.at = -1;
+        G.mesh.geometry.dispose();
+        G.mesh.geometry = merge(gateParts(p), true);
+        G.mesh.geometry.computeBoundingSphere();
+        G.rest = G.mesh.geometry.attributes.position.array.slice();
+      }
+    }
+    for (const [id, G] of this.gates) {
+      const p = this.pieces.get(id), to = p?.door?.open ? 1 : 0;
+      G.k = to > G.k ? Math.min(to, G.k + dt / GATE_S) : Math.max(to, G.k - dt / GATE_S);
+      if (G.k === G.at || !p) continue;
+      G.at = G.k;
+      const a = G.mesh.geometry.attributes.position;
+      liftGate(a.array, G.rest, p.y, G.k * G.k * (3 - 2 * G.k));
+      a.needsUpdate = true;
     }
   }
   owner(p) { return p.by === this.world.me || p.by === undefined ? '' : p.by; }
@@ -304,7 +336,8 @@ export class Base {
       this.loadedValley = true;
       this.reground();
     }
-    if (this.dirty || this.dirtyOf.size) this.rebuild();
+    if (this.dirty || this.dirtyOf.size) { this.rebuild(); this.gatesOld = true; }
+    this.moveGates(dt);
     this.remind(dt);
     const held = this.inv.held && this.inv.held.id === 'hammer';
     if (held !== this.on) { this.on = held; this.el.classList.toggle('on', held); if (!held) this.menu.show(false); }
@@ -358,7 +391,7 @@ export class Base {
     } else if (S.addon) {
       cost = { [S.id]: 1 };
       if (hit && B.addonFits(S.id, hit)) {
-        cand = { ...hit, [S.id]: S.id === 'bars' ? 1 : { open: false } };
+        cand = { ...hit, ...(S.id === 'bars' ? { bars: 1 } : { door: { open: false } }) };
         if (S.id === 'lock') cand.door = { ...hit.door, open: false, lock: { auth: [] } };
         if (!B.privileged(this.world.me, hit.x, hit.z, all)) why = 'Это чужой лагерь';
       } else why = this.addonHint(S.id);
@@ -374,7 +407,7 @@ export class Base {
     this.menu.info(why ? `<span class="bad">${withIcons(why)}</span>` : '', !cand);
     this.act = 'build';
   }
-  addonHint(id) { return id === 'heart' ? 'Наведи на фундамент или пол' : id === 'door' ? 'Наведи на пустой дверной проём' : id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка'; }
+  addonHint(id) { return id === 'heart' ? 'Наведи на фундамент или пол' : id === 'door' ? 'Наведи на пустой дверной проём' : id === 'gate' ? 'Поставь арку и наведи на неё' : id === 'bars' ? 'Наведи на окно без решётки' : 'Наведи на дверь без замка'; }
 
   // деталь под прицелом: ближайшая, в которую упирается луч, и не дальше REACH от героя
   rayPiece(o, d) {
@@ -401,12 +434,12 @@ export class Base {
   facedDoor(pl, o, d) {
     let best = null, bd = 2.4;
     for (const p of this.pieces.values()) {
-      if (!p.door || p.t !== 'doorway' || Math.abs(p.y - pl.y) > 1) continue;
+      if (!p.door || !B.isWall(p.t) || Math.abs(p.y - pl.y) > 1) continue;
       const dd = Math.hypot(p.x - pl.x, p.z - pl.z);
       if (dd >= bd) continue;
       const [ox, oz] = B.rot(o.x - p.x, o.z - p.z, -p.r), [dx, dz] = B.rot(d.x, d.z, -p.r), [, pz] = B.rot(pl.x - p.x, pl.z - p.z, -p.r);
       if (Math.abs(dz) < 0.2 || pz * dz > 0) continue;   // смотрит вдоль стены или от двери
-      if (Math.abs(ox - dx * oz / dz) < B.DOOR_W / 2 + 0.25) { bd = dd; best = p; }
+      if (Math.abs(ox - dx * oz / dz) < (B.isGate(p) ? B.ARCH_W : B.DOOR_W) / 2 + 0.25) { bd = dd; best = p; }
     }
     return best;
   }
@@ -477,7 +510,7 @@ export class Base {
       acts: [
         put(4, 'Запас на 4 часа'), put(U.FILL_H, `Запас на ${U.FILL_H} часа`),
         { label: 'Забрать запас', can: can && Object.keys(have).length > 0, run: () => this.world.send({ type: 'bStock', id: h.id, take: true }) },
-        ...Object.keys(B.ADDONS).map((id) => ({
+        ...['door', 'bars', 'lock'].map((id) => ({
           label: `${B.ADDONS[id].name} · ${costText(B.ADDONS[id].cost)}${this.inv.count(id) ? ` (есть ${this.inv.count(id)})` : ''}`,
           can: !!this.craft?.canMake(id), run: () => this.craft.make(id),
         })),
@@ -508,7 +541,7 @@ export class Base {
     if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart') for (const g of [B.STONE, B.METAL]) if (p.g < g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `${g === B.STONE ? 'В камень' : 'В железо'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
-    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.rot ? '<br>🏚️ рушится от времени' : ''}${p.door ? `<br>дверь ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
+    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.rot ? '<br>🏚️ рушится от времени' : ''}${p.door ? `<br>${B.isGate(p) ? 'ворота' : 'дверь'} ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
     const sig = p.id + about + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
     if (sig === this.menuSig) return;
     this.menuSig = sig;
