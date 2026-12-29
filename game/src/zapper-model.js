@@ -47,7 +47,8 @@ function shell(m, x, y, h, w, L, c = DARK[2]) {
   const P = (k, X) => { const a = PI / 6 + k / 6 * TAU; return [X, y + sin(a) * h, cos(a) * w]; };
   for (let k = 0; k < 6; k++) { const a = P(k, x), b = P(k, x + L), d = P(k + 1, x), e = P(k + 1, x + L) ; m.face(a, d, b, c, 0.8); m.face(b, d, e, c, 0.8); const q = (v, X) => [X, y + (v[1] - y) * 0.86, v[2] * 0.86]; for (const [u, v, X, o] of [[a, d, x, 0], [b, e, x + L, 1]]) { const f = [[u, v, q(v, X)], [u, q(v, X), q(u, X)]]; for (const t of f) m.face(...(o ? t : t.reverse()), c, 0.6); } }
 }
-export function zapper(m) {
+// clip: false — без кристалла-магазина, пока его меняют
+export function zapper(m, clip = true) {
   const Y = 0.078;
   pistolGrip(m, Y);
   shard(m, [[-0.165, Y + 0.008, 0.012, 0.01], [-0.125, Y + 0.01, 0.036, 0.029], [-0.01, Y + 0.013, 0.042, 0.034], [0.1, Y + 0.011, 0.038, 0.031], [0.215, Y + 0.008, 0.029, 0.025], [0.3, Y + 0.005, 0.013, 0.013]]);
@@ -61,8 +62,10 @@ export function zapper(m) {
   prof(m, [[-0.268, Y + 0.026], [-0.284, Y + 0.022], [-0.3, Y - 0.066], [-0.28, Y - 0.07]], 0.038, STEEL[0], { bev: 0.005 });
   // кристалл-магазин
   prof(m, [[0.083, Y - 0.03], [0.135, Y - 0.03], [0.14, Y - 0.056], [0.088, Y - 0.056]], 0.042, DARK[0], { bev: 0.004 });
-  crystal(m, 0.122, Y - 0.085, 0, 0.088, 0.019, 0, PI + 0.16);
+  if (clip) crystal(m, 0.122, Y - 0.085, 0, 0.088, 0.019, 0, PI + 0.16);
 }
+// сам кристалл-магазин в руке, остриём вниз
+export const zapClip = (m) => crystal(m, 0, 0, 0, 0.1, 0.021, 0, PI);
 // патроны: осколок кристалла в железной гильзе. Горстка на ладони
 export function slugs(m) {
   for (const [x, z, a] of [[-0.03, 0, 0.12], [0, 0.014, -0.04], [0.03, -0.006, -0.16]]) {

@@ -91,7 +91,7 @@ export const Fights = {
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     if (!soft) dmg *= 1 - this.armorOf(t);   // броня; от огня не спасает
-    t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
+    t.hp -= dmg; t.rest = 0; t.flinch = 0.25; if (!soft) t.av.ouch?.(q.x, q.z); t.look = 0; t.barT = 6;
     if (!soft && t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4 * push; t.av.vel.z += (p.z - q.z) / d * 4 * push; }
     if ((!soft || t.hp <= 0) && this.heard(p)) sfx(t.hp > 0 ? 'barrel' : 'bonk', by === this.hero ? 0.8 : 0.45);
     t.truce = this.world.now() + TRUCE;
@@ -232,7 +232,7 @@ export const Fights = {
     const p = b.av.pos, q = foe.av.pos, d = flat(p, q), hit = b.hp > 0 && !this.over(foe) && d < W.reach && Math.abs(p.y - q.y) < 1.8 && sight(p, q) && this.rnd() > 0.12 + b.T.clumsy * 0.18;
     if (hit) {
       const dmg = Math.round(W.dmg * BOT_DMG);
-      if (foe === this.hero) { foe.hurt(dmg); this.player.vel.x += (q.x - p.x) / (d || 1) * 3; this.player.vel.z += (q.z - p.z) / (d || 1) * 3; } else this.wound(foe, dmg, b);
+      if (foe === this.hero) { foe.av.hitFrom = { x: p.x, z: p.z }; foe.hurt(dmg); this.player.vel.x += (q.x - p.x) / (d || 1) * 3; this.player.vel.z += (q.z - p.z) / (d || 1) * 3; } else this.wound(foe, dmg, b);
     }
     for (let t = 0; t < 0.2; t += DT) yield { ...REST };
     return hit;

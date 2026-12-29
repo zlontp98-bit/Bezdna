@@ -4,6 +4,7 @@ import { heightAt, clearGrass } from './terrain.js';
 import { addBox, removeSolid } from './solids.js';
 import { buildLodge, buildGuild, SPOT, LOT } from './guild.js';
 import { buildModel, SKIN_COLORS } from './player.js';
+import { restFist } from './act-pose.js';
 import { CONTRACT, openedSites } from './workshop.js';
 import { RULES } from './world.js';
 
@@ -308,8 +309,9 @@ export class Settlement {
     if (work) {
       // стучит молотком
       m.axe.visible = true;
-      m.armR.rotation.x = -1.5 + Math.sin(t * 10) * 0.75;
-      m.armL.rotation.x = -0.5;
+      m.main.rotation.x = -1.5 + Math.sin(t * 10) * 0.75;
+      m.off.rotation.x = -0.5;
+      restFist(m);
       m.rig.rotation.x = 0.12;
     } else {
       m.axe.visible = false;

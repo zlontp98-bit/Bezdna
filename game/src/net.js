@@ -8,6 +8,8 @@
 // Доставка: на телефоне — приложение (LanNet.java, TCP + поиск по UDP), в браузере — вкладки
 // одного сайта через BroadcastChannel (так игру вместе можно проверить на компьютере).
 
+import { basePose } from './act-pose.js';
+
 export const MAX_PLAYERS = 4;
 const PUSH_MS = 1000, PUSH_FAR = 3.2; // толчок со стены: не чаще и не дальше (shove.js)
 const HIT_MS = 350, HIT_SLACK = 3; // чаще игрок бить не может; на сколько метров могла отстать картинка соседа
@@ -208,9 +210,9 @@ export class Coop {
     if (!p) return;
     if (m.t === 'ev') W.fromGuest(p.id, m.ev);
     else if (m.t === 'pos') {
-      p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0;
+      p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0; p.a = m.a;
       this.onPose(p);
-      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v, w: m.w }, cid);
+      this.broadcast({ t: 'pos', id: p.id, p: m.p, h: m.h, e: m.e, v: m.v, w: m.w, a: m.a }, cid);
     } else if (m.t === 'hit') this.judge(p.id, String(m.to), String(m.h || ''));
     else if (m.t === 'push') this.judgePush(p.id, String(m.to));
     else if (m.t === 'bolt') { this.seeBolt(m); this.broadcast(m, cid); }
@@ -267,7 +269,7 @@ export class Coop {
     else if (m.t === 'roster') this.setRoster(m.roster);
     else if (m.t === 'pos') {
       const p = this.peers.get(m.id);
-      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0; this.onPose(p); }
+      if (p) { p.pose = m.p; p.held = m.h; p.e = m.e; p.hp = m.v; p.wear = m.w | 0; p.a = m.a; this.onPose(p); }
     } else if (m.t === 'pvp') {
       this.pvp = !!m.on; this.onPvp();
       this.onToast(m.on ? '⚔️ Хозяин включил драки между игроками' : '🕊️ Хозяин выключил драки между игроками');
@@ -311,10 +313,9 @@ export class Coop {
     const pl = this.player;
     if (!pl) return null;
     const m = pl.m, R = m.root;
+    // обычная поза без ударов: удар и жест идут отдельно (acts) и у друга играют целиком
     return [r3(R.position.x), r3(R.position.y), r3(R.position.z), r3(R.rotation.x), r3(R.rotation.y), r3(R.rotation.z),
-      r3(m.rig.rotation.x), r3(m.rig.rotation.z), r3(m.rig.position.y),
-      r3(m.armL.rotation.x), r3(m.armL.rotation.z), r3(m.armR.rotation.x), r3(m.armR.rotation.z),
-      r3(m.legL.rotation.x), r3(m.legR.rotation.x), r3(m.head.rotation.x), r3(m.head.rotation.z), R.visible ? 1 : 0,
+      ...(pl.base || basePose(m)).map(r3), R.visible ? 1 : 0,
       pl.climbing ? 2 : pl.sneaking || pl.swimming || pl.airT > 0.3 ? 1 : 0,   // шагов не слышно (1 — крадётся или плывёт, 2 — лезет по стене)
       pl.gliding ? 1 : 0];   // летит на планере
   }
@@ -322,9 +323,13 @@ export class Coop {
     this.inside = !!inside; this.live = true; // герой уже в мире, его место настоящее
     if (this.role === 'solo' || !this.player) return;
     this.posT -= dt * 1000;
-    if (this.posT > 0) return;
+    // начался удар или ранили — шлём сразу, не дожидаясь очереди
+    const A = this.player.acts, news = A ? A.seq * 1000 + A.hseq : 0;
+    if (this.posT > 0 && (news === this.actSent || this.posT > POS_MS - 45)) return;
+    this.actSent = news;
     this.posT = POS_MS;
     const msg = { t: 'pos', p: this.myPose(), h: this.player.held || null, e: inside ? 1 : 0 };
+    if (A) msg.a = A.pack();   // удар, перезарядка, рана (act-pose.js)
     if (this.player.worn) msg.w = this.player.worn;   // броня и рюкзак
     // здоровье видно соседям, только пока ранен и драки включены
     const hp = this.pvp && this.hp ? Math.round(this.hp()) : 100;

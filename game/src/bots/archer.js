@@ -193,7 +193,7 @@ export const Archers = {
     const hot = b.inv.firebolt > 0;
     b.inv[hot ? 'firebolt' : 'bolt']--; b.shots = (b.shots || 0) + 1;
     b.bowAt = this.world.now() + BOW.reload * 1000 + this.rnd() * 1500;
-    b.av.shotT = 1;
+    b.shotAt = this.world.now(); b.av.shotT = 1;
     if (this.clan && hero) this.clan.volley = this.world.now() + 1800;
     if (this.heard(p)) { sfx('swing', 0.8); sfx('doorClose', 0.3); }
     this.bolts.push({ b, o, v, t: 0, hot, view: this.arrow(o, v, hot) });
@@ -218,7 +218,7 @@ export const Archers = {
       if (s.hot) this.send(b, { type: 'fire', kind: 'bolt', x: c.av.pos.x, y: c.av.pos.y, z: c.av.pos.z });
       if (c !== this.hero) { this.wound(c, dmg, b, false, push); return false; }
       const l = Math.hypot(s.v.x, s.v.z) || 1;
-      c.hurt(dmg); this.player.vel.x += s.v.x / l * 2 * push; this.player.vel.z += s.v.z / l * 2 * push;
+      c.av.hitFrom = { x: b.av.pos.x, z: b.av.pos.z }; c.hurt(dmg); this.player.vel.x += s.v.x / l * 2 * push; this.player.vel.z += s.v.z / l * 2 * push;
       return false;
     });
   },

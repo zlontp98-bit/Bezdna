@@ -59,6 +59,7 @@ import { Starter } from './starter.js';
 import { Base } from './base.js';
 import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
+import { StrikeFx } from './strike-fx.js';
 import { wearCode } from './armor.js';
 import { GameMap, levelOf, LEVELS } from './map.js';
 import { Footsteps } from './footsteps.js';
@@ -105,6 +106,7 @@ const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость пер�
 const server = sessionStorage.getItem(JOIN_KEY) ? null : currentServer(localStorage, NS);
 let wiped = !!server && openServer(localStorage, NS, server);
 const LS = worldStorage(localStorage, NS, server?.id);
+let strikes = null;   // следы от ударов и вспышки попаданий
 let bots = null, botsView = null, duel = null, shover = null;
 const store = {
   get(k, d) { if (pending.has(k)) return pending.get(k); try { return LS.getItem(k) ?? d; } catch (_) { return d; } },
@@ -294,6 +296,7 @@ async function build() {
 
   input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), crouchEl: $('crouch'), chopEl: $('chop') });
   scene.add(travelers);
+  strikes = new StrikeFx(travelers);
   player = new Player(travelers, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
@@ -517,6 +520,14 @@ function updateHud(dt) {
 }
 
 // разговор с жителем: текст и кнопка зависят от того, что сейчас с домом
+// какое движение рук подходит делу: поднять, открыть или поставить
+function gestureOf(act) {
+  if (act === 'build') return base.cand && !base.why && 'place';
+  if (act === 'bomb') return bombs.spot && 'place';
+  if (act === 'camp') { const t = campView.target; return t && (t === campView.spot ? !t.why && 'place' : t.kind === 'drop' ? 'grab' : t.kind !== 'bedroll' && 'use'); }
+  if (act === 'expedition') return !player.ride && !expedition.vine && (expedition.near ? 'grab' : 'use');
+  return ['door', 'board', 'heart', 'lift', 'workshop', 'learn', 'remains', 'use'].includes(act) && 'use';
+}
 let act = '', actHeld = false, talkOpen = '', talkSig = '';
 // talkOpen: '' | 'talk' (строитель) | 'board' (доска заданий)
 function showTalk(src) {
@@ -751,6 +762,12 @@ function firstPersonMotion(dt, lookX) {
     const f = 1 - player.swingT / SWING;
     const kick = f < .42 ? -.25 * Math.sin(Math.PI * f / .42) : Math.exp(-(f - .42) * 9) * Math.cos((f - .42) * 16);
     nod -= .02 * kick; roll += .008 * kick; lift -= .012 * Math.max(0, kick);
+  }
+  // Ранили: голову дёргает назад и в сторону от удара
+  const ow = player.acts.hurt;
+  if (ow) {
+    const q = ow.t < .05 ? ow.t / .05 : Math.exp(-(ow.t - .05) * 8) * Math.cos((ow.t - .05) * 11), a = ow.a ?? 0;
+    nod += .05 * q * Math.cos(a); roll += .06 * q * (Math.sin(a) || .4); lift -= .03 * q;
   }
   if (player.gliding) { roll = .28 * player.gliding.turn; side = .02 * Math.sin(player._clk * 1.3); lift = .03 * Math.sin(player._clk * 1.9); }
   // В повороте голова чуть заваливается внутрь.
@@ -1164,7 +1181,8 @@ function frame(now) {
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
     const box = openable(act, things()), opened = hold.update(dt, inp.chop, inp.chop && !actHeld, box);
     drawHold(box);
-    if (opened) input.chop = false;   // откроется окно, и отпускание кнопки может до неё не дойти
+    player.rummage = hold.k > 0 && inp.chop;   // руки роются, пока заполняется кружок
+    if (opened) { input.chop = false; player.gesture('use'); }   // откроется окно, и отпускание кнопки может до неё не дойти
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
     shover?.update(dt, act === 'push' && inp.chop, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
@@ -1176,6 +1194,7 @@ function frame(now) {
     if (caveReady) spiders.update(dt, act === 'spider' && inp.chop, hurtable(), act === 'silk' && inp.chop && !actHeld, camera.position);
     beasts.update(dt, act === 'beast' && inp.chop, hurtable(), camera.position, !expedition.inside);
     lag.mark('звери и пауки');
+    if ((act === 'pick' || act === 'berry') && inp.chop && !actHeld) player.gesture('grab');
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
     for (const c of cotton) c.update(act === 'cotton' && inp.chop && !actHeld);
@@ -1186,6 +1205,8 @@ function frame(now) {
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && actHeld && act==='expedition' && expedition.near?.shoot && inv.held?.id==='axe' && !expedition.vine && !expedition.chopDelay) expedition.act();
     if (box ? opened : inp.chop && !actHeld) {
+      const g = !box && gestureOf(act);
+      if (g) player.gesture(g);
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'lift') { if (talkOpen) closeTalk(); else if (lift.act()) showTalk('lift'); }
       else if (act === 'workshop' && town.station) {
@@ -1291,6 +1312,8 @@ function frame(now) {
       camera.updateProjectionMatrix();
     }
     if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+  if (body) strikes.follow(player.m, player.acts, dt, camera.position);
+  strikes.update(dt, camera);
   fishing.draw(camera, firstPerson ? hands.point('rod', TIP, camera, _rodTip) : null);
   if (bots) fishing.drawOthers(expedition.inside ? [] : bots.floats(botsView.list, camera.position), camera);
   lag.mark('подготовка мира');
@@ -1416,7 +1439,7 @@ async function openBots() {
   });
   duel = new Duel({ player, bots });
   shover = new Shover({ player, foes: bots });
-  botsView = new RemotePlayers(travelers, $('peerNames'));
+  botsView = new RemotePlayers(travelers, $('peerNames'), strikes);
   addEventListener('visibilitychange', () => { if (document.hidden) bots?.save(); }, true);   // раньше, чем store пишет на диск
   addEventListener('pagehide', () => bots?.save(), true);
   window.__game.bots = bots; window.__game.duel = duel;
@@ -1462,7 +1485,7 @@ $('play').addEventListener('click', start);
 // ---- игра вместе: меню и связь ----
 let coopError = '';
 function setupCoop() {
-  remote = new RemotePlayers(travelers, $('peerNames'));
+  remote = new RemotePlayers(travelers, $('peerNames'), strikes);
   coop.player = player;
   // на серверах вместо игроков боты, у них своя драка (openBots)
   if (!server) {

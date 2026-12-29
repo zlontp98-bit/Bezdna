@@ -44,6 +44,7 @@ export class Rivals {
   foe(id) { return !this.coop.peers.has(id) || this.coop.pvp; }
   hit(p, W) {
     const me = this.player.pos, P = p.pose;
+    if (P) this.player.hitFrom = { x: P[0], z: P[2] };   // в какую сторону отшатнуться
     if (!this.harm(W.dmg, p.id) || !P) return;
     const dx = me.x - P[0], dz = me.z - P[2], d = Math.hypot(dx, dz) || 1;
     const k = 3 * (W.push ?? 1);

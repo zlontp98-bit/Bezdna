@@ -12,6 +12,7 @@ import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { SWING, PLUCK, PLUCK_AT, SHOVE_T } from './swing.js';
+import { Acts, poseActs, basePose, relax, restFist, showHeld } from './act-pose.js';
 import { GLIDE, glideStep } from './glider.js';
 import { wearModel } from './armor-view.js';
 export { SWING };
@@ -23,7 +24,6 @@ const _lp = new THREE.Vector3();
 // это будущие слоты брони и скинов. Цвет тела — параметр.
 export const SKIN_COLORS = [0xff7a52, 0xffc93a, 0xa3dc4c, 0x58d3ae, 0x6fb1ff, 0xb48bff, 0xff8fc0, 0xf1ece0];
 
-const LOOK_ARM = -2.5;   // рука у глаза, когда герой смотрит в подзорную трубу
 export function buildModel(look) {
   const M = heroMaterial();
   const skin = new THREE.Color(look.color);
@@ -156,31 +156,24 @@ export function buildModel(look) {
     return p;
   };
   const armL = limb(-0.29, 0.82, arm(-1)), armR = limb(0.29, 0.82, arm(1));
-  // инструменты в правой руке — гранёные модели из held-items.js.
-  // Рукоять смотрит вперёд (+z руки), лезвие (+x рисунка) довёрнуто вниз по руке: при взмахе рукой
-  // сверху вниз топор бьёт остриём, а не плашмя (сбоку рисунок виден целиком, сзади — ребром)
+  // Герой смотрит в +z, поэтому правая рука — та, что на −x. Вещи держит кулак fist: он висит не на самой руке,
+  // а на теле, и ставится каждый кадр (act-pose.js) — так копьё смотрит вперёд, как бы ни была согнута рука
+  const main = armL, off = armR, fist = new THREE.Group();
+  rig.add(fist);
   const tools = {}, back = {};
-  const grip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
-    .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2));
   for (const id of TOOL_IDS) {
     const t = heldMesh(id, M);
-    t.position.set(0, -0.41, 0.02);
-    t.quaternion.copy(grip);
     t.visible = false;
-    armR.add(t);
-    if (id === 'crossbow' || id === 'flamer' || id === 'zapper') t.position.set(-0.06, -0.41, 0.05);
-    // труба опущена вниз вдоль руки, а с поднятой рукой (LOOK_ARM) смотрит ровно вперёд
-    if (id === 'spyglass') {
-      const ahead = new THREE.Vector3(0, Math.sin(LOOK_ARM), Math.cos(LOOK_ARM));
-      t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ahead);
-      t.position.addScaledVector(ahead, 0.18).add(new THREE.Vector3(0, -0.06, 0));   // держит за глазок, стекло перед глазом
-    }
+    fist.add(t);
+    if (id === 'molotov') { t.scale.setScalar(1.6); t.position.y = 0.06; }
+    if (id === 'spyglass') t.position.y = 0.1;   // держит за глазок
+    if (id === 'crossbow' || id === 'flamer' || id === 'zapper') t.scale.setScalar(1.25);   // со стороны ружьё должно читаться
     tools[id] = t;
     // тот же инструмент за спиной, пока руки заняты
     const b = heldMesh(id, M);
     b.position.set(-0.02, id === 'spear' ? 0.5 : 0.52, -0.36);
     b.rotation.set(0.08, 0, id === 'spear' ? -0.5 : -0.62);
-    if (id === 'rod') { t.position.y = -0.4; b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
+    if (id === 'rod') { b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
     if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
     if (id === 'glider') { b.position.set(-0.02, 0.62, -0.38); b.rotation.set(0, 0, 0.95); }
     if (id === 'flamer' || id === 'zapper') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
@@ -194,16 +187,36 @@ export function buildModel(look) {
   sack.visible = false;
   rig.add(sack);
   const boll = heldMesh('cotton', M);   // сорванная коробочка в левой руке
-  boll.position.set(0, -0.47, 0.03); boll.scale.setScalar(1.4); boll.visible = false; armL.add(boll);
+  boll.position.set(0, -0.47, 0.03); boll.scale.setScalar(1.4); boll.visible = false; off.add(boll);
+  const thing = heldMesh('cotton', M);   // любая другая вещь в руке: еда, зелье, бревно
+  thing.scale.setScalar(1.7); thing.position.y = 0.02; thing.visible = false; fist.add(thing);
+  const bolt = heldMesh('bolt_one', M);  // болт, который кладёт в арбалет
+  bolt.position.set(0, -0.43, 0.04); bolt.rotation.x = Math.PI / 2; bolt.visible = false; off.add(bolt);
   // раскрытый планер над головой: крыло держится за корень, а не за раскачку тела
   const wing = new THREE.Group();
   wing.add(heldMesh('glider_wing', M), heldMesh('glider_struts', M));
   wing.visible = false; root.add(wing);
   const { axe, pickaxe, spear } = tools;
   const legL = limb(-0.13, 0.345, leg()), legR = limb(0.13, 0.345, leg());
-  return { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, legL, legR, axe, tools, back, sack, boll, wing };
+  const m = { root, rig, body: torsoM, head, eyes, pupils, lure, armL, armR, main, off, fist, legL, legR, axe, tools, back, sack, boll, thing, bolt, wing };
+  restFist(m);
+  return m;
 }
 
+// o — { drawn, drawK }: сначала убираем старую вещь, потом достаём новую; в ударе она сразу в руке
+export function stow(o, want, now, dt) {
+  if (o.drawn !== want) {
+    o.drawK -= dt / STOW;
+    if (!o.drawn || o.drawK <= 0) { o.drawn = want; o.drawK = 0; }
+  } else if (want) o.drawK = now ? 1 : Math.min(1, o.drawK + dt / DRAW);
+}
+// Вещь в руке при обычной походке: рука чуть согнута вперёд; убирает и достаёт — через плечо
+export function carry(m, id, k, stand) {
+  if (!id) return;
+  const arm = m.main.rotation;
+  if (k < 1) arm.x += (-3.4 - arm.x) * Math.sin(Math.PI * Math.min(1, k));
+  else if (stand) arm.x -= id === 'spear' ? 0.6 : 0.35;
+}
 // крыло планера: k — насколько раскрыто (0…1). Раскрывается от киля к концам
 export function spread(wing, k) {
   wing.visible = k > 0.02;
@@ -407,6 +420,7 @@ export class Player {
     this.sail = 0; this.spring = 0; this.jumpBuffer = 0;
     this.hasGlider = false; this.gliding = null; this.glideK = 0;   // планер в рюкзаке; полёт: { a — курс, turn — крен, t — сколько летим }
     this.loose = this.jolt = null; this.shoveT = 0; this.shoveSide = 1; // столкнули со стены: { y — ниже можно хвататься, nx, nz — от стены }; толкнули, но удержался: { n, at }
+    this.acts = new Acts();   // удар, перезарядка, жест, рана: что играть рукам и телу (act-pose.js)
     this.swingT = 0; this.drawn = null; this.drawK = 0; this.held = null; // взмах инструментом (сек. до конца) и что в руке (id предмета)
     this.lureA = 0; this.lureV = 0; this.lureB = 0; this.lureBV = 0; this.pvy = 0;
     this.blinkT = 2; this.gazeT = 0; this.gaze = 0; this.px = 0; this.py = 0; this.waddle = 0;
@@ -1673,7 +1687,7 @@ export class Player {
     m.root.rotation.y = this.facing;
     this.wingStep(dt);
     const rig = m.rig;
-    rig.position.z = 0;
+    rig.position.z = 0; relax(m);
     // для камеры от первого лица: насколько лежим (взгляд вверх, глаза у земли) и насколько сидим на попе
     const D = this.down, upK = D ? Math.max(0, (D.t - (D.dur - KNOCK.up)) / KNOCK.up) : 0;
     const upS = upK * upK * (3 - 2 * upK);
@@ -1855,53 +1869,30 @@ export class Player {
     // взмах топором: замах назад-вверх и удар вперёд
     this.stowStep(dt);
     this.pluckStep(dt);
-    for (const k in m.tools) m.tools[k].visible = this.drawn === k && this.drawK > 0.35;
-    { const g = heldGeometry(this.bowLoaded === false ? 'crossbow_empty' : 'crossbow'); if (m.tools.crossbow.geometry !== g) m.tools.crossbow.geometry = m.back.crossbow.geometry = g; }
-    for (const k in m.back) { m.back[k].visible = this.held === k && !m.tools[k].visible; m.back[k].position.z = this.sack ? -0.6 : -0.36; }
+    for (const k in m.back) { m.back[k].visible = this.held === k && !(this.drawn === k && this.drawK > 0.35); m.back[k].position.z = this.sack ? -0.6 : -0.36; }
     m.sack.visible = !!this.sack;
     wearModel(m, this.worn & ~1);
-    if (this.shoveT > 0) {
-      // толчок: ладони к груди и резко вперёд; на стене — одной рукой, второй держимся
-      this.shoveT = Math.max(0, this.shoveT - dt);
-      const k = 1 - this.shoveT / SHOVE_T, x = k < 0.3 ? -0.7 : -0.7 - 0.95 * Math.min(1, (k - 0.3) / 0.15);
-      if (this.climbing) {
-        const s = this.shoveSide, out = k < 0.3 ? 0.5 : 0.5 + 1.1 * Math.min(1, (k - 0.3) / 0.15), arm = s > 0 ? m.armR : m.armL;
-        arm.rotation.x = -0.5; arm.rotation.z = s * out;
-        rig.rotation.z -= s * 0.25 * Math.sin(k * Math.PI);
-      } else { m.armR.rotation.x = m.armL.rotation.x = x; m.armR.rotation.z = -0.08; m.armL.rotation.z = 0.08; rig.rotation.x += 0.3 * Math.sin(k * Math.PI); }
-    } else if (this.swingT > 0) {
-      this.swingT = Math.max(0, this.swingT - dt);
-      const k = 1 - this.swingT / SWING;
-      m.armR.rotation.x = k < 0.35 ? -0.4 - 2.4 * (k / 0.35) : -2.8 + 2.6 * Math.min(1, (k - 0.35) / 0.3);
-      m.armR.rotation.z = 0.15;
-      rig.rotation.x += 0.12 * Math.sin(k * Math.PI);
-    } else if (this.drawn && this.drawK < 1) {
-      // рука уходит за плечо и возвращается
-      const k = Math.sin(Math.PI * Math.min(1, this.drawK));
-      m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
-    } else if (this.drawn === 'spyglass' && this.looking) {
-      m.armR.rotation.x = LOOK_ARM; m.armR.rotation.z = -0.1;
-    } else if (this.drawn === 'crossbow' || this.drawn === 'flamer' || this.drawn === 'zapper') {
-      // держит двумя руками перед собой; отдача чуть подбрасывает
-      const kick = 0.35 * (this.shotT || 0);
-      m.armR.rotation.x = -1.42 - kick; m.armR.rotation.z = -0.12;
-      m.armL.rotation.x = -1.3 - kick; m.armL.rotation.z = 0.62;
-    } else if (this.drawn === 'rod' && this.angling) {
-      // ждёт поклёвку: удочка вперёд, при поклёвке дрожит
-      m.armR.rotation.x = -0.62 + 0.09 * (this.rodBite || 0) * Math.sin(performance.now() * 0.04); m.armR.rotation.z = -0.1;
-    } else if (this.held in m.tools && this.grounded && !this.swimming) m.armR.rotation.x -= this.held === 'spear' ? 0.6 : 0.35;
-
-    // левая рука тянется к кусту, дёргает и убирает коробочку к поясу
+    const free = !(this.web || this.ride || this.climbing || this.mantle || this.swimming || D || this.gliding || slideVis);
+    if (this.shoveT > 0 && this.climbing) {
+      // толчок на стене: одной рукой, второй держимся
+      const k = 1 - this.shoveT / SHOVE_T, s = this.shoveSide, out = k < 0.3 ? 0.5 : 0.5 + 1.1 * Math.min(1, (k - 0.3) / 0.15), arm = s > 0 ? m.armR : m.armL;
+      arm.rotation.x = -0.5; arm.rotation.z = s * out;
+      rig.rotation.z -= s * 0.25 * Math.sin(k * Math.PI);
+    }
+    this.base = basePose(m, this.base);
+    this.acts.watch(this, dt);
+    if (!free) this.acts.flags |= 32;
+    this.shoveT = Math.max(0, this.shoveT - dt); this.swingT = Math.max(0, this.swingT - dt);
+    if (!this.ghost) {   // бота показывает remote.js своей моделью, тут его рук никто не видит
+      carry(m, this.drawn, this.drawK, free && this.grounded);
+      poseActs(m, this.acts, { held: this.drawn, drawK: this.drawK, run: run * mv, free }, dt, t);
+      showHeld(m, this.drawK > 0.35 ? this.drawn : null, this.acts, heldGeometry);
+    }
     const P = this.pluck;
-    m.boll.visible = !!P && P.t > PLUCK_AT && P.t < 0.9;
-    if (P) {
-      const up = Math.min(1, P.t / 0.3), k = up * up * (3 - 2 * up) * (1 - Math.max(0, (P.t - 0.6) / 0.4) ** 2), tug = Math.max(0, 1 - Math.abs(P.t - PLUCK_AT - 0.06) / 0.12);
-      m.armL.rotation.x += (-1.55 + 0.45 * tug - m.armL.rotation.x) * k;
-      m.armL.rotation.z += (0.3 - m.armL.rotation.z) * k;
-      rig.rotation.x += 0.22 * k;
+    if (P && ml < 0.05) {
       let d = Math.atan2(P.x - p.x, P.z - p.z) - this.facing;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      if (ml < 0.05) this.facing += d * Math.min(1, dt * 12);
+      this.facing += d * Math.min(1, dt * 12);
     }
 
     // фонарик: пружина, которую дёргают разгон, торможение и прыжки
@@ -1997,12 +1988,14 @@ export class Player {
   // Что в руке на самом деле. Руки заняты или вещь сменили: сначала убираем старую, потом достаём новую.
   stowStep(dt) {
     const busy = this.web || this.ride || this.climbing || this.mantle || this.swimming || this.down || this.gliding;
-    const want = busy ? null : this.held;
-    if (this.drawn !== want) {
-      this.drawK -= dt / STOW;
-      if (!this.drawn || this.drawK <= 0) { this.drawn = want; this.drawK = 0; }
-    } else if (want) this.drawK = this.swingT > 0 ? 1 : Math.min(1, this.drawK + dt / DRAW);
+    const act = this.acts.act;
+    if (act && !busy && this.drawn && (act.kind === 'eat' || act.kind === 'drink')) return;   // доедает: пустую руку прячем потом
+    stow(this, busy ? null : this.held, this.swingT > 0, dt);
   }
+  // Жест без оружия: 'grab' поднять, 'use' открыть, 'place' поставить, 'eat' и 'drink' — id съеденного
+  gesture(kind, id = null) { if (!this.climbing && !this.ride && !this.web && !this.swimming && !this.down) this.acts.start(kind, id); }
+  // Ранили: (x, z) — откуда. Без них просто вздрогнул
+  ouch(x, z) { this.acts.ouch(x === undefined ? null : Math.atan2(x - this.pos.x, z - this.pos.z) - this.facing); }
   // Рука тянется к кусту и срывает коробочку. Полез, поплыл или упал — бросил
   pluckStep(dt) {
     const P = this.pluck;
