@@ -2,7 +2,7 @@
 // складываются. Копируется кнопкой в настройках и отправляется разработчику (так же, как журнал ботов).
 // Общий на все миры, лежит в localStorage. После обновления начинается заново, а прошлый прикладывается,
 // пока в новой версии не наиграно FRESH секунд.
-const KEY = 'bezdna.laglog', V = 1, MAX = 120, CELL = 12, RECENT = 12, FRESH = 180, SOON = 8000, SAVE = 120000;
+const KEY = 'bezdna.laglog', V = 1, MAX = 120, CELL = 12, RECENT = 12, FRESH = 180, SOON = 8000, SAVE = 120000, BEFORE = 400;
 export const SLOW = 50;      // секунда медленнее стольких кадров — «тормозит»
 export const HITCH = 80;     // кадр дольше стольких мс (и заметно дольше обычного) — рывок
 export const DRAW = 'рисование';   // сюда входит и ожидание видеокарты
@@ -13,7 +13,8 @@ const span = (s) => (s < 100 ? Math.round(s) + ' с' : Math.round(s / 60) + ' м
 const sum = (o) => { let s = 0; for (const k in o) s += o[k]; return s; };
 const tops = (o, n, min) => Object.entries(o).filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]).slice(0, n);
 
-const proof = (e) => (e.cause !== OUT ? '' : (e.busy ? `, поток игры был занят ${e.busy} мс` : ', поток игры был свободен') + (e.gc ? ', собирался мусор' : ''));
+const proof = (e) => (e.cause !== OUT ? '' : (e.busy ? `, поток игры был занят ${e.busy} мс` : ', поток игры был свободен') + (e.gc ? ', собирался мусор' : '')
+  + (e.pre ? ', перед этим: ' + Object.entries(e.pre).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')).join(', ') : ''));
 
 export class LagLog {
   // spot() — где герой и что делает: { zone, x, y, z, doing, bots }; gpu() — счётчики видеокарты; now() — время в мс
@@ -28,7 +29,7 @@ export class LagLog {
       this.load({ prev, prevVersion });
     }
     this.now1 = {}; this.fresh = true; this.why = ''; this.whyT = 0; this.usual = 16.7; this.saveT = 0;
-    this.t0 = 0; this.seen = null; this.window();
+    this.t0 = 0; this.seen = null; this.notes = []; this.window();
   }
   load(o) {
     this.prev = o.prev || ''; this.prevVersion = o.prevVersion || '';
@@ -39,6 +40,8 @@ export class LagLog {
     this.hitches = new Map((o.hitches || []).map((e) => [e.key, e]));
     this.recent = o.recent || []; this.sweeps = o.sweeps || 0; this.open = null; this.last = null;
   }
+  // Что случилось только что: если следом рывок без виновника, журнал это припомнит
+  note(what) { this.notes = this.notes.filter(([, w]) => w !== what).slice(-20); this.notes.push([this.clock(), what]); }
   window() { this.wMs = 0; this.wN = 0; this.wCode = 0; this.wDraw = 0; this.wWorst = 0; }
 
   // ---- замеры внутри кадра ----
@@ -93,7 +96,11 @@ export class LagLog {
     if (!(e.max >= gap)) Object.assign(e, { max: Math.round(gap), cause, more, doing: at.doing, why: this.why });
     const now = this.clock(), r = { t: this.now(), ms: Math.round(gap), cause, zone: at.zone, at: e.at, why: this.why };
     this.recent.push(r);
-    if (cause === OUT) { this.open = { from: now - late - gap - 20, to: now + 500, e, r, busy: 0, gc: false }; if (late > 20) this.busy(now - late, late); }
+    if (cause === OUT) {
+      const pre = new Set(this.notes.filter(([t]) => t > now - late - gap - BEFORE).map(([, w]) => w));
+      if (pre.size) { r.pre = Object.fromEntries([...pre].map((w) => [w, 1])); e.pre ||= {}; for (const w of pre) e.pre[w] = (e.pre[w] || 0) + 1; }
+      this.open = { from: now - late - gap - 20, to: now + 500, e, r, busy: 0, gc: false }; if (late > 20) this.busy(now - late, late);
+    }
     if (this.recent.length > RECENT) this.recent.shift();
   }
   // Рывок без виновника: чуть позже браузер сам сообщает, был ли занят поток игры и собирался ли мусор.
