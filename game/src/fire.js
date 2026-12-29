@@ -15,7 +15,7 @@ const frac = (x) => x - Math.floor(x);
 const rand = (n) => frac(Math.sin(n * 91.7 + 3.1) * 43758.5);
 const _m = new T.Matrix4(), _p = new T.Vector3(), _s = new T.Vector3(), _c = new T.Color(), _y = new T.Vector3(0, 1, 0);
 
-// Плоские листки лицом к камере. a: место и размер; b: возраст 0..1, густота, свой номер 0..1, вид
+// Плоские листки лицом к камере. a: место и размер; b: возраст 0..1, густота, свой номер 0..1, вид (+4 — фиолетовый)
 function dust() {
   const g = new T.InstancedBufferGeometry(), q = new T.PlaneGeometry(2, 2);
   g.index = q.index; g.setAttribute('position', q.attributes.position);
@@ -25,17 +25,17 @@ function dust() {
     uniforms: { time: { value: 0 } }, transparent: true, depthWrite: false, side: T.DoubleSide,
     // цвет складывается со светом фона только отчасти: пламя видно и на ярком лугу, и в темноте
     blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor,
-    vertexShader: `attribute vec4 a, b; varying vec2 q; varying vec4 v;
+    vertexShader: `attribute vec4 a, b; varying vec2 q; varying vec4 v; varying float vio;
       void main() {
-        q = position.xy; v = b;
+        q = position.xy; v = b; vio = step(3.5, b.w); v.w -= 4. * vio;
         vec4 e = viewMatrix * vec4(a.xyz, 1.);
         float s = a.w;
         // язык стоит вверх по миру, остальное смотрит на камеру; пылинка вдали не мельче точки экрана
-        if (b.w < .5) e.xyz += vec3(q.x * s * .62, 0., 0.) + (viewMatrix * vec4(0., (q.y + 1.) * s, 0., 0.)).xyz;
-        else { if (b.w < 1.5) s = clamp(s, -e.z * .0055, -e.z * .022); e.xy += q * s; }
+        if (v.w < .5) e.xyz += vec3(q.x * s * .62, 0., 0.) + (viewMatrix * vec4(0., (q.y + 1.) * s, 0., 0.)).xyz;
+        else { if (v.w < 1.5) s = clamp(s, -e.z * .0055, -e.z * .022); e.xy += q * s; }
         gl_Position = projectionMatrix * e;
       }`,
-    fragmentShader: `uniform float time; varying vec2 q; varying vec4 v;
+    fragmentShader: `uniform float time; varying vec2 q; varying vec4 v; varying float vio;
       float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.); }
       vec3 ramp(float h) {
         vec3 c = mix(vec3(.90, .99, 1.), vec3(.36, .84, 1.), smoothstep(0., .28, h));
@@ -66,6 +66,7 @@ function dust() {
           if (v.w < 2.5) { c = ramp(k + d * .35 - .08) + g * vec3(.4, .4, .2); al = soft * (.62 + .6 * g); cover = .55; }
           else { c = vec3(.21, .30, .52) + g * vec3(.3, .6, .9); al = soft * (.55 + .5 * g); cover = .9; }
         }
+        c = mix(c, vec3(c.g * 1.05 + .08, c.r, c.b), vio);
         al = min(1., al * v.y);
         if (al < .008) discard;
         gl_FragColor = vec4(min(c, 1.25) * al, al * cover);
@@ -127,13 +128,15 @@ export class Fires {
   // n клубов за кадр — по времени, чтобы на слабом телефоне струя была такой же густой
   stream(from, dir, way, dt, speed) { for (this.flow = Math.min(5, (this.flow || 0) + dt * (LITE ? 60 : 90)); this.flow >= 1; this.flow--) this.puff(from, dir, way, speed); }
   puff(from, dir, way, speed = 14, size = 1) {
-    if (this.puffs.length > MAX / 5) return;
+    if (this.puffs.length > MAX / 5) this.puffs.shift();
     const n = ++this.nPuff, k = 0.11 * speed, v = new T.Vector3().copy(dir).multiplyScalar(speed);
     v.x += (rand(n) - 0.5) * k; v.y += (rand(n + 0.3) - 0.4) * k; v.z += (rand(n + 0.6) - 0.5) * k;
     this.puffs.push({ p: new T.Vector3().copy(from), v, t: 0, life: Math.max(0.08, Math.min(0.55, way / speed)), size, ph: rand(n + 0.9) });
   }
   // струя чужого огнемёта: сообщение приходит раз в 0.4 с, между ними она льётся дальше
   jet(o, d, way) { this.jets.push({ o, d, way, t: 0.42 }); }
+  // фиолетовые искры кристального автомата: вспышка у дула и попадание
+  spark(o, dir, n, size) { for (; n > 0; n--) { this.puff(o, dir, 0.5, 4, size); const q = this.puffs.at(-1); if (q) q.vio = 4; } }
   flare(o) { this.puff(o, _y, 0.22, 1.2, 0.32); }
 
   update(dt) {
@@ -159,11 +162,11 @@ export class Fires {
     };
     for (const q of this.puffs) {
       // размер и цвет — от пройденного пути: белое только у раструба, даже если стена вплотную
-      const k = q.t / q.life, way = Math.min(1, q.size < 1 ? k : q.t / 0.55), s = q.size * (0.1 + 0.62 * way), out = Math.min(1, (1 - k) * 4);
-      put(q.p.x, q.p.y, q.p.z, s, way * 0.8, out * (0.95 - 0.35 * way), q.ph, CLOUD);
+      const k = q.t / q.life, way = Math.min(1, q.size < 1 ? k : q.t / 0.55), s = q.size * (q.vio ? 0.75 - 0.3 * k : 0.1 + 0.62 * way), out = Math.min(1, (1 - k) * 4);
+      put(q.p.x, q.p.y, q.p.z, s, way * 0.8, out * (0.95 - 0.35 * way), q.ph, CLOUD + (q.vio || 0));
       for (let j = 0; j < 2; j++) {
         const a = (q.ph + j * 0.37) * 40, w = s * (0.7 + 0.6 * rand(q.ph + j));
-        put(q.p.x + Math.cos(a) * w, q.p.y + Math.sin(a * 1.7) * w, q.p.z + Math.sin(a) * w, 0.03 + 0.03 * rand(q.ph * 3 + j), way * 0.6, out, q.ph, GRAIN);
+        put(q.p.x + Math.cos(a) * w, q.p.y + Math.sin(a * 1.7) * w, q.p.z + Math.sin(a) * w, 0.03 + 0.03 * rand(q.ph * 3 + j), way * 0.6, out, q.ph, GRAIN + (q.vio || 0));
       }
     }
     for (const f of this.live.values()) {
@@ -197,7 +200,7 @@ export class Fires {
     if (n) for (const x of [A, B4]) { x.clearUpdateRanges(); x.addUpdateRange(0, n * 4); x.needsUpdate = true; }
     this.halo.count = h; this.halo.visible = h > 0;
     if (h) { this.halo.instanceMatrix.needsUpdate = true; this.halo.instanceColor.needsUpdate = true; }
-    if (audible()) fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 ? 0.4 : 0);
+    if (audible()) fireSound(near < 30 ? 0.5 * (1 - near / 30) ** 1.5 : this.puffs.length > 8 && !this.puffs[0].vio ? 0.4 : 0);
   }
   harm(now) {
     if (!this.live.size) return;

@@ -4,11 +4,12 @@ import { RULES } from '../world.js';
 import { burn, METAL, ORE } from '../storage.js';
 import { groundAt, solidAt } from '../solids.js';
 import { BOW, MAN, fly } from '../crossbow.js';
+import { ZAP, scatter } from '../zapper.js';
 import { sfx } from '../sound.js';
 import { weapon, BOT_DMG } from './fight.js';
 import { bedSpots } from './bed.js';
 
-const DT = 1 / 30, QUIVER = 6, BATCH = 4, HOT = 3;   // меньше QUIVER болтов — делает ещё BATCH раз по рецепту
+const DT = 1 / 30, QUIVER = 6, BATCH = 4, HOT = 3, MAG = 24;   // меньше QUIVER болтов — делает ещё BATCH раз по рецепту
 const BACK = 10;                            // ближе отходит, пока заряжает, м
 export const ARCHERS = 2;                   // столько стрелков на сервере
 export const SHOT = { near: 5, far: 48, high: 30, see: 30 };   // ближе near берётся за копьё; докуда стреляет, на сколько выше или ниже, откуда замечает игрока
@@ -25,7 +26,9 @@ export function clear(p, q, h = 0.9) {
 }
 
 export const Archers = {
-  ranged(b) { return b.inv.crossbow > 0 && b.inv.bolt > 0; },
+  // автомат в руках: он есть и патроны не кончились
+  auto(b) { return b.inv.zapper > 0 && b.inv.slug > 0; },
+  ranged(b) { return this.auto(b) || (b.inv.crossbow > 0 && b.inv.bolt > 0); },
   // ---------- добыть и сделать ----------
   oven(b) {
     const o = this.world.auth.camp.objects.find((q) => q.kind === 'furnace' && q.by === b.home.id);
@@ -52,6 +55,19 @@ export const Archers = {
     if (short.includes('metal') && (yield* this.ore(b, cost.metal))) return true;
     return short.includes('cotton') && (yield* this.pluck(b));
   },
+  // Кристальный автомат: делает только стрелок с пометкой gunner, и только когда арбалет уже есть, а дом закрыт
+  *gunsmith(b) {
+    if (!b.gunner || !b.inv.crossbow && !b.inv.zapper || !this.indoors(b).ok || b.away > this.world.now()) return false;
+    const R = RULES.recipes, lack = (id) => Object.keys(R[id].cost).filter((i) => this.total(b, i) < R[id].cost[i]);
+    if (b.inv.zapper) return (b.inv.slug || 0) < MAG && !lack('slug').length && (yield* this.produce(b, 'slug'));
+    if (this.total(b, 'pdust') < R.zapper.cost.pdust) return false;   // пыль приносит из походов в пещеру
+    if (!this.knows(b, 'zapper')) return yield* this.learn(b, 'zapper');
+    const short = lack('zapper');
+    if (!short.length) return yield* this.produce(b, 'zapper');
+    if (this.rnd() < 0.6) return false;   // дом тоже надо строить
+    if (short.includes('gear') && !lack('gear').length) return yield* this.produce(b, 'gear');
+    return yield* this.ore(b, R.zapper.cost.metal);
+  },
   // Накопить n металла: руда долины, печь дома, потом забрать готовое. false — сейчас ждать, пока плавится
   *ore(b, n) {
     const o = this.oven(b);
@@ -71,7 +87,7 @@ export const Archers = {
     if (short() || b.hp <= 0) return true;
     for (const i in cost) b.inv[i] -= cost[i];
     b.inv[id] = (b.inv[id] || 0) + (R.n || 1) * k;
-    b.av.held = b.inv.crossbow ? 'crossbow' : b.arms;
+    b.av.held = b.inv.zapper ? 'zapper' : b.inv.crossbow ? 'crossbow' : b.arms;
     yield* this.wait(1, 'делает ' + name);
     return true;
   },
@@ -117,7 +133,8 @@ export const Archers = {
   *snipe(b, foe) {
     const p = b.av.pos, q = foe.av.pos, now = this.world.now();
     if (!clear(p, q)) return false;
-    b.av.held = 'crossbow';
+    const auto = this.auto(b);
+    b.av.held = auto ? 'zapper' : 'crossbow';
     if (now < (b.bowAt || 0)) {
       this.face(b, q);
       const d = flat(p, q);
@@ -128,10 +145,36 @@ export const Archers = {
       yield safe ? { mx: 0, my: 0.7, jump: false, grab: false, sprint: false, yaw: a } : { ...REST };
       return true;
     }
-    if (foe === this.hero && now > (this.warnAt || 0)) { this.warnAt = now + 15000; this.say(`🏹 ${b.name} целится в тебя из арбалета!`); }
+    if (foe === this.hero && now > (this.warnAt || 0)) { this.warnAt = now + 15000; this.say(`🏹 ${b.name} целится в тебя из ${auto ? 'автомата' : 'арбалета'}!`); }
     b.doing = 'целится: ' + foe.name;
     for (let t = 0, end = 0.9 + this.rnd() * 0.7; t < end && b.hp > 0 && !this.over(foe); t += DT) { this.face(b, q); yield { ...REST }; }
+    if (auto) {
+      while (foe === this.hero && this.world.now() < (this.clan?.volley || 0) && b.hp > 0 && !this.over(foe)) { this.face(b, q); yield { ...REST }; }   // клан не бьёт все разом
+      return yield* this.burst(b, foe);
+    }
     if (b.hp > 0 && !this.over(foe) && this.ranged(b) && clear(p, q)) this.loose(b, foe);
+    return true;
+  },
+  // Очередь из 4–6 пуль: прицел ведёт за врагом, но с опозданием, поэтому бегущего вбок задевает реже
+  *burst(b, foe) {
+    const p = b.av.pos, q = foe.av.pos, at = { x: q.x, y: q.y, z: q.z };
+    for (let n = 4 + Math.floor(this.rnd() * 3), t = 0; n > 0 && b.hp > 0 && !this.over(foe) && this.auto(b); t -= DT) {
+      for (const k in at) at[k] += (q[k] - at[k]) * 0.22;
+      if (t <= 0) {
+        if (!clear(p, q)) break;
+        const hero = foe === this.hero, o = { x: p.x, y: p.y + 1.15, z: p.z };
+        const v = { x: at.x - o.x, y: at.y + (foe.beast?.K.aim ?? (hero && this.player.sneaking ? 0.5 : 0.75)) - o.y, z: at.z - o.z }, l = Math.hypot(v.x, v.y, v.z) || 1;
+        for (const k in v) v[k] /= l;
+        scatter(v, 0.03 + 0.035 * b.T.clumsy, this.rnd);
+        for (const k in v) v[k] *= ZAP.speed;
+        b.inv.slug--; b.shots = (b.shots || 0) + 1; b.av.shotT = 0.5;
+        this.bolts.push({ b, o, v, t: 0, slug: true, view: this.slug?.({ ...o }, { ...v }) });
+        n--; t += 1 / ZAP.rate;
+      }
+      this.face(b, q); yield { ...REST };
+    }
+    b.bowAt = this.world.now() + 1400 + this.rnd() * 1400;
+    if (this.clan && foe === this.hero) this.clan.volley = this.world.now() + 900;
     return true;
   },
   loose(b, foe) {
@@ -158,17 +201,17 @@ export const Archers = {
       const web = b.war?.foe;   // паук ниже человека, целятся чуть выше спины
       if (web?.spider && web.hp > 0) list.push({ x: web.av.pos.x, y: web.av.pos.y, z: web.av.pos.z, y0: -0.4, y1: 0.95, r: 0.65, head: 9, c: web });
       if (web?.beast && web.hp > 0) list.push(...web.marks().map((m) => ({ ...m, c: web })));
-      const hit = fly(s.o, s.v, DT, blocked, list);
-      if (!hit) return (s.t += DT) < BOW.far / BOW.speed;
+      const hit = fly(s.o, s.v, DT, blocked, list, s.slug ? ZAP.g : BOW.g);
+      if (!hit) return (s.t += DT) < (s.slug ? ZAP.far / ZAP.speed : BOW.far / BOW.speed);
       if (hit.stop) return false;
       if (s.view) s.view.cut = true;
-      const { c } = hit.t, dmg = Math.round(weapon((s.hot ? 'firebolt' : 'bolt') + (hit.head ? 'Head' : '')).dmg * BOT_DMG);
+      const { c } = hit.t, W = weapon((s.slug ? 'slug' : s.hot ? 'firebolt' : 'bolt') + (hit.head ? 'Head' : '')), dmg = Math.round(W.dmg * BOT_DMG), push = W.push ?? 1;
       b.hits = (b.hits || 0) + 1;
       // поджигает только под тем, в кого попал: мимо цели чужие дома не палит
       if (s.hot) this.send(b, { type: 'fire', kind: 'bolt', x: c.av.pos.x, y: c.av.pos.y, z: c.av.pos.z });
-      if (c !== this.hero) { this.wound(c, dmg, b); return false; }
+      if (c !== this.hero) { this.wound(c, dmg, b, false, push); return false; }
       const l = Math.hypot(s.v.x, s.v.z) || 1;
-      c.hurt(dmg); this.player.vel.x += s.v.x / l * 2; this.player.vel.z += s.v.z / l * 2;
+      c.hurt(dmg); this.player.vel.x += s.v.x / l * 2 * push; this.player.vel.z += s.v.z / l * 2 * push;
       return false;
     });
   },

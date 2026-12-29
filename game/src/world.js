@@ -80,6 +80,9 @@ export const RULES = {
     firebolt: { name: 'Огненные болты', cat: 'weapon', cost: { bolt: 3, cotton: 2, dust: 3 }, n: 3, study: true },
     molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 }, study: true },
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 40, gear: 2, dust: 20 }, study: true },
+    // кристальный автомат: корпус из фиолетовых кристаллов, патроны на синей пыли
+    zapper:  { name: 'Кристальный автомат', cat: 'weapon', cost: { metal: 40, gear: 3, pdust: 20 }, study: true },
+    slug:    { name: 'Кристальные патроны', cat: 'weapon', cost: { dust: 5, metal: 2, coal: 2 }, n: 20 },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     // кожаная броня: добыча с охоты и хлопок на подкладку. Простая, изучать не нужно
     hide_helmet: { name: 'Кожаный шлем', cat: 'armor', cost: { hide: 3, bone: 4 } },

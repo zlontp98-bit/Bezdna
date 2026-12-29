@@ -140,7 +140,7 @@ export class Coop {
     const me = this.world.me, a = from === me ? this.myPose() : this.peers.get(from)?.pose, b = to === me ? this.myPose() : this.peers.get(to)?.pose;
     if (!this.pvp || from === to || !a || !b) return;
     const last = this.blows ??= new Map();
-    if (now - (last.get(from) || 0) < HIT_MS || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > (this.weapon(tool).range ?? this.weapon(tool).reach) + HIT_SLACK) return;
+    if (now - (last.get(from) || 0) < (this.weapon(tool).gap ?? HIT_MS) || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > (this.weapon(tool).range ?? this.weapon(tool).reach) + HIT_SLACK) return;
     last.set(from, now);
     if (to === me) this.onHit(this.peers.get(from), this.weapon(tool));
     else this.net.sendTo(this.peers.get(to).cid, JSON.stringify({ t: 'hit', by: from, h: tool }));
@@ -163,7 +163,7 @@ export class Coop {
     if (to === me) this.onPush(this.peers.get(from));
     else this.net.sendTo(this.peers.get(to).cid, JSON.stringify({ t: 'push', by: from }));
   }
-  // Выстрел: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz], k — что летит: '' болт, 'fire' горящий, 'molotov', 'flame' струя огнемёта
+  // Выстрел: остальные видят, как летит болт. b — [x, y, z, vx, vy, vz], k — что летит: '' болт, 'fire' горящий, 'molotov', 'flame' струя огнемёта, 'slug' пуля автомата
   shot(b, k = '') {
     const m = { t: 'bolt', b: b.map(r3), k, e: this.inside ? 1 : 0 };
     if (this.role === 'host') this.broadcast(m);

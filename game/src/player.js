@@ -168,7 +168,7 @@ export function buildModel(look) {
     t.quaternion.copy(grip);
     t.visible = false;
     armR.add(t);
-    if (id === 'crossbow' || id === 'flamer') t.position.set(-0.06, -0.41, 0.05);
+    if (id === 'crossbow' || id === 'flamer' || id === 'zapper') t.position.set(-0.06, -0.41, 0.05);
     // труба опущена вниз вдоль руки, а с поднятой рукой (LOOK_ARM) смотрит ровно вперёд
     if (id === 'spyglass') {
       const ahead = new THREE.Vector3(0, Math.sin(LOOK_ARM), Math.cos(LOOK_ARM));
@@ -183,7 +183,7 @@ export function buildModel(look) {
     if (id === 'rod') { t.position.y = -0.4; b.position.set(0.1, 0.36, -0.34); b.rotation.set(0.05, 0, -0.42); }
     if (id === 'crossbow') { b.position.set(-0.14, 0.66, -0.36); b.rotation.set(-Math.PI / 2, 0, 0.95, 'ZXY'); }   // плашмя, дугой к плечу
     if (id === 'glider') { b.position.set(-0.02, 0.62, -0.38); b.rotation.set(0, 0, 0.95); }
-    if (id === 'flamer') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
+    if (id === 'flamer' || id === 'zapper') { b.position.set(-0.02, 0.6, -0.38); b.rotation.set(0, 0, 0.95); }
     b.visible = false;
     rig.add(b);
     back[id] = b;
@@ -1881,7 +1881,7 @@ export class Player {
       m.armR.rotation.x += (-3.4 - m.armR.rotation.x) * k;
     } else if (this.drawn === 'spyglass' && this.looking) {
       m.armR.rotation.x = LOOK_ARM; m.armR.rotation.z = -0.1;
-    } else if (this.drawn === 'crossbow' || this.drawn === 'flamer') {
+    } else if (this.drawn === 'crossbow' || this.drawn === 'flamer' || this.drawn === 'zapper') {
       // держит двумя руками перед собой; отдача чуть подбрасывает
       const kick = 0.35 * (this.shotT || 0);
       m.armR.rotation.x = -1.42 - kick; m.armR.rotation.z = -0.12;

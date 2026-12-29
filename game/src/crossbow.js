@@ -67,11 +67,11 @@ export class Crossbow {
     const { bots, rivals, jelly, miners, spiders, beasts } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
-      man(p.x, p.y, p.z, (head, id = 'bolt') => B.wound(b, weapon(id + (head ? 'Head' : '')).dmg, B.hero, id === 'flame'));
+      man(p.x, p.y, p.z, (head, id = 'bolt') => { const W = weapon(id + (head ? 'Head' : '')); B.wound(b, W.dmg, B.hero, id === 'flame', W.push); });
     }
     if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head, id = 'bolt') => R.wound(b, 0, null, id + (head ? 'Head' : ''))); }
-    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' ? 1 : 4) });
-    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' ? 1 : head ? 4 : 3));
+    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' || id === 'slug' ? 1 : 4) });
+    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' || id === 'slug' ? 1 : head ? 4 : 3));
     if (spiders) out.push(...spiders.marks());
     if (beasts) out.push(...beasts.marks());
     return out;

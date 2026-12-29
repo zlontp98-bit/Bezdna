@@ -46,7 +46,8 @@ export class Rivals {
     const me = this.player.pos, P = p.pose;
     if (!this.harm(W.dmg, p.id) || !P) return;
     const dx = me.x - P[0], dz = me.z - P[2], d = Math.hypot(dx, dz) || 1;
-    this.player.vel.x += dx / d * 3; this.player.vel.z += dz / d * 3;
+    const k = 3 * (W.push ?? 1);
+    this.player.vel.x += dx / d * k; this.player.vel.z += dz / d * k;
   }
   // снять здоровье; true — рана прошла
   harm(n, by, why = 'pvp') {

@@ -13,7 +13,9 @@ export const WEAPONS = { spear: { dmg: 22, reach: 2.9 }, axe: { dmg: 16, reach: 
   // болт арбалета (crossbow.js): range — докуда хозяин игры вместе засчитывает попадание
   bolt: { dmg: 60, reach: 0, range: 150 }, boltHead: { dmg: 90, reach: 0, range: 150 },
   // горящий болт бьёт слабее, но поджигает; flame — струя огнемёта за 0.4 с (fire-arms.js)
-  firebolt: { dmg: 50, reach: 0, range: 150 }, fireboltHead: { dmg: 75, reach: 0, range: 150 }, flame: { dmg: 20, reach: 0, range: 9 } };
+  firebolt: { dmg: 50, reach: 0, range: 150 }, fireboltHead: { dmg: 75, reach: 0, range: 150 }, flame: { dmg: 20, reach: 0, range: 9 },
+  // пуля кристального автомата (zapper.js): gap — как часто хозяин засчитывает попадания, мс; push — слабее отбрасывает
+  slug: { dmg: 10, reach: 0, range: 90, gap: 110, push: 0.25 }, slugHead: { dmg: 15, reach: 0, range: 90, gap: 110, push: 0.25 } };
 export const FIST = { dmg: 7, reach: 1.9 };
 export const weapon = (id) => (Object.hasOwn(WEAPONS, id || '') ? WEAPONS[id] : FIST);
 export const BOT_DMG = 0.65;         // бот бьёт слабее игрока тем же оружием
@@ -83,14 +85,14 @@ export const Fights = {
   brave(b, foe) { return foe?.spider ? b.hp > 25 : foe?.beast ? b.hp > 35 : b.T.brave > 0 && b.hp > 60 * (1 - b.T.brave); },
   // t получил удар от by (другой бот или this.hero — игрок)
   // soft — жжёт огонь: не отбрасывает и не звенит
-  wound(t, dmg, by, soft = false) {
+  wound(t, dmg, by, soft = false, push = 1) {
     if (t.spider) { t.spider(dmg, by); return; }   // кристальный паук (spiders.js)
     if (t.beast) { t.hurt(dmg, by); return; }      // животное (beasts.js)
     if (t.hp <= 0 || t.gone || t.hidden) return;
     const p = t.av.pos, q = by.av.pos, d = flat(p, q) || 1;
     if (!soft) dmg *= 1 - this.armorOf(t);   // броня; от огня не спасает
     t.hp -= dmg; t.rest = 0; t.flinch = 0.25; t.look = 0; t.barT = 6;
-    if (!soft && t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4; t.av.vel.z += (p.z - q.z) / d * 4; }
+    if (!soft && t.near && this.steady(t)) { t.av.vel.x += (p.x - q.x) / d * 4 * push; t.av.vel.z += (p.z - q.z) / d * 4 * push; }
     if ((!soft || t.hp <= 0) && this.heard(p)) sfx(t.hp > 0 ? 'barrel' : 'bonk', by === this.hero ? 0.8 : 0.45);
     t.truce = this.world.now() + TRUCE;
     if (by === this.hero) t.grudge = this.world.now() + 300000;   // пять минут помнит обиду

@@ -508,6 +508,27 @@ test('Бот с арбалетом стреляет издалека, сквоз
   assert.ok(bots.pack(b).slots.some((q) => q?.id === 'crossbow') && bots.pack(b).slots.some((q) => q?.id === 'bolt')); assert.ok(!b.inv.crossbow);
 });
 
+test('Кристальный автомат: самый смелый бот изучает и делает его с патронами, бьёт очередями, пустой меняет на арбалет', () => {
+  const g = game(SERVERS[1].cast), bots = g.start(), b = bots.list.find((c) => c.gunner), H = bots.hero, me = g.player.pos;
+  assert.equal(bots.list.filter((c) => c.gunner).length, 1); assert.ok(b.archer);
+  bots.pace = 50; me.set(UW.CX, 900, UW.CZ);
+  for (const c of bots.list) { c.truce = c.raidAt = c.pickAt = 1e15; if (c !== b) bots.quit(c, bots.wait(1e9)); }
+  Object.assign(b.inv, { crossbow: 1, bolt: 30, glub: 90, metal: 60, pdust: 20, dust: 10, coal: 4 });
+  const home = bots.indoors; bots.indoors = () => ({ ok: true }); bots.rnd = () => 0.9;
+  for (let k = 0; k < 12 && !(b.inv.slug >= 24); k++) { bots.quit(b, (function* () { yield* bots.gunsmith(b); yield* bots.wait(1e9); })()); g.live(bots, 8); }
+  bots.indoors = home; bots.rnd = Math.random;
+  assert.equal(b.inv.zapper, 1); assert.equal(b.inv.slug, 40); assert.equal(b.inv.pdust, 0); assert.ok(b.inv.metal >= 0 && b.inv.glub >= 0);
+  const out = bots.wild(b);
+  let hurt = 0, most = 0; H.hurt = (n) => { hurt += n; most = Math.max(most, n); };
+  let at = null;
+  for (let a = 0; a < 6.28 && !at; a += 0.1) { const x = out[0] + 18 * Math.cos(a), z = out[2] + 18 * Math.sin(a), y = uwGround(x, z); if (y !== null && Math.abs(y - out[1]) < 4 && clear({ x: out[0], y: out[1], z: out[2] }, { x, y, z })) at = [x, y, z]; }
+  assert.ok(at); me.set(...at); bots.place(b, ...out); b.hits = b.shots = 0;
+  bots.quit(b, bots.fight(b, H), { foe: H, run: false }); g.live(bots, 12);
+  assert.ok(b.shots >= 8 && b.shots <= 40, 'пуль ' + b.shots); assert.equal(b.inv.slug, 40 - b.shots);
+  assert.ok(b.hits >= 2 && b.hits < b.shots, `попал ${b.hits} из ${b.shots}`); assert.ok(most <= 10); assert.ok(hurt / 12 < 14, 'урон в секунду ' + hurt / 12);
+  b.inv.slug = 0; assert.ok(!bots.auto(b) && bots.ranged(b));
+});
+
 test('Молотов: бот делает его из синей пыли и хлопка, поджигает дом в рейде, сам в огонь не лезет, чужой огонь обходит', () => {
   const g = game(SERVERS[1].cast), bots = g.start(), by = (n) => bots.list.find((b) => b.name === n), a = by('Уголёк'), v = by('Рысь');
   const live = (sec, fn = () => {}) => { for (let t = 0; t < sec * 30; t++) { g.live(bots, 1 / 31); g.world.tickFires(); fn(); } };

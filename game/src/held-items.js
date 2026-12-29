@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.min.js';
 import { LITE } from './shaders.js';
 import { FISH, rawId, friedId } from './fish.js';
 import { buildFish } from './fish-models.js';
+import { zapper, slugs } from './zapper-model.js';
 import { wing, struts, strut, folded } from './glider-model.js';
 
 // Вещи в руках: объёмные модели по значкам инвентаря. Каменные головки топора, кирки и копья
@@ -10,7 +11,7 @@ import { wing, struts, strut, folded } from './glider-model.js';
 // Остальные вещи: стоят на ладони, низ в начале координат.
 // color — цвет вершины «как на экране», aFx.x — свечение (понимает и общий шейдер предметов), aGloss — блеск.
 
-export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass', 'flamer', 'molotov', 'rod', 'glider'];
+export const TOOL_IDS = ['pickaxe', 'axe', 'hammer', 'spear', 'crossbow', 'spyglass', 'flamer', 'zapper', 'molotov', 'rod', 'glider'];
 export const ROD_TIP = 1.02;   // где кончик удочки вдоль рукояти, м: отсюда идёт леска
 const { sin, cos, PI, abs, min, max, floor, hypot, atan2 } = Math, TAU = 2 * PI;
 const hash = (n) => { const h = sin(n * 127.1 + 311.7) * 43758.5453; return h - floor(h); };
@@ -242,7 +243,7 @@ const BUILD = {
   bolt_fly: (m) => bolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
   firebolt(m) { for (const [x, z, a] of [[-0.02, 0, 0.22], [0.004, 0.012, -0.05], [0.02, -0.008, -0.3]]) firebolt(m, M4(x, 0, z, 1, 1, 1, 0, 0, a), 0.2); },
   firebolt_fly: (m) => firebolt(m, M4(0, -0.42, 0, 1.5, 1, 1.5), 0.42),
-  flamer,
+  flamer, zapper, slug: slugs,
   // планер: в руке сложенный, раскрытое крыло и стойки — отдельные модели (player.js, fphands.js)
   glider: folded, glider_wing: wing, glider_struts: struts, glider_strut: strut,
   // бутылка с голубым топливом, держат за горлышко, тряпка горит сверху

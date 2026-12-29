@@ -9,6 +9,7 @@ export const STUDIES = {
   glider: { level: 1, cost: { glub: 25 } },
   crossbow: { level: 1, cost: { glub: 30 } },
   firebolt: { level: 1, cost: { glub: 25 } },
+  zapper: { level: 1, cost: { glub: 35 } },
   charge: { level: 1, cost: { glub: 40 } },
   flamer: { level: 1, cost: { glub: 50 } },
 };
@@ -20,6 +21,7 @@ export const WEB = {
   spyglass: { at: [27, 30], from: [] },
   crossbow: { at: [73, 30], from: [] },
   firebolt: { at: [91, 14], from: ['crossbow'] },
+  zapper: { at: [91, 50], from: ['crossbow'] },
   molotov: { at: [73, 70], from: [] },
   flamer: { at: [91, 86], from: ['molotov'] },
   charge: { at: [50, 86], from: [] },

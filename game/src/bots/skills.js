@@ -3,6 +3,7 @@
 // Добавил в игру вещь, которой игрок дерётся, грабит, ходит или добывает, — научи ботов или запиши null.
 export const SKILLS = {
   bedroll: 'nest', stash: 'putBox', furnace: 'smelt', charge: 'brew', spear: 'forge', crossbow: 'arm', bolt: 'arm', firebolt: 'arm', molotov: 'cook',
+  zapper: 'gunsmith', slug: 'gunsmith',   // самый смелый делает автомат и бьёт очередями
   door: 'work', bars: 'work', lock: 'work', heart: 'work',
   rod: 'fish',     // нитки берут с комков паутины у дороги и с убитых пауков
   glider: 'sew',   // шьют из добычи с охоты и слетают с гор и больших деревьев (pilot.js)

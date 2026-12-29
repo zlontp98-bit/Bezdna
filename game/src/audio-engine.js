@@ -129,6 +129,25 @@ export function fireSound(vol) {
   }
   setLoop('fire', vol, 0, 0.15);
 }
+// Выстрел кристального автомата: короткий звонкий щелчок, тон быстро падает
+let zapBuf = null, zapAt = 0;
+export function zapSound(vol) {
+  if (!ctx || S.menu || !audible() || vol <= 0.01 || ctx.currentTime - zapAt < 0.03) return;
+  if (!zapBuf) {
+    const R = ctx.sampleRate, n = Math.floor(R * 0.16), d = (zapBuf = ctx.createBuffer(1, n, R)).getChannelData(0);
+    let a = 0, low = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / R, w = Math.random() * 2 - 1;
+      a += (Math.PI * 2 * (170 + 1500 * Math.exp(-t * 42))) / R; low += (w - low) * 0.25;
+      d[i] = (Math.sin(a) * 0.55 * Math.exp(-t * 26) + Math.sin(a * 2.02) * 0.18 * Math.exp(-t * 40) + low * 0.9 * Math.exp(-t * 70)) * Math.min(1, i / 40, (n - i) / 400);
+    }
+  }
+  zapAt = ctx.currentTime;
+  const src = ctx.createBufferSource(), amp = gain(buses.effects, vol);
+  src.buffer = zapBuf; src.playbackRate.value = random(0.94, 1.07);
+  src.connect(amp); src.onended = () => { src.disconnect(); amp.disconnect(); };
+  src.start();
+}
 // Ветер в ушах, пока летишь на планере: мягкий шум с порывами
 export function glideSound(vol) {
   if (!ctx || S.menu || (!loops.glide && !vol)) return;
