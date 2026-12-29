@@ -15,7 +15,7 @@ const LOST = [40, 135];      // без спальника: на таком ра�
 export function bedSpots(name, at, y, mirror) {
   const { P, cells, room, mi, mj } = layout(name, mirror), out = [], spare = [];
   const put = (i, j, dx, dz, dr) => { const [x, z] = B.rot((i - mi) * B.S + dx, (j - mj) * B.S + dz, at.r); return [at.x + x, y, at.z + z, at.r + dr]; };
-  for (const c of 'SWLTA') {
+  for (const c of P.yard ? 'SWDRC' : 'SWLTA') {
     const r = room(c);
     if (!r || (c === 'L' && P.upper)) continue;
     // глухие стены: наружные и без проёма
@@ -33,13 +33,15 @@ export function bedSpots(name, at, y, mirror) {
 }
 
 export const Beds = {
-  bed(b) { return this.world.auth.camp.objects.find((o) => o.kind === 'bedroll' && o.by === b.home.id && o.who === b.name); },
+  own(b) { return this.world.auth.camp.objects.find((o) => o.kind === 'bedroll' && o.by === b.home.id && o.who === b.name); },
+  // на базе клана спальников меньше, чем ботов: чужой спальник своего клана тоже годится, самый отдохнувший
+  bed(b) { return this.own(b) || (b.home.big ? this.world.auth.camp.objects.filter((o) => o.kind === 'bedroll' && o.by === b.home.id).sort((p, q) => (p.until || 0) - (q.until || 0))[0] : undefined); },
   // свободное место дома
   berth(b) {
     const H = b.home, mine = this.world.auth.camp.objects.filter((o) => o.kind === 'bedroll' && o.by === H.id);
-    return bedSpots(H.house, H.spot, this.floorOf(H), H.mirror).find(([x, , z]) => !mine.some((o) => Math.hypot(o.x - x, o.z - z) < 0.4));
+    return bedSpots(H.house, H.spot, this.floorOf(H), H.mirror).slice(0, H.big ? -1 : undefined).find(([x, , z]) => !mine.some((o) => Math.hypot(o.x - x, o.z - z) < 0.4));
   },
-  wantsBed(b) { return !this.bed(b) && !(b.bedAt > this.world.now()) && this.indoors(b).ok && !!this.berth(b); },
+  wantsBed(b) { return !this.own(b) && !(b.bedAt > this.world.now()) && this.indoors(b).ok && !!this.berth(b); },
   // Расплатиться и постелить
   makeBed(b) {
     const cost = RULES.recipes.bedroll.cost, at = this.berth(b);

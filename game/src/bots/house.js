@@ -22,9 +22,12 @@ export const PLANS = {
   cottage: { ...quad, gable: true },
   villa: { ...hall, upper: 'LTBS', hatch: true, gable: true },
   star: { ...quad, star: true },
+  // База клана (clan.js): вход в середине, от него три двери — к сундукам с Сердцем и в два крыла, где спят.
+  // tall — соты в два этажа и сверху этаж для стрелков, yard — на столько клеток от середины стоит стена двора
+  citadel: { map: ['LTS', 'RBW', 'CAD'], inner: { AB: 'D', BT: 'D', AC: 'D', AD: 'D', LT: '#', ST: '#', BR: '#', BW: '#' }, upper: 'LTSRBWCAD', ring: true, tall: true, yard: 5 },
 };
 // Порядок стройки. Между этапами хозяин копит (bots.js)
-export const STAGES = ['строит укрытие', 'меняет стены на камень', 'строит второй этаж', 'строит соты вокруг дома', 'украшает дом', 'обшивает дом железом'];
+export const STAGES = ['строит укрытие', 'меняет стены на камень', 'строит второй этаж', 'строит соты вокруг дома', 'украшает дом', 'обшивает дом железом', 'строит этаж для стрелков', 'строит двор с вышками'];
 
 const has = (list, i, j) => list.some((c) => c[0] === i && c[1] === j);
 const SIDES = [[0, 1, 0], [0, -1, 0], [1, 0, Math.PI / 2], [-1, 0, Math.PI / 2]];
@@ -33,7 +36,7 @@ const SIDES = [[0, 1, 0], [0, -1, 0], [1, 0, Math.PI / 2], [-1, 0, Math.PI / 2]]
 export function layout(name, mirror = false) {
   const P = PLANS[name] || PLANS.quad, w = P.map[0].length, d = P.map.length, cells = [];
   P.map.forEach((row, j) => [...row].forEach((c, i) => { if (c !== '.') cells.push([mirror ? w - 1 - i : i, j, c]); }));
-  return { P, cells, room: (c) => cells.find((q) => q[2] === c), mi: (w - 1) / 2, mj: (d - 1) / 2, half: [w, d].map((n) => (n - 1) / 2 + (P.ring || P.star ? 1 : 0)) };
+  return { P, cells, room: (c) => cells.find((q) => q[2] === c), mi: (w - 1) / 2, mj: (d - 1) / 2, half: [w, d].map((n) => P.yard || (n - 1) / 2 + (P.ring || P.star ? 1 : 0)) };
 }
 const placer = ({ mi, mj }, at, y) => (t, i, j, dy, dr = 0) => {
   const [dx, dz] = B.rot((i - mi) * B.S, (j - mj) * B.S, at.r);
@@ -51,7 +54,22 @@ export function entry(name, at, y, mirror) {
   way.push({ door: put('doorway', A[0], A[1] + 0.5, 0), to: pt(A[0], A[1]) });
   way.push({ door: put('doorway', ...edge(A, R).slice(0, 2), 0, edge(A, R)[2]), to: pt(R[0], R[1] + 0.12) });
   const side = T[0] === R[0] ? 1 : R[0] - T[0];   // у стены напротив двери к Сердцу
-  return { way, heart: put('heart', T[0], T[1], 0), out: B.rot(0, 1, at.r), box: [pt(R[0] + side * 0.27, R[1] - 0.26), pt(R[0] + side * 0.27, R[1] + 0.26)], yaw: at.r - side * Math.PI / 2 };
+  const box = [pt(R[0] + side * 0.27, R[1] - 0.26), pt(R[0] + side * 0.27, R[1] + 0.26)];
+  if (L.P.yard) box.push(pt(R[0] - 0.3, R[1] - 0.26), pt(R[0] - 0.3, R[1] + 0.26));   // запасов много: сундуки у обеих стен
+  return { way, heart: put('heart', T[0], T[1], 0), out: B.rot(0, 1, at.r), box, yaw: at.r - side * Math.PI / 2, ...(L.P.yard && { court: court(L, at, y) }) };
+}
+// Двор: gate — ворота (середина проёма, точка внутри и снаружи), up — дорога от ворот на стену, beat — где по ней ходят дозорные
+const STAIR = 3;   // клетка стены с лестницей
+function court({ P: { yard: n }, mi, mj }, at, y) {
+  const pt = (i, j, dy = 0) => { const [x, z] = B.rot(i * B.S, j * B.S, at.r); return [+(at.x + x).toFixed(3), y + dy, +(at.z + z).toFixed(3)]; };
+  const top = B.H, m = n - 1, beat = [], side = [n, m, 2, 0, -2, -m];   // круг по стене: через угловые вышки, не дальше девяти метров между точками
+  for (let k = 0; k < 4; k++) for (const j of side) { const [i2, j2] = [[n, j], [j, -n], [-n, -j], [-j, n]][k]; beat.push(pt(i2, j2, top)); }
+  beat.unshift(pt(m, n, top)); beat.length -= 2;   // последние две точки уже над лестницей
+  return {
+    half: (n + 0.5) * B.S, gate: { at: pt(0, n + 0.5), mid: pt(0, n), inn: pt(0, n - 1.35), out: pt(0, n + 1.35) },
+    up: [pt(0, n), pt(STAIR - 1, n), pt(STAIR - 0.5, n), pt(STAIR + 0.5, n, top), pt(m, n, top)],
+beat,
+  };
 }
 
 // Шаги постройки: { p: деталь } — поставить, { on, what } — дверь, решётка или замок на деталь в этом месте,
@@ -63,7 +81,7 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
   const add = (stage, ...list) => { for (const s of list) steps.push({ ...s, stage }); };
   const A = room('A'), T = room('T'), stair = P.upper && room('L');
   // стены комнаты c: наружные и к соседям; каждая попадает в список один раз, начиная от Сердца
-  const order = 'TBLSAW', rooms = [...cells].sort((p, q) => order.indexOf(p[2]) - order.indexOf(q[2]));
+  const order = 'TBLSAWRCD', rooms = [...cells].sort((p, q) => order.indexOf(p[2]) - order.indexOf(q[2]));
   const low = [], core = [], rim = [], seen = new Set();   // core — стены Сердца и сундуков, rim — наружные: [клетка, сторона, стена]
   for (const c of rooms) for (const [a, b] of SIDES) {
     const n = cells.find((q) => q[0] === c[0] + a && q[1] === c[1] + b), e = edge(c, n || [c[0] + a, c[1] + b]), k = e.join();
@@ -98,7 +116,7 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
   if (P.upper) {
     const up = rooms.filter((c) => P.upper.includes(c[2])), walls = [];
     for (const [i, j] of up) for (const [a, b, r] of SIDES) if (!has(up, i + a, j + b)) walls.push(put(walls.length % 3 === 1 ? 'window' : 'wall', i + a / 2, j + b / 2, B.H, r));
-    const top = roof(up, B.H * 2), all = [P.hatch ? put('hatch', stair[0], stair[1], B.H) : put('stairs', stair[0], stair[1], 0), ...walls, ...top];
+    const top = roof(P.tall ? up.filter((c) => c[2] !== 'S') : up, B.H * 2), all = [P.hatch ? put('hatch', stair[0], stair[1], B.H) : P.tall ? put('ustairs', stair[0], stair[1], 0, Math.PI) : put('stairs', stair[0], stair[1], 0), ...walls, ...top];
     add(2, ...all.map((p) => ({ p })));
     if (bars) add(2, ...walls.filter((p) => p.t === 'window').map((on) => ({ on, what: 'bars' })));
     stone(2, [...walls, ...top]);
@@ -121,7 +139,33 @@ export function houseSteps(name, at, y, { tier = 1, lock = false, bars = false, 
     add(3, ...[...base, ...outer].map((p) => ({ p })), { on: gate, what: 'door' }, ...[...inner, ...top].map((p) => ({ p })));
     if (lock) add(3, { on: gate, what: 'lock' });
     stone(3, [...outer, ...base]);
-    rails.push(...outer.map((p) => ({ ...p, t: 'low', y: p.y + B.H })));   // стрелковая площадка на крыше сот
+    if (!P.tall) rails.push(...outer.map((p) => ({ ...p, t: 'low', y: p.y + B.H })));   // стрелковая площадка на крыше сот
+    else {
+      // соты в два этажа, на их крыше площадка с перилами, а посередине деревянный этаж с окнами на все стороны
+      const wall = outer.map((p, i) => ({ ...p, t: i % 2 ? 'window' : 'wall', y: y + B.H })), deck = belt.map(([i, j]) => put('floor', i, j, B.H * 2)), S = room('S'), nest = [];
+      for (const [i, j] of cells) for (const [a, b, r] of SIDES) if (!has(cells, i + a, j + b)) nest.push(put(b === 1 && i === A[0] ? 'doorway' : 'window', i + a / 2, j + b / 2, B.H * 2, r));
+      const mid = cells.filter((c) => c[1] === A[1] - 1), side = mid.filter((c) => c[0] !== A[0]).map(([i, j]) => put('half', i + (i > A[0] ? 0.5 : -0.5), j, B.H * 3, Math.PI / 2));
+      const cap = cells.map(([i, j]) => (j === A[1] - 1 ? put('floor', i, j, B.H * 3.5) : put('roof', i, j, B.H * 3, j < A[1] - 1 ? 0 : Math.PI)));
+      add(6, ...[...wall, ...deck, put('ustairs', S[0], S[1], B.H, Math.PI), ...nest, ...cap.filter((p) => p.t === 'roof'), ...side, ...cap.filter((p) => p.t === 'floor')].map((p) => ({ p })));
+      if (bars) add(6, ...wall.filter((p) => p.t === 'window').map((on) => ({ on, what: 'bars' })));
+      stone(6, [...wall, ...deck]);
+      rails.push(...outer.map((p) => ({ ...p, t: 'low', y: y + B.H * 2 })));
+    }
+  }
+  if (P.yard) {
+    const n = P.yard, rim = [], out = [], arches = [], tower = [], fence = [], corner = (i, j) => Math.abs(i) === n && Math.abs(j) === n, at2 = (t, i, j, dy, r = 0) => put(t, i + L.mi, j + L.mj, dy, r);
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (Math.max(Math.abs(i), Math.abs(j)) === n) rim.push([i, j]);
+    for (const [i, j] of rim) for (const [a, b, r] of SIDES) {
+      const far = Math.max(Math.abs(i + a), Math.abs(j + b)), gate = i === 0 && j === n && b === 1;
+      if (far > n) { out.push(at2(gate ? 'doorway' : 'wall', i + a / 2, j + b / 2, 0, r)); if (!corner(i, j)) fence.push(at2('low', i + a / 2, j + b / 2, B.H, r)); }
+      if (far < n && (i + j) % 2 === 0) arches.push(at2('arch', i + a / 2, j + b / 2, 0, r));
+      if (corner(i, j)) { tower.push(at2(far > n ? 'window' : 'arch', i + a / 2, j + b / 2, B.H, r)); fence.push(at2('low', i + a / 2, j + b / 2, B.H * 2, r)); }
+    }
+    const base = rim.map(([i, j]) => at2('fnd', i, j, 0)), walk = rim.filter(([i, j]) => !(i === STAIR && j === n)).map(([i, j]) => at2('floor', i, j, B.H)), gate = out.find((p) => p.t === 'doorway');
+    add(7, ...base.map((p) => ({ p, rim: true })), { p: at2('steps', 0, n + 1, 0) }, { p: at2('steps', 0, n - 1, 0, Math.PI) }, ...out.map((p) => ({ p })), { on: gate, what: 'door' });
+    if (lock) add(7, { on: gate, what: 'lock' });
+    add(7, ...[...arches, ...walk, at2('stairs', STAIR, n, 0, Math.PI / 2), ...tower, ...rim.filter((c) => corner(...c)).map(([i, j]) => at2('floor', i, j, B.H * 2)), ...fence].map((p) => ({ p, walk: true })));
+    stone(7, [...out, ...arches, ...walk, ...base]);
   }
   if (P.star) {
     const base = [], walls = [], top = [];
