@@ -64,6 +64,7 @@ export const RULES = {
     furnace: { name:'Печь', cat:'camp', cost:{ stone:30, log:5 } },
     campfire: { name:'Костёр', cat:'camp', cost:{ log:5, stone:3 } },
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
+    gate: { name:'Железные ворота', cat:'build', cost: B.ADDONS.gate.cost, study: true },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
     lock: { name:'Замок', cat:'build', cost: B.ADDONS.lock.cost },
     heart: { name:'Сердце лагеря', cat:'build', cost: B.cost('heart') },
@@ -480,8 +481,8 @@ class LocalAuthority {
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
       const A = B.ADDONS[ev.what];
-      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
-      if (ev.what === 'door') p.door = { open: false };
+      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', gate: 'Ворота ставятся в арку', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
+      if (ev.what === 'door' || ev.what === 'gate') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
       return done({ type: 'bChanged', piece: B.pack(p), cost: ev.item && RULES.recipes[ev.what] ? { [ev.what]: 1 } : { ...A.cost } }); // готовая вещь из рюкзака или сразу из дерева

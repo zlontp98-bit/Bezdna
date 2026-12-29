@@ -12,9 +12,10 @@ function more(a) {
   const X = 20, TR = 3 / (2 * Math.sqrt(3)), k = [[0.75, TR / 2, Math.PI / 3], [-0.75, TR / 2, -Math.PI / 3]], cz = 4.5 + TR;
   const cells = [[0, 0], [3, 0], [0, 3], [3, 3]];
   return [
-    ...cells.map(([x, z]) => a('fnd', X + x, 1, z)), a('steps', X, 1, -3, Math.PI), a('arch', X, 1, -1.5), a('wall', X + 3, 1, -1.5), a('wall', X + 3, 1, 4.5), a('arch', X, 1, 4.5),
+    ...cells.map(([x, z]) => a('fnd', X + x, 1, z)), a('steps', X, 1, -3, Math.PI), a('arch', X, 1, -1.5, 0, { door: { open: true } }), a('wall', X + 3, 1, -1.5), a('wall', X + 3, 1, 4.5), a('arch', X, 1, 4.5, 0, { door: { open: false, lock: { auth: [] } } }),
     ...[0, 3].flatMap((z) => [a('wall', X - 1.5, 1, z, Q), a('window', X + 4.5, 1, z, Q)]), a('ustairs', X, 1, 3), a('spiral', X + 3, 1, 3),
     a('hatch', X + 3, 4, 0, 0, { door: { open: false, lock: { auth: [] } } }), a('hatch', X, 4, 0, 0, { door: { open: true } }),
+    a('arch', X + 1.5, 1, 3, Q),
     a('tfnd', X, 1, cz), a('tfloor', X, 4, cz), a('troof', X, 7, cz), ...k.flatMap(([x, z, r]) => [a('window', X + x, 1, cz + z, r), a('low', X + x, 4, cz + z, r), a('wall', X + x, 5.5, cz + z, r)]),
     ...[-1.5, 4.5].flatMap((z) => [0, 3].flatMap((x) => [a('half', X + x, 4, z), a('low', X + 6 + x, 4, z)])), a('roof', X, 5.5, 0), a('roof', X + 3, 5.5, 0), a('roof', X, 5.5, 3, Math.PI), a('roof', X + 3, 5.5, 3, Math.PI),
   ];

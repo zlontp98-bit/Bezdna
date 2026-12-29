@@ -98,6 +98,7 @@ export function tongues(f, pieces, ground = groundAt, solid = solidAt) {
     for (let i = 0; i < n; i++) {
       const u = Math.max(-1.4, Math.min(1.4, lx + (rand(i * 5 + f.id) - 0.5) * 2 * F.r)), h = Math.max(0.05, Math.min(B.H - 0.4, f.y - p.y - 0.2 + rand(i * 3 + f.id) * 1.3));
       if (p.t === 'doorway' && Math.abs(u) < B.DOOR_W / 2 ? h < B.DOOR_H && (!p.door || p.door.open) : p.g !== B.WOOD) continue;
+      if (p.t === 'arch' && Math.abs(u) < B.ARCH_W / 2 && h < B.ARCH_H) continue;   // проход или железные ворота
       if (p.t === 'window' && Math.abs(u) < B.WIN_W / 2 && h > B.WIN_Y0 && h < B.WIN_Y1) continue;
       const [dx, dz] = B.rot(u, side * (B.WT / 2 + 0.07), p.r);
       add(p.x + dx, p.y + h, p.z + dz, 0.7 + 0.35 * rand(i + f.id * 2));

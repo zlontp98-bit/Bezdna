@@ -151,7 +151,7 @@ function wall(k, p, g, all) {
   if (door) {
     for (const x of [-1, 1]) k.trim(tg, 0.14, gh, th + 0.1, x * (gw / 2 + 0.055), gh / 2, 0);
     k.trim(tg, gw + (arch ? 0.3 : 0.46), 0.17, th + 0.14, 0, gh + 0.07, 0);
-    if (arch) for (const x of [-1, 1]) k.stick(tg, [x * gw / 2, gh - 0.55, 0], [x * (gw / 2 - 0.55), gh, 0], 0.13, 0.13);
+    if (B.isGate(p)) gateFrame(k); else if (arch) for (const x of [-1, 1]) k.stick(tg, [x * gw / 2, gh - 0.55, 0], [x * (gw / 2 - 0.55), gh, 0], 0.13, 0.13);
   }
   if (p.t === 'window') {
     const y0 = B.WIN_Y0, y1 = B.WIN_Y1, w = B.WIN_W / 2;
@@ -166,6 +166,39 @@ function door(k, p) {
   for (const y of [0.35, h - 0.35]) { k.wood(w - 0.06, 0.16, 0.11, BEAM, w / 2 + 0.02, y, 0, o); k.box(0.4, 0.05, 0.125, IRON, 0.25, y, 0, o); }
   k.box(0.07, 0.22, 0.13, IRON, w - 0.13, 1.05, 0, o); k.box(0.05, 0.05, 0.22, 0xd9b44a, w - 0.13, 1.08, 0, o);
   if (d.lock) { k.box(0.15, 0.2, 0.17, IRON, w - 0.13, 1.32, 0, o); k.box(0.05, 0.07, 0.19, 0xd9b44a, w - 0.13, 1.31, 0, o); }
+}
+
+// ---------- железные ворота ----------
+// Рельсы по бокам и короб над проёмом: полотно уезжает вверх и сматывается в него
+const GATE = { n: 8, w: B.ARCH_W - 0.1, lift: B.ARCH_H - 0.2, box: [B.ARCH_H - 0.04, B.ARCH_H + 0.36] };
+function gateFrame(k) {
+  const [y0, y1] = GATE.box, d = B.WT + 0.24;
+  k.mat(3, B.ARCH_W + 0.34, y1 - y0, d, SHEET[1], 0, (y0 + y1) / 2, 0);
+  for (const x of [-1, 0, 1]) k.box(0.07, y1 - y0 + 0.03, d + 0.04, STEEL, x * (B.ARCH_W / 2 + 0.05), (y0 + y1) / 2, 0);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) k.box(0.09, B.ARCH_H, 0.05, STEEL, x * (B.ARCH_W / 2 - 0.05), B.ARCH_H / 2, z * 0.085);
+}
+// Само полотно, опущенное: восемь железных полос, внизу жёлтый брус с ручкой
+export function gateParts(p) {
+  const k = new Kit(mat4(p.x, p.y, p.z, p.r), 'gate' + p.id), h = B.ARCH_H / GATE.n, w = GATE.w;
+  for (let i = 0; i < GATE.n; i++) {
+    const y = i * h;
+    if (i) k.mat(3, w, h, 0.06, SHEET[i % 2], 0, y + h / 2, 0);
+    else k.box(w, h, 0.08, 0xc99a34, 0, h / 2, 0);
+    if (i) k.box(w - 0.02, 0.05, 0.1, STEEL, 0, y + h * 0.72, 0);
+  }
+  for (let i = 0; i < 6; i++) k.put(boxG, 0x2b2d31, mat4(-0.9 + i * 0.36, h / 2, 0, 0, 0, V(0.13, h - 0.05, 0.088)));
+  k.box(0.34, 0.06, 0.2, IRON, 0, h + 0.1, 0);
+  if (p.door.lock) { k.box(0.17, 0.2, 0.15, IRON, w / 2 - 0.2, h + 0.17, 0); k.box(0.06, 0.07, 0.17, 0xd9b44a, w / 2 - 0.2, h + 0.16, 0); }
+  const n = B.cracks(p, 'door');
+  if (n) cracks(k, n, w, 0, B.ARCH_H, 0.12);
+  return k.out;
+}
+// Полотно поднято на k (0 — закрыто, 1 — открыто). rest — высоты вершин опущенного полотна, y — низ ворот.
+// Что доехало до короба, складывается внутри него и не торчит над стеной
+export function liftGate(out, rest, y, k) {
+  const up = GATE.lift * k, top = y + (GATE.box[0] + GATE.box[1]) / 2;
+  for (let i = 1; i < rest.length; i += 3) out[i] = Math.min(top, rest[i] + up);
+  return out;
 }
 
 // ---------- пол и фундамент ----------
@@ -282,8 +315,9 @@ function cracks(k, n, w, y0, h, th, x = 0) {
   }
 }
 
-// Все части одной детали (уже в мире). all — остальные детали: крыша смотрит, есть ли сосед
-export function pieceParts(p, ground, all = []) {
+// Все части одной детали (уже в мире). all — остальные детали: крыша смотрит, есть ли сосед.
+// moving: false — без полотна ворот: в игре оно отдельная сетка и ездит само (base.js)
+export function pieceParts(p, ground, all = [], moving = true) {
   const k = new Kit(mat4(p.x, p.y, p.z, p.r), String(p.id || 'g')), g = p.g, s = B.S;
   if (p.t === 'fnd' || p.t === 'tfnd') {
     const G = ground ? B.groundRange(p, ground) : { min: p.y - 2 }, depth = G.hang ? Math.min(1.2, p.y - G.min + 0.15) : p.y - G.min + 0.4;
@@ -312,10 +346,12 @@ export function pieceParts(p, ground, all = []) {
   else if (p.t === 'spiral') spiral(k, g);
   else if (B.isWall(p.t)) {
     wall(k, p, g, all);
-    if (p.door) door(k, p);
+    const gate = B.isGate(p);
+    if (gate && moving) k.out.push(...gateParts(p).map((q) => { const a = q.attributes.position.array; liftGate(a, a.slice(), p.y, p.door.open ? 1 : 0); return q; }));
+    if (p.door && !gate) door(k, p);
     const body = B.cracks(p, 'body');
     if (body) for (const [x0, x1, y0, y1] of wallRects(p.t)) if (y1 - y0 > 1) cracks(k, body, x1 - x0, y0, y1 - y0, B.WT + 0.03, (x0 + x1) / 2);
-    if (p.door && !p.door.open && B.cracks(p, 'door')) cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13);
+    if (p.door && !gate && !p.door.open && B.cracks(p, 'door')) cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13);
     if (p.bars) { for (let i = 0; i < 5; i++) k.box(0.05, B.WIN_Y1 - B.WIN_Y0, 0.05, IRON, -0.4 + i * 0.2, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); k.box(B.WIN_W, 0.05, 0.065, IRON, 0, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); }
   } else if (p.t === 'stairs') {
     for (let i = 0; i < 10; i++) {
