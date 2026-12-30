@@ -137,7 +137,7 @@ export class Base {
       const swung = old && B.isGate(old) && B.isGate(ev.piece) && old.door.open !== ev.piece.door.open;
       // дверь открыли или закрыли: соседние детали от этого не меняются
       const door = old?.door && ev.piece.door && !old.door.lock === !ev.piece.door.lock && old.g === ev.piece.g && !ev.broke && !ev.repaired && old.door.open !== ev.piece.door.open;
-      if (!swung && door) this.dirtyOf.add(this.owner(ev.piece));
+      if (!swung && door && this.geo.has(ev.piece.id)) this.look(ev.piece, [...this.pieces.values()]);   // только створка, сетка дома та же
       else if (!swung) this.stain(ev.piece);
       else if (this.close(ev.piece)) sfx('gate', mine ? 0.8 : 0.4);
       if (ev.broke) {
@@ -256,28 +256,45 @@ export class Base {
     for (const p of this.pieces.values()) if (p.y < -300) { this.addSolids(p); this.geo.delete(p.id); }
     this.dirty = true;
   }
+  // Вид одной детали. Считаем заново, только если изменилась она сама или соседи, от которых зависит её вид
+  look(p, all) {
+    // стене важны соседние стены (общий столб), фундаменту — фундаменты, крыше — крыши и стены
+    const side = B.isWall(p.t) ? (q) => B.isWall(q.t) : B.isFnd(p.t) ? (q) => B.isFnd(q.t) : B.isRoof(p.t) ? (q) => B.isRoof(q.t) || B.isWall(q.t) : null;
+    // от удара к удару вид тот же: важны только трещины
+    const key = JSON.stringify({ ...B.pack(p), ...(B.isGate(p) ? { door: 1 } : {}), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)),
+      by: side ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2 && side(q)).map((q) => q.id + q.g) : 0 });
+    let c = this.geo.get(p.id);
+    if (!c || c.key !== key) {
+      const parts = pieceParts(p, this.env.ground, all, false);
+      const was = c, keep = (k, list) => (was && sameParts(was[k], list) ? was[k] : list);   // сосед сменился, а вид прежний
+      c = { key, walls: keep('walls', parts.filter((g) => !g.leaf)), leaf: keep('leaf', parts.filter((g) => g.leaf)) }; this.geo.set(p.id, c);
+      if (c.leaf.length) this.hang(p.id, c.leaf); else this.unhang(p.id);
+    }
+    return c;
+  }
   // У каждого хозяина своя сетка: сосед ставит стену — пересобирается только его дом
-  rebuild() {
-    // за кадр — один кусок, свой дом первым: несколько больших сеток, отданных видеокарте разом, давали рывок
+  rebuild() { for (const _ of this.steps()) ; }
+  // То же по частям: ms миллисекунд за кадр. Первая сборка всего идёт целиком, она прячется за экраном загрузки
+  work(ms) {
+    if (this.dirty) { this.job = null; this.rebuild(); return true; }
+    const t = performance.now();
+    this.job ||= this.steps();
+    do if (this.job.next().done) { this.job = null; return true; } while (performance.now() - t < ms);
+    return false;
+  }
+  *steps() {
+    // за раз — один кусок, свой дом первым: несколько больших сеток, отданных видеокарте разом, давали рывок
     const owners = this.dirty ? null : new Set([this.dirtyOf.has('') ? '' : this.dirtyOf.values().next().value]);
     if (owners) for (const by of owners) this.dirtyOf.delete(by); else { this.dirty = false; this.dirtyOf.clear(); this.stOld = true; }
+    const mine = (p) => !owners || owners.has(this.owner(p));
+    // вид деталей считаем понемногу, а сетку собираем в конце разом: за это время дом мог измениться
+    const start = [...this.pieces.values()];
+    for (const p of start) if (mine(p) && this.pieces.get(p.id) === p) { this.look(p, [...this.pieces.values()]); yield; }
     const groups = new Map(owners ? [...owners].map((by) => [by, []]) : [...this.meshes.keys()].map((by) => [by, []]));
-    const all = [...this.pieces.values()];
-    for (const p of all) {
-      const by = this.owner(p);
-      if (owners && !owners.has(by)) continue;
-      // от удара к удару вид тот же: важны только трещины
-      const key = JSON.stringify({ ...B.pack(p), ...(B.isGate(p) ? { door: 1 } : {}), hp: 0, hitAt: 0, cr: p.hp && Object.keys(p.hp).map((part) => part + B.cracks(p, part)),
-        // вид крыши и фундамента зависит от соседей
-        by: B.isRoof(p.t) || B.isFnd(p.t) || B.isWall(p.t) ? all.filter((q) => q !== p && Math.abs(q.x - p.x) < 4.5 && Math.abs(q.z - p.z) < 4.5 && Math.abs(q.y - p.y) < 3.2).map((q) => q.id + q.g) : 0 });
-      let c = this.geo.get(p.id);
-      if (!c || c.key !== key) {
-        const parts = pieceParts(p, this.env.ground, all, false);
-        const was = c, keep = (k, list) => (was && sameParts(was[k], list) ? was[k] : list);   // сосед сменился, а вид прежний
-        c = { key, walls: keep('walls', parts.filter((g) => !g.leaf)), leaf: keep('leaf', parts.filter((g) => g.leaf)) }; this.geo.set(p.id, c);
-      }
+    for (const p of this.pieces.values()) {
+      if (!mine(p)) continue;
+      const c = this.geo.get(p.id) || this.look(p, [...this.pieces.values()]), by = this.owner(p);
       if (c.walls.length) (groups.get(by) || groups.set(by, []).get(by)).push(...c.walls);
-      if (c.leaf.length) this.hang(p.id, c.leaf); else this.unhang(p.id);
     }
     for (const id of this.doors.keys()) if (!this.pieces.has(id)) this.unhang(id);
     for (const [by, parts] of groups) {
@@ -375,7 +392,7 @@ export class Base {
       this.loadedValley = true;
       this.reground();
     }
-    if (this.dirty || this.dirtyOf.size) { this.rebuild(); this.gatesOld = true; }
+    if ((this.dirty || this.job || this.dirtyOf.size) && this.work(this.dirtyOf.has('') ? 6 : 4)) this.gatesOld = true;
     this.moveGates(dt);
     this.remind(dt);
     const held = this.inv.held && this.inv.held.id === 'hammer';
