@@ -1131,6 +1131,7 @@ document.querySelectorAll('.lagCopy').forEach((b) => b.addEventListener('click',
 $('lagClear').addEventListener('click', () => { lag.clear(); lagButtons(); $('lagClear').firstElementChild.textContent = 'Журнал лагов очищен'; });
 
 // Крупные части мира: их по очереди прячет проверка видеокарты, и по ним же панель скорости раскладывает вершины
+const beastMeshes = () => beasts.list.flatMap((s) => (s.puppet ? [s.puppet.mesh, s.puppet.shadow] : []));
 function sceneParts() {
   const root = (n) => scene.children.filter((o) => o.name === n);
   return {
@@ -1140,6 +1141,7 @@ function sceneParts() {
     'дома': () => [...base.meshes.values(), ...[...base.gates.values(), ...base.doors.values()].map((G) => G.mesh)],
     'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
     'герой': () => [player.m.root],
+    'звери': () => beastMeshes(),
     'огонь': () => [fires.mesh, fires.halo],
   };
 }
@@ -1226,6 +1228,7 @@ function benchView(pose, now) {
   camera.position.fromArray(pose.p); camera.lookAt(...pose.l);
   player.m.root.visible = player.haloPts.visible = false;
   for (const v of [remote, botsView]) if (v) for (const q of v.list.values()) q.m.root.visible = false;
+  for (const m of beastMeshes()) m.visible = false;   // звери бродят где хотят: с ними каждый замер был бы другим
   prepareWorld(now, 0, true, camera.position);
   renderer.info.reset(); camera.updateMatrixWorld();
 }
