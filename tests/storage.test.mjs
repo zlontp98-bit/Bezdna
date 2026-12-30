@@ -272,3 +272,17 @@ test('Печь из старого сохранения раскладывает
   h.camp.burn(h.obj);
   assert.equal(JSON.stringify(S), was);
 });
+
+test('Последнее бревно сгорело, пока его тащили на занятую ячейку: ничего не ломается', () => {
+  const p = solo(), o = { id: 7, kind: 'furnace', ...at, by: p.world.me, lit: 0, slots: [null, null, null, null, null, null] };
+  p.world.auth.camp.objects.push(o); p.inv.slots[0] = { id: 'stone', n: 3 };
+  assert.equal(p.camp.canDrag(o, { bag: false, i: 0 }, { bag: true, i: 0 }), false);
+});
+test('Костёр, где готовому нет места, не поджигается и говорит почему', () => {
+  const p = solo(), why = [], o = { id: 8, kind: 'campfire', ...at, by: p.world.me, lit: 0, slots: [{ id: 'log', n: 5 }, { id: 'meat', n: 2 }, null, { id: 'fried_karas', n: 1 }, { id: 'fried_okun', n: 1 }, { id: 'coal', n: 4 }] };
+  p.world.auth.camp.objects.push(o); p.world.on((ev) => ev.op === 'fire' && why.push(ev.why));
+  p.world.send({ type: 'camp', op: 'fire', id: 8, on: true });
+  assert.match(why[0], /нет места/); assert.ok(!o.lit);
+  o.slots[3] = null; p.world.send({ type: 'camp', op: 'fire', id: 8, on: true });
+  assert.equal(why[1], undefined); assert.ok(o.lit);
+});

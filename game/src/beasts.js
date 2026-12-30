@@ -492,7 +492,8 @@ export class Beasts {
     const all = this.ready ||= new Map();
     let m = all.get(kind);
     if (!m) { m = new Puppet(kind).mesh; m.frustumCulled = false; m.position.set(0, -3000, 0); all.set(kind, m); this.scene.add(m); }
-    m.visible = true;
+    if (!all.has('тень')) { const q = new THREE.Mesh(this.blob, this.shade); q.position.set(0, -3000, 0); all.set('тень', q); this.scene.add(q); }
+    m.visible = all.get('тень').visible = true;
   }
   warmed() { for (const m of this.ready?.values() || []) m.visible = false; }
   hide(s) { this.scene.remove(s.puppet.mesh, s.puppet.shadow); s.puppet.mesh.material.dispose(); s.puppet = null; }

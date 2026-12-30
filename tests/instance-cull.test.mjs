@@ -47,3 +47,12 @@ test('Предмет убрали или пачку сдвинули: в кад�
   w.pack.parent.position.x = 50; w.scene.updateMatrixWorld();
   c.before(w.cam); assert.equal(w.pack.count, N); c.after();
 });
+
+test('Посмотрел вправо, увидел всё, посмотрел влево: в кадре левое дерево, а не правое', () => {
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, 0.05, 300), m = new THREE.Matrix4();
+  const pack = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 60, 40), new THREE.MeshBasicMaterial(), 2);
+  pack.setMatrixAt(0, m.makeTranslation(-10, 0, -30)); pack.setMatrixAt(1, m.makeTranslation(10, 0, -30)); scene.add(pack); scene.updateMatrixWorld();
+  const c = new InstanceCull(scene), see = (a) => { cam.rotation.y = a; cam.updateMatrixWorld(); c.before(cam); const r = Array.from({ length: pack.count }, (_, i) => pack.instanceMatrix.array[i * 16 + 12]); c.after(); return r; };
+  see(0);
+  assert.deepEqual(see(-.6), [10]); assert.deepEqual(see(0), [-10, 10]); assert.deepEqual(see(.6), [-10]);
+});

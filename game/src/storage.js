@@ -55,6 +55,13 @@ const doneCell = (kind, slots, id, not = -1) => {
   const at = FIRE[kind].done, i = at.find((q) => slots[q]?.id === id && slots[q].n < ITEMS[id].max);
   return i ?? at.find((q) => !slots[q] && q !== not) ?? -1;
 };
+// Есть что плавить или жарить, а положить готовое некуда: огонь гаснет, пока место не освободят
+export function jammed({ kind, slots }) {
+  const raw = slots.find((s) => s && product(kind, s.id));
+  if (!raw) return false;
+  const coal = doneCell(kind, slots, COAL);
+  return coal >= 0 && doneCell(kind, slots, product(kind, raw.id), slots[coal] ? -1 : coal) < 0;
+}
 // Дерево в печи и костре сгорает в уголь. Считаем по часам мира, когда на огонь смотрят:
 // поэтому он горит и пока игра закрыта. lit — с какого мига горит следующее бревно, 0 — не горит
 // На каждом бревне в печи ещё и плавится одна руда, а на костре жарится одна рыба или кусок мяса.
@@ -200,6 +207,7 @@ export function campRule(camp, ev, { me, now, pieces, online = () => true }) {
     else if (!obj.lit) {
       if (!obj.slots.some((s) => s?.id === 'log')) return { ...base, obj, why: 'Сначала положи брёвна' };
       if (doneCell(obj.kind, obj.slots, COAL) < 0) return { ...base, obj, why: 'Нет места для угля' };
+      if (jammed(obj)) return { ...base, obj, why: 'Готовому нет места: забери что-нибудь справа' };
       obj.lit = now;
     }
     return { ...base, obj };

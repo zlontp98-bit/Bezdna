@@ -153,7 +153,7 @@
   #campPanel:has(.oven) .oven {grid-column:1;grid-row:3/5;--cell:46px;padding:7px 14px}
   #campPanel:has(.oven) .carry {grid-column:2;grid-row:3;align-self:start;grid-template-columns:repeat(4,1fr);gap:4px}
   #campPanel:has(.oven) .carry.many {grid-template-columns:repeat(7,1fr)}
-  #campPanel:has(.oven) .carry button {aspect-ratio:auto;height:min(11.5vh,46px)}
+  #campPanel:has(.oven) .carry button {aspect-ratio:auto;height:min(10.6vh,46px)}
   #campPanel:has(.oven) .carry img {height:min(9.5vh,38px)}
   #campPanel:has(.oven) .note {grid-column:2;grid-row:4;margin:6px 0 0;font-size:12px}
 }

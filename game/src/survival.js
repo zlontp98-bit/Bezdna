@@ -214,7 +214,9 @@ export class Survival {
     if (FIRE[obj.kind]) {   // у печи и костра своя ячейка для каждого дела
       if (from.bag && to.bag) return true;
       if (from.bag) return holds(obj.kind, this.inv.slots[from.i]?.id);
-      return to.bag ? sameId(this.inv.slots[to.i], obj.slots[from.i]) : zoneAt(obj.kind, from.i) === zoneAt(obj.kind, to.i);
+      const s = obj.slots[from.i];
+      if (!s) return false;   // пока тащили, сгорело или забрал другой
+      return to.bag ? sameId(this.inv.slots[to.i], s) : zoneAt(obj.kind, from.i) === zoneAt(obj.kind, to.i);
     }
     if (obj.kind !== 'lostpack') {
       const into = from.bag === to.bag ? null : this.inv.slots[from.bag ? from.i : to.i];
