@@ -102,3 +102,21 @@ test('Под полом и стенами серединка с кодом 9, щ
     if (pitch) { const q = cores.at(-1), P = q.attributes.position, U = q.attributes.uv; for (let i = 0; i < P.count; i++) assert.ok(Math.abs(U.getX(i) - (P.getX(i) + 1.5) / pitch) < 1e-4, t); }
   }
 });
+
+// Сквозь щель боковины светил верх нижней доски: оранжевый пунктир на тёмной стороне фундамента
+test('У боковины фундамента нет граней, смотрящих вверх в щель, а за щелью есть серединка', () => {
+  for (const t of ['fnd', 'tfnd']) for (const g of [1, 2, 3]) {
+    const parts = pieceParts({ id: 'q', t, g, x: 0, y: 0, z: 0, r: 0 }, null);
+    let skirts = 0, cores = 0;
+    for (const q of parts) {
+      const P = q.attributes.position.array, N = q.attributes.normal.array, ys = [];
+      for (let i = 1; i < P.length; i += 3) ys.push(P[i]);
+      const h = Math.max(...ys) - Math.min(...ys), top = Math.max(...ys);
+      if (q.attributes.aFx.array[2] > 8.5) { if (h > 1) cores++; continue; }
+      if (top > -0.125 || h > 0.5) continue;   // настил и столбики
+      skirts++;
+      for (let i = 1; i < N.length; i += 3) assert.ok(Math.abs(N[i]) < 0.5, `${t} уровень ${g}: видна верхняя или нижняя грань`);
+    }
+    assert.ok(skirts > 10 && cores > 0, `${t} ${g}: рядов ${skirts}, серединок ${cores}`);
+  }
+});

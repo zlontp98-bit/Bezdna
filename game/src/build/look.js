@@ -211,10 +211,16 @@ function deck(k, g, th) {
     for (const [a, b] of [[-s / 2, m - 0.006], [m + 0.006, s / 2]]) k.wood(0.285, th, b - a, k.c(WOOD), x, -th / 2, (a + b) / 2, { geo: LID, along: 2 });
   } else { const n = g === 2 ? 4 : 3, l = s / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) k.mat(g, l - 0.024, th, l - 0.024, k.c(SKIN[g]), (i + 0.5) * l - s / 2, -th / 2, (j + 0.5) * l - s / 2, { geo: LID }); }
 }
+// Только лицевые грани: сквозь щель светил бы освещённый верх нижней доски, яркий пунктир на тёмной стороне.
+// Торец оставлен лишь у крайнего камня: он виден на углу
+const FRONT = cut(24, 6), FRONT_L = join([FRONT, cut(6, 6)]), FRONT_R = join([FRONT, cut(0, 6)]);
 function skirt(k, g, depth, w, pre) {   // боковина фундамента: сторона w, лицом к +z
   for (let y = 0.13, r = 0; y < depth; y += g === 1 ? 0.3 : 0.4, r++) {
-    if (g === 1) k.wood(w, 0.282, 0.02, k.c(WOOD), 0, -y - 0.15, 0, { pre, along: 0 });
-    else for (let x = -w / 2 - (r % 2) * 0.35; x < w / 2; x += 0.7) { const a = Math.max(x, -w / 2), b = Math.min(x + 0.7, w / 2); if (b - a > 0.08) k.mat(g, b - a - 0.03, 0.37, 0.02, k.c(SKIN[g]), (a + b) / 2, -y - 0.2, 0, { pre }); }
+    if (g === 1) k.wood(w, 0.282, 0.02, k.c(WOOD), 0, -y - 0.15, 0, { pre, along: 0, geo: FRONT });
+    else for (let x = -w / 2 - (r % 2) * 0.35; x < w / 2; x += 0.7) {
+      const a = Math.max(x, -w / 2), b = Math.min(x + 0.7, w / 2), geo = a === -w / 2 ? FRONT_L : b === w / 2 ? FRONT_R : FRONT;
+      if (b - a > 0.08) k.mat(g, b - a - 0.03, 0.37, 0.02, k.c(SKIN[g]), (a + b) / 2, -y - 0.2, 0, { pre, geo });
+    }
   }
 }
 // ---------- треугольник: сторона 3 м, середина — центр, одно ребро со стороны −z ----------
@@ -333,7 +339,11 @@ export function pieceParts(p, ground, all = [], moving = true) {
       deck(k, g, 0.12);
     } else {
       triDeck(k, g, 0.12);
-      for (const [x, z] of [[0, -TR], [B.S / 4, TR / 2], [-B.S / 4, TR / 2]]) if (open(x, z)) { const pre = mat4(x * 0.985, 0, z * 0.985, Math.atan2(x, z)); skirt(k, g, depth, s - 0.1, pre); }
+      for (const [x, z] of [[0, -TR], [B.S / 4, TR / 2], [-B.S / 4, TR / 2]]) if (open(x, z)) {
+        const pre = mat4(x * 0.985, 0, z * 0.985, Math.atan2(x, z)), y = -depth / 2 - 0.05;
+        k.gaps(g, boxG.clone(), pre.clone().multiply(mat4(0, y, -0.03, 0, 0, V(s - 0.1, depth, 0.02))), 1, -0.13, g === 1 ? 0.3 : 0.4, [0, y, 0], [s - 0.1, depth, 0.02]);   // без серединки щели были бы сквозными
+        skirt(k, g, depth, s - 0.1, pre);
+      }
       for (const [x, z] of TRI) k.trim(g, 0.26, depth, 0.26, x * 0.95, -depth / 2 - 0.045, z * 0.95, { geo: cylP });
     }
   } else if (p.t === 'floor') {
