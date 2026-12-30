@@ -54,7 +54,7 @@ export class Crossbow {
   // чем заряжен: что выбрано, а если таких нет — теми, что есть
   get ammo() { const other = this.pick === 'bolt' ? 'firebolt' : 'bolt'; return !this.inv.count(this.pick) && this.inv.count(other) ? other : this.pick; }
   get both() { return this.inv.count('bolt') > 0 && this.inv.count('firebolt') > 0; }
-  swap() { this.pick = this.ammo === 'bolt' ? 'firebolt' : 'bolt'; sfx('click', 1); this.toast(this.ammo === 'bolt' ? '📌 Обычные болты' : '🔥 Огненные болты'); }
+  swap() { this.pick = this.ammo === 'bolt' ? 'firebolt' : 'bolt'; sfx('click', 1); this.toast(this.ammo === 'bolt' ? '📌 Обычные болты' : '☄️ Огненные болты'); }
   get bolts() { return this.inv.count(this.ammo); }
   get ready() { return this.up && this.bolts > 0; }
   get hint() { return !this.bolts ? 'Нет болтов' : this.wait > 0 ? 'Заряжаю…' : `${this.ammo === 'bolt' ? 'Болты' : 'Огненные болты'} · ${this.bolts}`; }

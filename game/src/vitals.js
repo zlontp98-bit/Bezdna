@@ -4,6 +4,7 @@
 // При нуле здоровья main.js оставляет рюкзак и предлагает точку возрождения.
 import { ST } from './player.js';
 import { sfx } from './sound.js';
+import { withIcons } from './inventory.js';
 import { FISH_FOOD, addFx, boost, stepFx, total } from './fish.js';
 import { MEAT_FOOD } from './meat.js';
 import { GUARDED } from './armor.js';
@@ -63,13 +64,13 @@ export class Vitals {
     if (f.fx) {
       const cured = f.fx[0] > 0 && this.fx?.rate < 0;
       this.fx = addFx(this.fx, f.fx);
-      toast && toast(f.fx[0] < 0 ? `☠ Рыба ядовитая! ${total(f.fx)} ❤ за ${f.fx[1]} с. Жареная снимет яд` : `Ням! Заживает ×${f.fx[0]}, ${f.fx[1]} с${f.st ? ` · +${f.st} ⚡` : ''}${cured ? ' · яд прошёл' : ''}`);
+      toast && toast(f.fx[0] < 0 ? `☠ Рыба ядовитая! ${total(f.fx)} ♥ за ${f.fx[1]} с. Жареная снимет яд` : `Ням! Заживает ×${f.fx[0]}, ${f.fx[1]} с${f.st ? ` · +${f.st} ⚡` : ''}${cured ? ' · яд прошёл' : ''}`);
       if (f.fx[0] < 0) sfx('ouch', 0.6);
       return true;
     }
     const cured = f.drink && this.fx?.rate < 0;
     if (cured) this.fx = null;
-    toast && toast(`${f.drink ? 'Выпито!' : 'Ням!'} ${[f.hp ? `+${f.hp} ❤` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}${cured ? ' · яд прошёл' : ''}`);
+    toast && toast(`${f.drink ? 'Выпито!' : 'Ням!'} ${[f.hp ? `+${f.hp} ♥` : '', f.st ? `+${Math.round(f.st)} ⚡` : ''].filter(Boolean).join(' · ')}${cured ? ' · яд прошёл' : ''}`);
     return true;
   }
   revive() { this.hp = HP.max; this.fx = null; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
@@ -132,7 +133,7 @@ export class Vitals {
 #hurtFx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,#0000 45%,#c0101899 100%)}`;
     document.head.appendChild(css);
     // сразу за счётчиком глубины: рюкзак и окна открываются поверх полосок
-    document.getElementById('depthBox').insertAdjacentHTML('afterend', '<div id="hpBox" aria-label="Здоровье">❤ <div class="hb"><s></s><i></i></div><span class="hn"></span><span class="fx"></span></div><div id="stBar" aria-label="Выносливость"><s></s><i></i></div>');
+    document.getElementById('depthBox').insertAdjacentHTML('afterend', '<div id="hpBox" aria-label="Здоровье"><img class="mi" src="./assets/ui/hp.svg" alt="" draggable="false"><div class="hb"><s></s><i></i></div><span class="hn"></span><span class="fx"></span></div><div id="stBar" aria-label="Выносливость"><s></s><i></i></div>');
     const fx = document.createElement('div'); fx.id = 'hurtFx';
     const fade = document.getElementById('fade');
     fade.parentNode.insertBefore(fx, fade);
@@ -165,7 +166,7 @@ export class Vitals {
     // еда ускоряет заживление или травит яд: цвет полоски, сила и сколько осталось
     const F = this.fx, k = F ? (F.rate < 0 ? 'toxic' : this.mending && this.hp < HP.max ? 'regen' : '') : '';
     set('fxK', k, (v) => { e.box.classList.toggle('regen', v === 'regen'); e.box.classList.toggle('toxic', v === 'toxic'); });
-    set('fxT', F ? `${F.rate > 0 ? '×' + F.rate : `☠ −${-F.rate}/с`} · ${Math.ceil(F.t)} с` : '', (v) => { e.fxN.textContent = v; });
+    set('fxT', F ? `${F.rate > 0 ? '×' + F.rate : `☠ −${-F.rate}/с`} · ${Math.ceil(F.t)} с` : '', (v) => { e.fxN.innerHTML = withIcons(v); });
     set('hpLow', this.hp < 25, (v) => e.box.classList.toggle('low', v));
     const sw = (pl.st / ST.max * 100).toFixed(1) + '%';
     set('stw', sw, (v) => { e.stI.style.width = v; e.stS.style.width = v; });

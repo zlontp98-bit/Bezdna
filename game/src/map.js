@@ -6,13 +6,20 @@ import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
 import { UW, JX, uwGround, uwInside, lakeLevel } from './underworld.js';
 import { LAKE } from './valley-plan.js';
-import { onTap } from './inventory.js';
+import { onTap, withIcons, iconSrc } from './inventory.js';
 import { fbm } from './noise.js';
 
 const KEY = 'bezdna.map';
 export const MAX_MARKS = 5;
 export const COLORS = ['#e5483a', '#3a8be5', '#ffc247', '#5fd67a', '#b07cff'];
 export const ICONS = ['🏠', '⛏️', '⭐', '❗', '💀', '🎒'];
+// рисунок значка на холсте карты; пока он грузится, карта перерисуется сама
+const pics = new Map();
+function pic(g, emo, x, y, s) {
+  let im = pics.get(emo);
+  if (!im) { im = new Image(); im.src = iconSrc(emo); pics.set(emo, im); }
+  if (im.complete && im.naturalWidth) g.drawImage(im, x - s / 2, y - s / 2, s, s);
+}
 const CAMP = { x: W.R + 15.5, z: 3 };                    // палатки лагеря у края провала (как в terrain.js)
 const LETTERS = 'ABCDEFGHIJKL';
 const PAD = 18;                                          // поля карты: буквы сверху, цифры слева
@@ -91,7 +98,7 @@ export class GameMap {
   // ---- DOM ----
   buildDom(hud) {
     const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
-    this.btn = $('<button id="mapBtn" class="glass" aria-label="Карта">🗺️</button>');
+    this.btn = $(`<button id="mapBtn" class="glass" aria-label="Карта">${withIcons('🗺️')}</button>`);
     this.comp = $('<div id="compass"><div class="cIn cScale"></div><div class="cIn"></div><i class="cMid"></i></div>');
     this.view = $(`<section id="mapView" hidden>
       <div class="mapTabs"></div>
@@ -215,7 +222,7 @@ export class GameMap {
         <p>Нажми на карту — поставить метку. Нажми на свою метку — переименовать или убрать.</p>
         <p class="dim">${count} Метки видны в игре на полоске сверху: куда идти и сколько метров.</p>
         ${this.tab !== 'cave' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
-        <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${ICONS[m.ic]}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
+        <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${withIcons(ICONS[m.ic])}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
       for (const b of side.querySelectorAll('.mapList button')) b.addEventListener('click', () => {
         const m = this.marks.find((q) => q.id === +b.dataset.id); if (!m) return;
         this.tab = m.lvl; this.zoom = 1; this.cx = this.cy = 0.5; this.sel = { mark: m, ...m }; this.refresh();
@@ -224,7 +231,7 @@ export class GameMap {
       const L = LEVELS[S.lvl];
       side.innerHTML = `<h3>${S.mark ? 'Метка' : 'Новая метка'} · клетка ${this.cellName(S.x, S.z, L)}</h3>
         <div class="mRow">${COLORS.map((c, i) => `<button class="mDot${i === S.c ? ' on' : ''}" data-c="${i}" style="background:${c}" aria-label="Цвет ${i + 1}"></button>`).join('')}</div>
-        <div class="mRow">${ICONS.map((ic, i) => `<button class="mIc${i === S.ic ? ' on' : ''}" data-i="${i}">${ic}</button>`).join('')}</div>
+        <div class="mRow">${ICONS.map((ic, i) => `<button class="mIc${i === S.ic ? ' on' : ''}" data-i="${i}">${withIcons(ic)}</button>`).join('')}</div>
         <input class="mName" maxlength="24" placeholder="Подпись (можно пустую)" value="${esc(S.name || '')}">
         <div class="mBtns">${S.mark ? '<button class="mDel">Убрать</button>' : '<button class="mNo">Отмена</button>'}<button class="mOk">${S.mark ? 'Сохранить' : 'Поставить'}</button></div>
         <p class="dim">${count}</p>`;
@@ -396,7 +403,7 @@ export class GameMap {
       g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 4;
       g.fillStyle = 'rgba(20,34,46,.9)'; g.beginPath(); g.arc(px, py, 10, 0, Math.PI * 2); g.fill(); g.restore();
       g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.2; g.beginPath(); g.arc(px, py, 10, 0, Math.PI * 2); g.stroke();
-      g.font = '11px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(m.ic, px, py + 1);
+      pic(g, m.ic, px, py, 15); g.fillStyle = '#fff';
       g.font = '600 10px system-ui, sans-serif'; text(m.name, px, py + 18);
     }
     // метки игрока (булавки) и выбранная/новая
@@ -407,7 +414,7 @@ export class GameMap {
       g.fillStyle = COLORS[m.c];
       g.beginPath(); g.moveTo(px, py); g.arc(px, py - 16, 10, Math.PI * 0.72, Math.PI * 2.28); g.closePath(); g.fill();
       g.shadowColor = 'transparent'; g.strokeStyle = '#fff'; g.lineWidth = 1.8; g.stroke();
-      g.font = '12px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(ICONS[m.ic], px, py - 15);
+      pic(g, ICONS[m.ic], px, py - 16, 15); g.fillStyle = '#fff';
       g.font = '700 10px system-ui, sans-serif';
       if (m.name || ghost) text(m.name || 'Новая метка…', px, py + 8);
       g.restore();
@@ -497,7 +504,7 @@ export class GameMap {
     }
     if (sig !== this.cSig) {
       this.cSig = sig;
-      this.cIn.innerHTML = items.map((it) => it.step ? STEP : `<span class="cMark${it.off ? ' cEdge' : ''}"><i style="background:${it.col}">${it.icon}</i>${it.off ? '' : '<small></small>'}</span>`).join('');
+      this.cIn.innerHTML = items.map((it) => it.step ? STEP : `<span class="cMark${it.off ? ' cEdge' : ''}"><i style="background:${it.col}">${withIcons(it.icon)}</i>${it.off ? '' : '<small></small>'}</span>`).join('');
       this.cKids = [...this.cIn.children].map((el) => ({ el, small: el.querySelector('small') }));
     }
     items.forEach((it, i) => {

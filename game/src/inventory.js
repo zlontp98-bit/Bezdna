@@ -83,19 +83,34 @@ export const HOT = 4, BAG = 12, EXTRA = 12; // EXTRA — ячейки надет
 const OLD_HOT = 3; // раньше активных слотов было три: старые сохранения переносим
 // Значки действий в мире не занимают ячейки инвентаря.
 const ICONS = { ...ITEMS, lostpack:{icon:'🎒', art:'svg'}, vine: { icon: '🍃', art: 'svg' } };
+// Рисунки действий и подписей (assets/ui/<имя>.svg). Системных эмодзи игрок видеть не должен: пишешь в подписи новый
+// эмодзи — добавь сюда рисунок и выводи строку через withIcons. Это проверяет tests/icons.test.mjs
+const UI_ART = {
+  map: '🗺️', craft: '🛠️', hand: '✋', fist: '👊', bell: '🔔', cart: '🛤️', flower: '🌺', seal: '✦', talk: '💬', scroll: '📜', book: '📖',
+  boom: '💥', no: '⛔', ok: '✔️', swords: '⚔️', web: '🕸️', warn: '⚠️', skull: '☠', hp: '♥', energy: '⚡', coin: '✨', party: '🎉',
+  house: '🏠', hall: '🏛️', camp: '🏕️', star: '⭐', alert: '❗', peace: '🕊️', people: '👥', wreck: '🏚️', list: '📋',
+};
+const ALIAS = { '💀': 'skull', '👋': 'hand' };   // другой эмодзи, тот же рисунок
 const imgSrc = (id) => `./assets/items/${id}.${ICONS[id].art || 'png'}`;
+const inline = (src) => `<img class="mi" src="${src}" alt="" draggable="false">`;
 // значок предмета для ячейки
 export function iconHtml(id) { return `<img src="${imgSrc(id)}" alt="" draggable="false">`; }
 // маленький значок внутри строки текста (стоимость рецепта и т.п.)
-export function iconInline(id) { return `<img class="mi" src="${imgSrc(id)}" alt="" draggable="false">`; }
+export function iconInline(id) { return inline(imgSrc(id)); }
 
 // Подписи вроде «+1 🪨 Камень»: эмодзи предметов заменяем теми же рисунками, что в инвентаре.
 // Остальной текст экранируем — результат безопасно вставлять через innerHTML.
-const EMO = Object.keys(ICONS).map((id) => [new RegExp(ICONS[id].icon.replace(/\uFE0F/g, '') + '\\uFE0F?', 'g'), id]);
+const SRC = new Map(), addIcon = (emo, src) => { const k = emo.replace(/\uFE0F/g, ''); if (!SRC.has(k)) SRC.set(k, src); };
+for (const id in ICONS) addIcon(ICONS[id].icon, imgSrc(id));
+for (const id in UI_ART) addIcon(UI_ART[id], `./assets/ui/${id}.svg`);
+for (const e in ALIAS) addIcon(e, `./assets/ui/${ALIAS[e]}.svg`);
+// длинные раньше коротких: у рыб общий значок и невидимый номер после него
+const EMO = new RegExp('(' + [...SRC.keys()].sort((a, b) => b.length - a.length).join('|') + ')\\uFE0F?', 'g');
+// файл рисунка для эмодзи — картам, которые рисуют на холсте
+export const iconSrc = (emo) => SRC.get(emo.replace(/\uFE0F/g, ''));
 export function withIcons(text) {
-  let t = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  for (const [re, id] of EMO) t = t.replace(re, iconInline(id));
-  return t;
+  const t = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return t.replace(EMO, (_, e) => inline(SRC.get(e)));
 }
 
 // Один и тот же порядок заполнения для обычной добычи и проверки крафта.
@@ -551,7 +566,7 @@ export function bindInventoryUI(inv, ui) {
       wearIt.hidden = !spotOf(p.id);
       if (!wearIt.hidden) wearIt.textContent = worn ? 'Снять' : 'Надеть';
       eatOne.hidden = !(ui.food && ui.food[p.id]); // что даёт еда — написано в подсказке
-      { const bad = ui.food?.[p.id]?.fx?.[0] < 0, t = bad ? '☠ Съесть' : ui.food?.[p.id]?.drink ? 'Выпить' : 'Съесть'; if (eatOne.textContent !== t) eatOne.textContent = t; eatOne.classList.toggle('bad', bad); }   // сырая ядовитая рыба
+      { const bad = ui.food?.[p.id]?.fx?.[0] < 0, t = bad ? 'Съесть' : ui.food?.[p.id]?.drink ? 'Выпить' : 'Съесть'; if (eatOne.textContent !== t) eatOne.textContent = t; eatOne.classList.toggle('bad', bad); }   // сырая ядовитая рыба
       dropTxt.textContent = p.n > 1 ? 'Всё' : 'Выбросить'; // коротко: рядом с названием в заголовке мало места
     }
   };

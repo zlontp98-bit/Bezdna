@@ -579,7 +579,7 @@ export class Expedition {
       this.flower >= 0
         ? 'Цветок памяти · ' + this.flowerCount() + '/3'
         : this.player.ride
-          ? 'Лиана · ' + Math.round(Math.abs(this.player.ride.speed)) + ' м/с · ↔ раскачка'
+          ? 'Лиана · ' + Math.round(Math.abs(this.player.ride.speed)) + ' м/с · раскачка'
           : this.vine
             ? 'Хват за лиану'
             : this.near?.shoot
