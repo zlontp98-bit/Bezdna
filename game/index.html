@@ -188,7 +188,7 @@
   #bagAct { display: none; position: absolute; left: 12px; right: 12px; top: 12px; height: 32px; gap: 6px; align-items: center; }
   #bagAct.show { display: flex; }
   /* предмет под пальцем */
-  .dragItem { position: fixed; z-index: 60; width: 54px; height: 54px; margin: -27px 0 0 -27px; pointer-events: none !important; display: grid; place-items: center; border-radius: 10px; }
+  .dragItem { position: fixed; left: 0; top: 0; will-change: transform; z-index: 60; width: 54px; height: 54px; margin: -27px 0 0 -27px; pointer-events: none !important; display: grid; place-items: center; border-radius: 10px; }
   .dragItem img { width: 50px; height: 50px; object-fit: contain; filter: drop-shadow(0 5px 5px rgba(0,0,0,.55)); }
   .dragItem b { position: absolute; right: 2px; bottom: 0; font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
   .dragItem i { display: none; position: absolute; bottom: 100%; margin-bottom: 4px; padding: 3px 9px; border-radius: 8px; background: #d8452c; color: #fff; font: 800 13px system-ui, sans-serif; white-space: nowrap; }

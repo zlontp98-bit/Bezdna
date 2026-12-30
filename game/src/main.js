@@ -1150,6 +1150,7 @@ function lagNotes() {
   if (inv.open !== bagWas) { bagWas = inv.open; lag.note(bagWas ? 'открыл рюкзак' : 'закрыл рюкзак'); }
   if (gameMap.open !== mapWas) { mapWas = gameMap.open; lag.note(mapWas ? 'открыл карту' : 'закрыл карту'); }
   if ($('panel').hidden === panelWas) { panelWas = !panelWas; lag.note(panelWas ? 'открыл настройки' : 'закрыл настройки'); }
+  if (document.getElementsByClassName('dragItem').length) lag.note('тащил вещь');
   if (fires.mesh.visible) lag.note('рядом огонь');
   if (vitals.flash > 0) lag.note('красная вспышка от удара');
 }
