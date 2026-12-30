@@ -1,14 +1,14 @@
 // Открывание с кружком, как в PEAK: пока держишь кнопку, он заполняется, полный — открылось.
 // Отпустил, отошёл или сменилась цель — всё сначала. Что и сколько открывать, решает openable().
 export class Hold {
-  constructor() { this.k = 0; this.id = null; }
-  cancel() { this.k = 0; this.id = null; }
+  constructor() { this.k = 0; this.id = this.box = null; }
+  cancel() { this.k = 0; this.id = this.box = null; }
   // press — кнопка нажата, fresh — нажали только что. true один раз, когда кружок полон
   update(dt, press, fresh, box) {
     if (!press || !box || (this.id !== null && this.id !== box.id)) { this.cancel(); return false; }
     if (this.id === null) {
       if (!fresh) return false;        // кнопку уже держали с другим делом
-      this.id = box.id;
+      this.id = box.id; this.box = box;
     }
     this.k = Math.min(1, this.k + Math.min(dt, 0.1) / box.s);
     if (this.k < 1) return false;
@@ -19,17 +19,17 @@ export class Hold {
 
 export const OPEN_S = { own: 0.5, pack: 1, box: 1.2, secret: 1.6 };
 
-// Что сейчас открывается кружком: { id, x, z, s } или null. Двери, верстак и мешки из разбитых бочек — сразу
+// Что сейчас открывается кружком: { id, x, y, z, s } или null, y — верх вещи (его может не быть). Двери, верстак и мешки из разбитых бочек — сразу
 export function openable(act, { chest, starter, campView, survival, lift, expedition }) {
-  if (act === 'chest' && chest.target) return { id: 'chest' + chest.target.id, x: chest.p.x, z: chest.p.z, s: OPEN_S.box };
+  if (act === 'chest' && chest.target) return { id: 'chest' + chest.target.id, x: chest.p.x, y: chest.p.y + 0.6, z: chest.p.z, s: OPEN_S.box };
   if (act === 'remains') {
     const r = starter.remTarget;
-    return r && !starter.S.rem[r.id]?.ready ? { id: 'rem' + r.id, x: r.bx, z: r.bz, s: OPEN_S.pack } : null;
+    return r && !starter.S.rem[r.id]?.ready ? { id: 'rem' + r.id, x: r.bx, y: r.by, z: r.bz, s: OPEN_S.pack } : null;
   }
   if (act === 'camp') {
     const o = campView.target;
     if (!o || o === campView.spot || !['stash', 'lostpack', 'cargo'].includes(o.kind)) return null;
-    return { id: 'camp' + o.id, x: o.x, z: o.z, s: o.kind === 'lostpack' ? OPEN_S.pack : survival.isMine(o) ? OPEN_S.own : OPEN_S.box };
+    return { id: 'camp' + o.id, x: o.x, y: o.y + 0.7, z: o.z, s: o.kind === 'lostpack' ? OPEN_S.pack : survival.isMine(o) ? OPEN_S.own : OPEN_S.box };
   }
   if (act === 'lift') {
     const b = lift.target?.box;
@@ -40,6 +40,19 @@ export function openable(act, { chest, starter, campView, survival, lift, expedi
     return t?.at && (t.chest || t.key) ? { id: 'temple' + (t.room ?? '') + !!t.chest, x: t.at[0], z: t.at[1], s: OPEN_S.secret } : null;
   }
   return null;
+}
+
+export const RING_R = 30;   // радиус кружка на экране, px: он всегда одного размера
+// Где рисовать кружок. at — точка вещи на экране, hero — прямоугольник героя { x, top, bottom, w } или null, side — с какой
+// стороны обходить героя (±1, выбирают один раз за открытие). Кружок держится вещи и не заходит на героя
+export function ringPlace(at, hero, side, width, height) {
+  let { x, y } = at;
+  if (hero && y > hero.top - RING_R && y < hero.bottom + RING_R) {
+    const edge = hero.x + side * (hero.w + RING_R + 6);
+    x = side > 0 ? Math.max(x, edge) : Math.min(x, edge);
+  }
+  const keep = (v, max) => Math.max(RING_R + 8, Math.min(max - RING_R - 8, v));
+  return [keep(x, width), keep(y, height)];
 }
 
 // Смотрит ли герой p на вещь: взгляд (сверху, без высоты) проходит через неё. yaw — поворот камеры

@@ -441,12 +441,21 @@ const BUILD = {
   bench(m) {
     box(m, 0, 0.078, 0, 0.15, 0.016, 0.085, WOOD[2]); box(m, 0, 0.026, 0, 0.125, 0.008, 0.066, WOOD[1]);
     for (const x of [-0.06, 0.06]) for (const z of [-0.03, 0.03]) box(m, x, 0.036, z, 0.014, 0.072, 0.014, WOOD[0]);
-    box(m, 0.045, 0.096, 0.01, 0.03, 0.02, 0.022, STEEL[1], 0.7);
+    box(m, 0.045, 0.096, 0.012, 0.024, 0.02, 0.026, STEEL[1], 0.7);
+    box(m, 0, 0.116, -0.039, 0.134, 0.056, 0.006, WOOD[1]); box(m, 0, 0.147, -0.038, 0.15, 0.008, 0.012, WOOD[0]);
+    box(m, -0.045, 0.115, -0.034, 0.01, 0.036, 0.003, STEEL[1], 0.7); box(m, -0.012, 0.114, -0.034, 0.005, 0.034, 0.004, WOOD[2]); box(m, -0.012, 0.13, -0.033, 0.02, 0.01, 0.008, STEEL[0], 0.7);
+    box(m, 0.036, 0.116, -0.035, 0.036, 0.034, 0.002, rgb(0x1d5f78)); box(m, -0.03, 0.087, 0.012, 0.06, 0.002, 0.04, rgb(0x1d5f78)); box(m, -0.03, 0.0885, 0.012, 0.036, 0.001, 0.004, rgb(0x9df3e2));
   },
+  // круглая печь из камней, как на земле: ряды сужаются к трубе, спереди топка с аркой
   furnace(m) {
-    m.add(new THREE.CylinderGeometry(0.036, 0.056, 0.105, 9, 3), M4(0, 0.053, 0), (y, i) => rock(0, 0, hash(i + 8)), { flat: true, chip: 0.08 });
-    m.add(new THREE.CylinderGeometry(0.02, 0.024, 0.03, 8), M4(0, 0.117, 0), STONE[0], { flat: true });
-    m.add(new THREE.SphereGeometry(1, 10, 8), M4(0, 0.035, 0.043, 0.02, 0.021, 0.011), rgb(0xff8a3a), { glow: 1 });
+    const st = (x, y, z, w, h, d, ry, n) => m.add(new THREE.IcosahedronGeometry(1, 1), M4(x, y, z, w, h, d, 0, ry), rock(0, 0, hash(n)));
+    m.add(new THREE.CylinderGeometry(0.03, 0.044, 0.1, 10), M4(0, 0.052, 0), rgb(0x1a1312));
+    [[0.046, 0.013, 9], [0.045, 0.034, 9], [0.041, 0.055, 8], [0.035, 0.075, 7], [0.027, 0.094, 6]].forEach(([r, y, n], k) => {
+      for (let i = 0; i < n; i++) { const a = (i + (k % 2) / 2) / n * TAU; if (k < 3 && abs(Math.atan2(sin(a), cos(a))) < 0.62) continue; st(r * sin(a), y, r * cos(a), PI * r / n * 1.12, 0.0125, 0.013, a, k * 13 + i); }
+    });
+    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.62; st(0.029 * sin(a), 0.043 + 0.024 * cos(a), 0.044, 0.0105, 0.0105, 0.012, 0, i + 70); }
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; st(0.019 * sin(a), 0.113, 0.019 * cos(a), 0.012, 0.011, 0.01, a, i + 90); }
+    m.add(new THREE.SphereGeometry(1, 10, 8), M4(0, 0.03, 0.036, 0.02, 0.021, 0.012), rgb(0xff8a3a), { glow: 1 });
   },
   campfire(m) {
     for (let i = 0; i < 7; i++) { const a = i * TAU / 7; m.add(new THREE.IcosahedronGeometry(1, 0), M4(0.05 * cos(a), 0.012, 0.05 * sin(a), 0.017, 0.013, 0.017, 0, a), (y, k) => rock(0, 0, hash(i * 9 + k)), { flat: true }); }

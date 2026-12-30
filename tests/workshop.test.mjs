@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Inventory, ITEMS } from '../game/src/inventory.js';
 import { Crafting } from '../game/src/craft.js';
 import { World, RULES } from '../game/src/world.js';
-import { RESPAWN_MS, STUDIES, WEB, opened, reachable } from '../game/src/workshop.js';
+import { RESPAWN_MS, STUDIES, WEB, nextStudy, opened, reachable } from '../game/src/workshop.js';
 
 function game(data = new Map()) {
   const store = { get: (k,d) => data.get(k) ?? d, set: (k,v) => data.set(k,v) };
@@ -91,7 +91,7 @@ test('Вклад нельзя потерять при полном рюкзак�
 });
 
 test('Взрывчатка: до изучения не сделать, платишь один раз, остаётся после перезапуска', () => {
-  const g = game(), price = STUDIES.charge.cost.glub, cost = RULES.recipes.charge.cost;
+  const g = game(), price = STUDIES.crossbow.cost.glub + STUDIES.charge.cost.glub, cost = RULES.recipes.charge.cost;
   for (const id in cost) g.inv.add(id, cost[id]);
   g.inv.add('glub', price * 2);
   const had = g.inv.count('glub');
@@ -100,7 +100,9 @@ test('Взрывчатка: до изучения не сделать, плат�
   g.world.send({ type: 'learn', what: 'charge' });
   assert.deepEqual([g.inv.count('glub'), g.inv.count('charge'), g.craft.known.includes('charge')], [had, 0, false]);
   g.build('house');
-  g.station('charge'); g.station('charge');
+  g.station('charge');                       // сперва арбалет: через голову не изучить
+  assert.equal(g.inv.count('glub'), had);
+  g.station('crossbow'); g.station('charge'); g.station('charge');
   assert.equal(g.inv.count('glub'), had - price);
   const h = game(g.data);
   h.craft.make('charge');
@@ -121,12 +123,12 @@ test('Верстак: изучение дома только за Глуб, бе
   for (const s of Object.values(STUDIES)) assert.deepEqual(Object.keys(s.cost), ['glub']);
   const g = game();
   g.inv.add('glub', 100);
-  const study = () => g.world.send({ type: 'workshop', action: 'research', what: 'charge', bench: true });
+  const study = () => g.world.send({ type: 'workshop', action: 'research', what: 'crossbow', bench: true });
   study();
   assert.deepEqual(g.world.snapshot().known, []);
   g.world.send({ type: 'camp', op: 'place', obj: { kind: 'bench', x: 543, y: -522, z: -205, yaw: 0 } });
   study();
-  assert.deepEqual(g.world.snapshot().known, ['charge']);
+  assert.deepEqual(g.world.snapshot().known, ['crossbow']);
 });
 
 test('До первого металла можно дойти без металла, а изучать и делать железное — уже с ним', () => {
@@ -141,5 +143,9 @@ test('Паутина изучения: в ней только то, что из�
   assert.equal(known.length, Object.keys(STUDIES).length);
   assert.deepEqual(Object.keys(WEB).sort(), Object.keys(STUDIES).sort());
   assert.ok(!reachable('flamer', []) && reachable('flamer', ['molotov']));
+  // всё оружие — одна ветка от арбалета, а к дальнему идут по шагам
+  const root = (id) => (WEB[id].from.length ? root(WEB[id].from[0]) : id);
+  for (const id of Object.keys(STUDIES)) assert.equal(root(id) === 'crossbow', RULES.recipes[id].cat === 'weapon', id);
+  assert.deepEqual([[], ['crossbow'], ['crossbow', 'firebolt'], ['molotov']].map((k) => nextStudy('flamer', k)), ['crossbow', 'firebolt', 'molotov', 'flamer']);
   for (const [id, n] of Object.entries(WEB)) assert.ok(RULES.recipes[id], id), n.from.forEach((q) => assert.ok(WEB[q], q));
 });

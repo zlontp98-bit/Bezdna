@@ -14,24 +14,26 @@ export const STUDIES = {
   charge: { level: 1, cost: { glub: 40 } },
   flamer: { level: 1, cost: { glub: 50 } },
 };
-// Паутина изучения: в центре верстак, от него ветки. Место в процентах окна, from — от чего тянется нить.
-// Здесь только то, что нужно изучать: простые вещи и так есть в крафте.
-// Изучить можно то, у чего открыт хотя бы один сосед ближе к центру.
+// Паутина изучения: от верстака тянутся ветки. at — место в процентах окна, from — что изучить перед этим.
+// Здесь только то, что нужно изучать: простые вещи и так есть в крафте. Всё оружие — одна ветка от арбалета.
+export const HUB = [38, 50];
 export const WEB = {
-  rod: { at: [50, 14], from: [] },
-  spyglass: { at: [27, 30], from: [] },
-  crossbow: { at: [73, 30], from: [] },
-  firebolt: { at: [91, 14], from: ['crossbow'] },
-  zapper: { at: [91, 32], from: ['crossbow'] },
-  molotov: { at: [73, 70], from: [] },
-  flamer: { at: [91, 86], from: ['molotov'] },
-  gate: { at: [91, 50], from: [] },
-  charge: { at: [50, 86], from: [] },
-  backpack: { at: [27, 70], from: [] },
-  glider: { at: [9, 50], from: [] },
+  crossbow: { at: [55, 50], from: [] },
+  firebolt: { at: [59, 17], from: ['crossbow'] },
+  molotov: { at: [76, 17], from: ['firebolt'] },
+  flamer: { at: [93, 17], from: ['molotov'] },
+  zapper: { at: [76, 50], from: ['crossbow'] },
+  charge: { at: [59, 83], from: ['crossbow'] },
+  rod: { at: [22, 17], from: [] },
+  spyglass: { at: [7, 17], from: ['rod'] },
+  backpack: { at: [22, 50], from: [] },
+  glider: { at: [7, 50], from: ['backpack'] },
+  gate: { at: [22, 83], from: [] },
 };
 export const opened = (id, known) => !Object.hasOwn(STUDIES, id) || known.includes(id);
 export const reachable = (id, known) => !WEB[id].from.length || WEB[id].from.some((q) => opened(q, known));
+// что изучать сейчас на пути к goal: само оно или первая неизученная вещь перед ним
+export const nextStudy = (goal, known) => (reachable(goal, known) ? goal : nextStudy(WEB[goal].from[0], known));
 export const RECYCLE = {
   coil: { glub: 3 }, // катушек больше нет, но оставшиеся со старых сохранений можно разобрать
   gear: { glub: 4, metal: 1 },

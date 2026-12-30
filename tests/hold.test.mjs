@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Hold, OPEN_S, openable } from '../game/src/hold.js';
+import { Hold, OPEN_S, RING_R, openable, ringPlace } from '../game/src/hold.js';
 
 const box = { id: 'a', x: 0, z: 0, s: 1 };
 // держим кнопку n кадров по 0,05 с, сколько раз открылось
@@ -38,4 +38,19 @@ test('Кружок нужен сундукам и рюкзакам, а спал�
   starter.S.rem.x = { ready: 5 };
   assert.equal(openable('remains', { starter }), null);
   assert.equal(openable('door', {}), null);
+});
+
+test('Кружок держится вещи, не заходит на героя и не прыгает', () => {
+  const hero = { x: 400, top: 180, bottom: 260, w: 25 }, W = 844, H = 390;
+  let last = null;
+  for (let x = 300; x <= 500; x += 1) {         // вещь проходит за спиной героя
+    const [rx, ry] = ringPlace({ x, y: 200 }, hero, 1, W, H);
+    assert.ok(rx - RING_R > hero.x + hero.w, 'налез на героя');
+    assert.equal(ry, 200);
+    if (last !== null) assert.ok(Math.abs(rx - last) <= 1, 'прыжок');
+    last = rx;
+  }
+  assert.deepEqual(ringPlace({ x: 120, y: 200 }, hero, -1, W, H), [120, 200]);
+  assert.deepEqual(ringPlace({ x: 400, y: 90 }, hero, 1, W, H), [400, 90]);   // вещь выше героя
+  assert.deepEqual(ringPlace({ x: 400, y: 200 }, null, 1, W, H), [400, 200]); // от первого лица
 });

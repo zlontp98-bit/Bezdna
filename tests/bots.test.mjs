@@ -388,7 +388,9 @@ test('Взрывчатка: бот делает заряд из накоплен
   bots.quit(a, bots.brew(a)); live(0.2); assert.ok(!a.inv.charge, 'не из чего');
   Object.assign(a.inv, { pdust: 20, glub: 20, metal: 10 });
   bots.quit(a, bots.brew(a)); live(5); assert.ok(!a.inv.charge, 'ещё не изучил');
-  a.inv.glub += 40; bots.quit(a, bots.brew(a)); live(5); assert.ok(a.home.known.includes('charge')); assert.equal(a.inv.glub, 20);
+  // взрывчатка на ветке после арбалета: дом изучает по порядку
+  a.home.known = []; a.inv.glub += 70; bots.quit(a, (function* () { yield* bots.brew(a); yield* bots.brew(a); yield* bots.wait(1e9); })()); live(10);
+  assert.deepEqual(a.home.known, ['crossbow', 'charge']); assert.equal(a.inv.glub, 20);
   for (let k = 0; k < 2; k++) { bots.quit(a, bots.brew(a)); live(5); }
   assert.equal(a.inv.charge, 2); assert.ok(!a.inv.pdust);
   // три заряда на двоих: дорога короче, чем одним топором
@@ -539,7 +541,7 @@ test('Молотов: бот делает его из синей пыли и х�
   bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'пыли мало');
   a.inv.dust = 20;
   bots.quit(a, bots.cook(a)); live(0.2); assert.ok(!a.inv.molotov, 'ещё не изучил');
-  a.inv.glub = STUDIES.molotov.cost.glub;
+  a.home.known.push('crossbow', 'firebolt'); a.inv.glub = STUDIES.molotov.cost.glub;
   for (let k = 0; k < 3; k++) { bots.quit(a, bots.cook(a)); live(5); }
   assert.equal(a.inv.molotov, 2); assert.equal(a.inv.glub, 0); assert.equal(a.inv.dust, 0); assert.equal(a.inv.cotton, 0);
   // деревянный дом: рейд начинается с огня

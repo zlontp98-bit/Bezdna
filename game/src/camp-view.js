@@ -6,6 +6,7 @@ import { DEPLOY } from './survival.js';
 import { heldGeometry, TOOL_IDS } from './held-items.js';
 import { propMaterial } from './flora.js';
 import { ITEMS } from './inventory.js';
+import { weld } from './weld.js';
 
 // половина ширины и глубины: по ним проверяем ровность места; r — чтобы вещи не стояли друг в друге
 const SIZE = {
@@ -15,16 +16,27 @@ const SIZE = {
 const FLAME = { furnace: [0, 0.3, 0.42, 0.5], campfire: [0, 0.1, 0, 1] }; // x, y, z и размер пламени
 
 // Одна геометрия на вид предмета, с освещением, запечённым в цвета вершин.
-function equipment(kind) {
+export function equipment(kind) {
   const pos = [],
     colors = [],
     sun = new T.Vector3(-0.32, 0.84, 0.42).normalize();
   const cube = new T.BoxGeometry(),
     roll = new T.CylinderGeometry(0.5, 0.5, 1, 12);
+  // обкатанный брус: камни кладки и толстые доски без острых рёбер
+  const lump = new T.BoxGeometry(1, 1, 1, 2, 2, 2);
+  {
+    const p = lump.attributes.position, v = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const edge = [v.x, v.y, v.z].filter((q) => Math.abs(q) > 0.4).length;
+      v.multiplyScalar(edge === 3 ? 0.86 : edge === 2 ? 0.95 : 1);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+  }
   function part(shape, color, x, y, z, w, h, d, twist = 0) {
     const m = new T.Matrix4().compose(
       new T.Vector3(x, y, z),
-      new T.Quaternion().setFromEuler(new T.Euler(0, 0, twist)),
+      new T.Quaternion().setFromEuler(new T.Euler(...(Array.isArray(twist) ? twist : [0, 0, twist]), 'YXZ')), // число — наклон вокруг z
       new T.Vector3(w, h, d)
     );
     const a = shape.attributes,
@@ -39,6 +51,7 @@ function equipment(kind) {
     }
   }
   const box = (...args) => part(cube, ...args);
+  const stone = (...args) => part(lump, ...args);
   const gold = 0xffc266,
     dark = 0x392532,
     strap = 0x934626,
@@ -86,38 +99,79 @@ function equipment(kind) {
       box(0x55efcf, 0, 0.565, s * 0.457, 0.095, 0.095, 0.022, Math.PI / 4);
     }
   } else if (kind === 'bench') {
-    for (const x of [-0.72, 0.72]) for (const z of [-0.3, 0.3]) box(0x6b3f22, x, 0.41, z, 0.13, 0.82, 0.13);
-    for (const z of [-0.3, 0.3]) box(0x7d4a28, 0, 0.2, z, 1.4, 0.1, 0.08);
-    box(0x8a5530, 0, 0.27, 0, 1.36, 0.05, 0.6);
-    for (let i = 0; i < 4; i++) box(i % 2 ? 0xc07a3e : 0xd18f4e, 0, 0.87, -0.3 + i * 0.2, 1.66, 0.1, 0.19);
-    box(iron, 0, 0.8, 0.41, 1.66, 0.06, 0.03);
-    box(iron, 0.56, 1.0, 0.1, 0.24, 0.16, 0.3); // тиски
-    box(gold, 0.56, 1.1, 0.1, 0.26, 0.05, 0.1);
-    part(roll, 0x8b99a0, 0.56, 1.0, 0.33, 0.05, 0.3, 0.05, Math.PI / 2);
-    box(0x7d4a28, -0.25, 0.955, 0.12, 0.42, 0.06, 0.06); // молоток
-    box(0x8b99a0, -0.05, 0.965, 0.12, 0.1, 0.1, 0.2);
-    box(0x1d4c57, -0.5, 0.93, -0.12, 0.5, 0.02, 0.36); // чертёж
-    box(0x7fe9d2, -0.5, 0.945, -0.12, 0.3, 0.01, 0.03);
-    box(0x7fe9d2, -0.56, 0.945, -0.12, 0.03, 0.01, 0.22);
-    part(roll, strap, 0.1, 0.36, 0, 0.13, 0.7, 0.13, Math.PI / 2);
-  } else if (kind === 'furnace') {
-    const rock = [0x8f8b84, 0xa29e95, 0x7c7871];
-    for (let r = 0; r < 5; r++) {
-      const w = 1 - r * 0.075, y = 0.12 + r * 0.22;
-      for (let i = 0; i < 3; i++) {
-        const u = (i - 1) * w * 0.33, c = rock[(r + i) % 3];
-        box(c, u, y, -w * 0.4, w * 0.32, 0.205, 0.2);
-        for (const s of [-1, 1]) box(rock[(r + i + 1) % 3], s * w * 0.4, y, u, 0.2, 0.205, w * 0.32);
-        if (i !== 1 || r > 2) box(c, u, y, w * 0.4, w * 0.32, 0.205, 0.2);
-      }
+    const wood = [0x9c5726, 0xad662e, 0x8d4c20, 0xb87236], beam = 0x51290f, steel = 0x76858d, paper = 0x12465c, ink = 0x9df3e2;
+    // ноги с распорками, нижняя полка с ящиком и мешочком
+    for (const x of [-0.7, 0.7]) {
+      for (const z of [-0.29, 0.29]) stone(beam, x, 0.41, z, 0.15, 0.84, 0.15);
+      stone(0x5c3216, x, 0.2, 0, 0.1, 0.1, 0.6);
+      stone(0x5c3216, x * 0.8, 0.66, 0.3, 0.09, 0.42, 0.08, x > 0 ? -0.75 : 0.75);
     }
-    box(0x15100f, 0, 0.36, 0.2, 0.4, 0.7, 0.3); // топка
-    box(0x5d5a54, 0, 0.06, 0.05, 0.98, 0.12, 1);
-    box(iron, 0, 0.71, 0.52, 0.46, 0.07, 0.06);
-    for (const x of [-0.12, 0, 0.12]) box(iron, x, 0.16, 0.5, 0.035, 0.1, 0.05);
-    box(0x5d5a54, 0, 1.18, 0, 0.74, 0.08, 0.74);
-    part(roll, 0x7c7871, 0, 1.4, 0, 0.36, 0.4, 0.36);
-    part(roll, 0x15100f, 0, 1.605, 0, 0.24, 0.02, 0.24);
+    for (let i = 0; i < 3; i++) stone(wood[(i + 2) % 4], 0, 0.27, -0.2 + i * 0.2, 1.36, 0.05, 0.19);
+    stone(0x70401f, -0.33, 0.42, 0, 0.5, 0.26, 0.42);
+    box(dark, -0.33, 0.5, 0.212, 0.44, 0.02, 0.01);
+    box(gold, -0.33, 0.42, 0.222, 0.1, 0.05, 0.03);
+    stone(0x9a6d3d, 0.3, 0.39, 0.02, 0.26, 0.2, 0.26);
+    part(roll, 0x6a3f1f, 0.3, 0.49, 0.02, 0.13, 0.05, 0.13);
+    // столешница: толстые доски, железные углы и ящик с ручкой
+    for (let i = 0; i < 4; i++) stone(wood[i], 0, 0.88, -0.315 + i * 0.21, 1.7, 0.12, 0.205);
+    for (const x of [-0.8, 0.8]) for (const z of [-0.38, 0.38]) box(iron, x, 0.88, z, 0.13, 0.14, 0.11);
+    stone(0x70401f, 0.1, 0.77, 0.32, 0.5, 0.13, 0.12);
+    box(gold, 0.1, 0.77, 0.39, 0.13, 0.035, 0.03);
+    // задняя стенка с инструментом
+    for (const x of [-0.72, 0.72]) stone(beam, x, 1.2, -0.38, 0.1, 0.62, 0.1);
+    for (let i = 0; i < 3; i++) stone(wood[(i * 2 + 1) % 4], 0, 1.06 + i * 0.165, -0.39, 1.4, 0.155, 0.05);
+    stone(beam, 0, 1.53, -0.38, 1.6, 0.07, 0.13);
+    box(steel, -0.5, 1.2, -0.345, 0.1, 0.36, 0.02, 0.14); // пила
+    stone(strap, -0.47, 1.41, -0.34, 0.13, 0.1, 0.05, 0.14);
+    box(0xb7773f, -0.18, 1.19, -0.345, 0.04, 0.32, 0.04); // молоток
+    stone(steel, -0.18, 1.37, -0.335, 0.2, 0.09, 0.08);
+    for (const s of [-1, 1]) box(steel, 0.12 + s * 0.035, 1.24, -0.345, 0.03, 0.36, 0.025, s * 0.17); // клещи
+    box(paper, 0.45, 1.24, -0.355, 0.34, 0.34, 0.012); // чертёж на стене
+    for (const [x, y, w, h] of [[0.45, 1.33, 0.22, 0.014], [0.45, 1.16, 0.22, 0.014], [0.35, 1.24, 0.014, 0.17], [0.55, 1.24, 0.014, 0.17], [0.45, 1.24, 0.09, 0.014]]) box(ink, x, y, -0.346, w, h, 0.01);
+    // на столе: чертёж, тиски, фонарь, шестерёнка
+    box(paper, -0.36, 0.948, 0.1, 0.62, 0.012, 0.42, [0, 0.12, 0]);
+    for (const [x, z, w, d] of [[-0.36, 0.0, 0.44, 0.014], [-0.36, 0.2, 0.44, 0.014], [-0.57, 0.1, 0.014, 0.2], [-0.15, 0.1, 0.014, 0.2], [-0.36, 0.1, 0.2, 0.014]]) box(ink, x, 0.957, z, w, 0.01, d, [0, 0.12, 0]);
+    part(roll, 0xe8dcc0, -0.68, 0.97, 0.12, 0.07, 0.44, 0.07, [Math.PI / 2, 0.12, 0]);
+    stone(iron, 0.56, 1.0, 0.2, 0.2, 0.14, 0.2);
+    for (const z of [0.12, 0.3]) stone(steel, 0.56, 1.1, z, 0.24, 0.12, 0.06);
+    part(roll, steel, 0.56, 1.05, 0.4, 0.045, 0.16, 0.045, [Math.PI / 2, 0, 0]);
+    box(gold, 0.56, 1.05, 0.47, 0.19, 0.03, 0.03, 0.4);
+    part(roll, gold, 0.18, 0.965, 0.22, 0.17, 0.035, 0.17);
+    for (let i = 0; i < 4; i++) box(gold, 0.18, 0.965, 0.22, 0.225, 0.034, 0.045, [0, i * Math.PI / 4, 0]);
+    part(roll, dark, 0.18, 0.984, 0.22, 0.06, 0.012, 0.06);
+    part(roll, iron, 0.28, 0.965, -0.16, 0.19, 0.05, 0.19);
+    part(roll, 0xffdf83, 0.28, 1.06, -0.16, 0.13, 0.15, 0.13);
+    for (const [x, z] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) box(iron, 0.28 + x * 0.075, 1.06, -0.16 + z * 0.075, 0.018, 0.16, 0.018);
+    part(roll, iron, 0.28, 1.15, -0.16, 0.2, 0.04, 0.2);
+    part(roll, gold, 0.28, 1.19, -0.16, 0.07, 0.05, 0.07);
+  } else if (kind === 'furnace') {
+    // круглая печь из дикого камня: ряды сужаются к трубе, спереди топка с аркой и решёткой
+    const rock = [0x6f6a63, 0x5b5751, 0x7d766c, 0x4f4c48, 0x665f57], soot = 0x1a1312;
+    const rnd = (n) => { const q = Math.sin(n * 127.1) * 43758.5; return q - Math.floor(q); };
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.2832; stone(rock[(i * 3) % 5], Math.sin(a) * 0.4, 0.05, Math.cos(a) * 0.4, 0.27, 0.13 + 0.03 * rnd(i), 0.23, [0, a, 0]); }
+    part(roll, soot, 0, 0.55, 0, 0.62, 1.05, 0.62);
+    const ROWS = [[0.39, 0.18, 11], [0.385, 0.33, 11], [0.37, 0.48, 11], [0.345, 0.63, 10], [0.31, 0.78, 9], [0.265, 0.925, 8], [0.215, 1.06, 7]];
+    ROWS.forEach(([r, y, n], k) => {
+      for (let i = 0; i < n; i++) {
+        const a = ((i + (k % 2) / 2) / n) * 6.2832 + 0.2 * k, turn = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+        if (y < 0.6 && turn < 0.62) continue; // здесь топка
+        const j = rnd(k * 17 + i);
+        stone(rock[Math.floor(rnd(k * 31 + i * 7) * 5)], Math.sin(a) * (r + 0.02 * j), y, Math.cos(a) * (r + 0.02 * j), (6.2832 * r / n) * (1 + 0.08 * j), (k > 3 ? 0.175 : 0.155) + 0.015 * j, 0.19, [-0.1 - 0.05 * k, a, 0.08 * (j - 0.5)]);
+      }
+    });
+    // топка: тёмное нутро, порог, арка из клиньев
+    box(soot, 0, 0.36, 0.22, 0.42, 0.44, 0.34);
+    stone(0x837a6d, 0, 0.12, 0.45, 0.56, 0.1, 0.2);
+    for (const x of [-1, 1]) for (let i = 0; i < 2; i++) stone(rock[(i + x + 3) % 5], x * 0.265, 0.25 + i * 0.155, 0.41, 0.15, 0.165, 0.2);
+    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.56; stone(i === 2 ? 0x94897a : rock[(i * 2) % 5], Math.sin(a) * 0.25, 0.455 + Math.cos(a) * 0.19, 0.42, 0.155, 0.17, 0.21, -a); }
+    for (const x of [-0.13, 0, 0.13]) part(roll, 0x3a4248, x, 0.24, 0.45, 0.03, 0.15, 0.03);
+    part(roll, 0x3a4248, 0, 0.315, 0.45, 0.032, 0.42, 0.032, Math.PI / 2);
+    for (let i = 0; i < 3; i++) part(roll, i % 2 ? 0x5a3a26 : 0x6d4729, (i - 1) * 0.11, 0.2 + (i % 2) * 0.05, 0.3, 0.09, 0.26, 0.09, [Math.PI / 2, 0.3 * (i - 1), 0]);
+    // железный обруч и труба
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.2832; box(iron, Math.sin(a) * 0.355, 0.855, Math.cos(a) * 0.355, 0.166, 0.05, 0.03, [-0.3, a, 0]); }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.2832; stone(rock[(i * 2 + 1) % 5], Math.sin(a) * 0.15, 1.21, Math.cos(a) * 0.15, 0.17, 0.17, 0.13, [0, a, 0]); }
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.2832 + 0.4; stone(rock[(i * 3 + 2) % 5], Math.sin(a) * 0.17, 1.34, Math.cos(a) * 0.17, 0.17, 0.1, 0.16, [0, a, 0]); }
+    part(roll, soot, 0, 1.3, 0, 0.24, 0.16, 0.24);
   } else if (kind === 'campfire') {
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
@@ -144,7 +198,7 @@ function equipment(kind) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-  return g;
+  return weld(g);
 }
 
 // Пламя: несколько язычков одной сеткой, внутри светлее

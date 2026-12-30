@@ -121,7 +121,7 @@ test('Бот шьёт планер из шкур и костей, но спер�
   const { bots, run, b, player } = crew(), eye = () => player.pos.set(b.av.pos.x + 90, b.av.pos.y, b.av.pos.z);
   bots.indoors = () => ({ ok: true });
   assert.equal(run(b, bots.sew(b), 10, eye).out, false);
-  Object.assign(b.inv, RULES.recipes.glider.cost, STUDIES.glider.cost); b.home.known = [];
+  Object.assign(b.inv, RULES.recipes.glider.cost, STUDIES.glider.cost); b.home.known = ['backpack'];
   run(b, bots.sew(b), 10, eye); assert.ok(bots.knows(b, 'glider')); assert.equal(b.inv.glub, 0);
   run(b, bots.sew(b), 10, eye); assert.equal(b.inv.glider, 1); assert.equal(b.inv.hide, 0);
   assert.equal(run(b, bots.sew(b), 5, eye).out, false);

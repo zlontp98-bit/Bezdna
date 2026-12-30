@@ -121,3 +121,39 @@
   #campPanel .slots.carry.many {grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
   #campPanel .slots.many button {max-height:none}
 }
+/* Печь и костёр: слева руда, под ней огонь и дрова, стрелка ведёт к готовому */
+#campPanel .oven {display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"raw arrow done" "flame arrow done" "fuel arrow done";align-items:center;justify-items:center;gap:3px 12px;
+  --cell:54px;padding:10px 16px;border:1px solid var(--edge);border-radius:13px;background:#0d1d2a8c}
+#campPanel .oven.lit {background:radial-gradient(circle at 24% 55%,#ff8b3530,transparent 62%),#0d1d2a8c}
+#campPanel .oven .raw {grid-area:raw} #campPanel .oven .fuel {grid-area:fuel} #campPanel .oven .done {grid-area:done}
+#campPanel .oven small {display:block;text-align:center;margin-bottom:3px}
+#campPanel .oven .slots {grid-template-columns:repeat(2,var(--cell));gap:5px;justify-content:center}
+#campPanel .oven .fuel .slots:has(button:only-child) {grid-template-columns:var(--cell)}
+#campPanel .oven .done .slots {grid-template-columns:var(--cell)}
+#campPanel .oven .slots button {width:var(--cell);height:var(--cell);max-height:none;aspect-ratio:auto}
+#campPanel .oven .slots img {width:calc(var(--cell) - 14px);height:calc(var(--cell) - 14px)}
+#campPanel .oven .done button {border-color:#e1ba7d99;background:#2b2a26a8}
+#campPanel .oven button i {display:grid;filter:grayscale(1);opacity:.2}
+#campPanel .oven .flame,#campPanel .oven .toDone {position:relative;--k:0}
+#campPanel .oven .flame {grid-area:flame;width:28px;height:28px}
+#campPanel .oven .toDone {grid-area:arrow;width:100%;max-width:92px;aspect-ratio:2}
+#campPanel .oven svg {position:absolute;inset:0;width:100%;height:100%;fill:#4a6068}
+#campPanel .oven .flame svg+svg {fill:#ff9a3d;clip-path:inset(calc((1 - var(--k)) * 82%) 0 0 0)}
+#campPanel .oven .toDone svg+svg {fill:#ffce73;clip-path:inset(0 calc((1 - var(--k)) * 100%) 0 0)}
+@media (max-width:530px) and (orientation:portrait) {
+  #campPanel:has(.oven) .slots.carry {grid-template-columns:repeat(8,minmax(0,1fr))}
+}
+/* лёжа печь слева, вещи с собой справа */
+@media (min-width:640px) and (max-height:480px) {
+  #campPanel[data-page=storage]:has(.oven) {width:min(740px,96vw)}
+  #campPanel:has(.oven) section {display:grid;grid-template-columns:300px 1fr;grid-template-rows:auto auto auto 1fr auto;column-gap:18px}
+  #campPanel:has(.oven) header,#campPanel:has(.oven) footer {grid-column:1/-1}
+  #campPanel:has(.oven) header {margin-bottom:2px}
+  #campPanel:has(.oven) .sub {grid-row:2;margin:2px 0 6px}
+  #campPanel:has(.oven) .oven {grid-column:1;grid-row:3/5;--cell:46px;padding:7px 14px}
+  #campPanel:has(.oven) .carry {grid-column:2;grid-row:3;align-self:start;grid-template-columns:repeat(4,1fr);gap:4px}
+  #campPanel:has(.oven) .carry.many {grid-template-columns:repeat(7,1fr)}
+  #campPanel:has(.oven) .carry button {aspect-ratio:auto;height:min(11.5vh,46px)}
+  #campPanel:has(.oven) .carry img {height:min(9.5vh,38px)}
+  #campPanel:has(.oven) .note {grid-column:2;grid-row:4;margin:6px 0 0;font-size:12px}
+}

@@ -1,4 +1,4 @@
-import { boostTip, cookOf, fishOf } from './fish.js';
+import { boostTip, cookOf } from './fish.js';
 
 // Добыча с животных (beasts.js): мясо, жареное мясо, кожа и кость. Только данные, без three.js:
 // отсюда берут предметы (inventory.js), еда (vitals.js), костёр (storage.js) и боты (bots/hunter.js, bots/fisher.js).
@@ -13,4 +13,3 @@ export const MEAT_ITEMS = {
 export const MEAT_FOOD = { [MEAT]: { hp: 0, st: 0, fx: RAW }, [FRIED_MEAT]: { hp: 0, st: 0, fx: COOKED } };
 // Что жарят на костре и что получится: рыба или мясо. null — жарить нечего
 export const cooks = (id) => (id === MEAT ? FRIED_MEAT : cookOf(id));
-export const edible = (id) => id === MEAT || id === FRIED_MEAT || !!fishOf(id);
