@@ -68,6 +68,7 @@ import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServ
 import { UpdateNotice } from './updated.js';
 import { LagLog, DRAW } from './lag-log.js';
 import { GpuWatch, probe, probeText } from './gpu-probe.js';
+import { InstanceCull } from './instance-cull.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { Shover } from './shove.js';
@@ -1127,7 +1128,7 @@ async function runProbe() {
   const draw = (mode) => {
     if (mode === 'quarter') renderer.setViewport(0, 0, size.x / 2, size.y / 2);
     if (mode === 'none') renderer.clear();
-    else { renderer.render(scene, camera); if (mode !== 'nohands') hands.render(renderer, camera); }
+    else { drawScene(); if (mode !== 'nohands') hands.render(renderer, camera); }
     if (mode === 'quarter') renderer.setViewport(0, 0, size.x, size.y);
   };
   try {
@@ -1141,6 +1142,14 @@ async function runProbe() {
   finally { probing = false; $('probeShade').hidden = true; calmQuality(); lagButtons(true); }
 }
 $('lagProbe').addEventListener('click', runProbe);
+
+// Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
+let packs = null;
+function drawScene() {
+  (packs ||= new InstanceCull(scene)).before(camera);
+  renderer.render(scene, camera);
+  packs.after();
+}
 
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
@@ -1358,7 +1367,7 @@ function frame(now) {
   lag.mark('подготовка мира');
   renderer.info.reset(); // общая статистика мира и рук
   camera.updateMatrixWorld(); remote?.cull(camera); if (bots) botsView.cull(camera);
-  renderer.render(scene, camera);
+  drawScene();
   hands.render(renderer, camera);
   (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => lag.drew(at, ms))).frame();
   lag.mark(DRAW);
