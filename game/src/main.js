@@ -24,7 +24,7 @@ import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
 import { Workshop } from './workshop-ui.js';
 import { Salvage } from './salvage.js';
-import { raidFirst, Hold, openable } from './hold.js';
+import { raidFirst, Hold, openable, ringPlace } from './hold.js';
 import { cottonGeo } from './cotton.js';
 import { buildIron, ironGeo, planIronHills } from './iron.js';
 import { Survival } from './survival.js';
@@ -355,7 +355,7 @@ async function build() {
   town = new Settlement(scene, camp, player, inv, world, toast);
   town.craft = craft;
   tag('лагерь');
-  workshop = new Workshop($('workshop'), inv, world, player);
+  workshop = new Workshop($('workshop'), inv, world, player, { can: (o) => survival.canFold(o), take: (o) => survival.packUp(o) });
   picks = new Pickups(scene, 'pebble', flora.pebbles, flora.rockGeo, player, inv, world, toast);
   berries = new Pickups(scene, 'bush', flora.berryBushes, flora.berryGeo, player, inv, world, toast);
   const cottonShape = cottonGeo();
@@ -405,7 +405,7 @@ async function build() {
   };
   bombs = new Bombs({ scene: travelers, player, inv, world, toast, spiders, beasts, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by) : hurtable() && (vitals.hurt(n, 'bomb'), true) });
   campView = new CampView(travelers, survival, base, player);
-  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:() => workshop.open('bench')});
+  campUI = new CampUI({survival, view:campView, craft, respawn:reviveAt, toast, research:(o) => workshop.open('bench', o)});
   base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
   gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
@@ -592,16 +592,30 @@ function toggleCraft(on = !campUI.open) {
   campUI.openCraft();
 }
 
-// Кружок висит над тем, что открываем (hold.js)
-const hold = new Hold(), ringAt = new THREE.Vector3();
+// Кружок закреплён на том, что открываем (hold.js): точку и сторону запоминаем в начале и рисуем уже после камеры
+const hold = new Hold(), ringAt = new THREE.Vector3(), heroAt = new THREE.Vector3();
+let ring = null;   // { id, x, y, z, side }
 const things = () => ({ chest, starter, campView, survival, lift, expedition });
-function drawHold(box) {
-  setCls('openRing', 'on', !!box && hold.k > 0);
-  if (!box || !hold.k) return;
-  ringAt.set(box.x, player.pos.y + 0.9, box.z).project(camera);
-  const side = (v, max) => Math.max(60, Math.min(max - 60, v));
-  const ahead = ringAt.z < 1;
-  setCss('openRing', 'transform', `translate(${Math.round(side(ahead ? (ringAt.x + 1) / 2 * innerWidth : innerWidth / 2, innerWidth))}px,${Math.round(side(ahead ? (1 - ringAt.y) / 2 * innerHeight : innerHeight / 2, innerHeight))}px)`);
+function drawHold() {
+  const on = hold.k > 0;
+  if (!on) ring = null;
+  else {
+    if (ring?.id !== hold.id) ring = { id: hold.id, x: hold.box.x, y: hold.box.y ?? player.pos.y + 0.7, z: hold.box.z, side: 0 };
+    ringAt.set(ring.x, ring.y, ring.z).project(camera);
+  }
+  const seen = on && ringAt.z < 1;
+  setCls('openRing', 'on', seen);
+  if (!seen) return;
+  const sx = (v) => (v.x + 1) / 2 * innerWidth, sy = (v) => (1 - v.y) / 2 * innerHeight;
+  let hero = null;
+  if (!firstPerson) {
+    const p = player.pos, x = sx(heroAt.set(p.x, p.y + 0.7, p.z).project(camera));
+    const bottom = sy(heroAt.set(p.x, p.y, p.z).project(camera)), top = sy(heroAt.set(p.x, p.y + 1.5, p.z).project(camera));
+    hero = { x, top, bottom, w: (bottom - top) * 0.33 };
+  }
+  ring.side ||= hero && sx(ringAt) < hero.x - 8 ? -1 : 1;
+  const [x, y] = ringPlace({ x: sx(ringAt), y: sy(ringAt) }, hero, ring.side, innerWidth, innerHeight);
+  setCss('openRing', 'transform', `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`);
   setCss('openFill', 'strokeDashoffset', (100 * (1 - hold.k)).toFixed(1));
 }
 
@@ -616,7 +630,7 @@ function showDeath() {
   inv.onChange();
   input.release();
   input.chop = actHeld = false;
-  hold.cancel(); drawHold(null);
+  hold.cancel(); drawHold();
   mine.pending = deep.pending = wood.pending = null;
   campUI.death();
 }
@@ -1375,7 +1389,7 @@ function frame(now) {
   player.sack = inv.pack; player.worn = wearCode(inv.wearing);
   player.hasGlider = !creative.on && inv.count('glider') > 0;
   if (creative.on) player.gliding = null;
-  if (creative.on || falling) { hold.cancel(); drawHold(null); }
+  if (creative.on || falling) hold.cancel();
   if (creative.on) { creative.fly(dt, inp, yaw, pitch); salvage.update(dt, false, false); }
   else if (!falling) {
     if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
@@ -1390,7 +1404,6 @@ function frame(now) {
     rivals?.update(dt);
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
     const box = openable(act, things()), opened = hold.update(dt, inp.chop, inp.chop && !actHeld, box);
-    drawHold(box);
     player.rummage = hold.k > 0 && inp.chop;   // руки роются, пока заполняется кружок
     if (opened) { input.chop = false; player.gesture('use'); }   // откроется окно, и отпускание кнопки может до неё не дойти
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
@@ -1496,6 +1509,7 @@ function frame(now) {
   prepareWorld(now, dt, caveReady, player.pos);
   if (body) strikes.follow(player.m, player.acts, dt, camera.position);
   strikes.update(dt, camera);
+  drawHold();
   fishing.draw(camera, firstPerson ? hands.point('rod', TIP, camera, _rodTip) : null);
   if (bots) fishing.drawOthers(expedition.inside ? [] : bots.floats(botsView.list, camera.position), camera);
   lag.mark('подготовка мира');

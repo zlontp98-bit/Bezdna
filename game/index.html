@@ -287,10 +287,10 @@
     background: radial-gradient(circle at 50% 50%, transparent 0 40vmin, rgba(10,8,14,.35) 45vmin, #2a1a10 45.4vmin, #c98f3c 46.4vmin, #f2cd7a 47vmin, #7c4c22 48vmin, #0b0910 48.6vmin); }
   #scope.on { visibility: visible; }
   /* кружок открывания (hold.js): заполняется, пока держишь кнопку */
-  #openRing { position: absolute; left: -42px; top: -42px; width: 84px; height: 84px; pointer-events: none; visibility: hidden; filter: drop-shadow(0 2px 5px rgba(0,0,0,.55)); }
+  #openRing { position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; pointer-events: none; visibility: hidden; will-change: transform; }
   #openRing.on { visibility: visible; }
-  #openRing circle { fill: rgba(20,16,24,.34); stroke: rgba(20,16,24,.62); stroke-width: 8; }
-  #openRing #openFill { fill: none; stroke: #fffdf2; stroke-width: 6; stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: butt; }
+  #openRing circle { fill: rgba(9,26,20,.4); stroke: rgba(9,26,20,.72); stroke-width: 8; }
+  #openRing #openFill { fill: none; stroke: #5fe58c; stroke-width: 5; stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: butt; }
   /* прицел арбалета: чёрточки, кольцо перезарядки (--k от 0 до 1), вспышка при попадании */
   #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; visibility: hidden; --k: 0; }
   #cross.on { visibility: visible; }
@@ -395,7 +395,7 @@
     <div class="hotrow"><div id="hot" class="glass"></div><button id="bagBtn" class="glass" aria-label="Инвентарь">⋯</button></div>
   </div>
   <div id="toast" class="glass"></div>
-  <svg id="openRing" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="18"/><circle id="openFill" cx="25" cy="25" r="18" pathLength="100" transform="rotate(-90 25 25)"/></svg>
+  <svg id="openRing" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20"/><circle id="openFill" cx="25" cy="25" r="20" pathLength="100" transform="rotate(-90 25 25)"/></svg>
   <div id="cross" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div id="contextHint" class="glass" hidden></div>
   <div id="talk" class="glass">
@@ -422,7 +422,7 @@
 <dialog id="campPanel" aria-labelledby="campTitle"></dialog>
 <dialog id="workshop" aria-label="Мастерская">
   <header><div><small></small><h2>Мастерская</h2></div>
-    <strong></strong><button class="dismiss" aria-label="Закрыть">×</button></header>
+    <button class="fold" hidden>Убрать</button><strong></strong><button class="dismiss" aria-label="Закрыть">×</button></header>
   <nav><button data-tab="recycle">Переработка</button><button data-tab="research">Исследования</button></nav>
   <section></section>
   <footer role="status"></footer>

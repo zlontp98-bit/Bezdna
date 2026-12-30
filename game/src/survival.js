@@ -2,7 +2,7 @@
 // их видят и могут открыть все игроки. Здесь — действия своего героя: просим мир, а вещи
 // убираем и кладём в свой рюкзак. Только ящик подъёмника хранится вместе с инвентарём.
 import { EXTRA, ITEMS, moveStack, moveCell } from './inventory.js';
-import { DROP, stow, canFold, holds, burn } from './storage.js';
+import { DROP, FIRE, stow, canFold, holds, burn, fill, zoneAt } from './storage.js';
 import { spotOf } from './armor.js';
 
 export const BED_CD = 60_000;
@@ -167,7 +167,7 @@ export class Survival {
       if (!item) return false;
       if (!this.local(obj) && !holds(obj.kind, item.id)) return false;
       if (this.local(obj)) return this.done(moveStack(inv.slots, index, obj.slots));
-      if (!moveStack([{ ...item }], 0, obj.slots.map((s) => s && { ...s }))) return false;
+      if (fill(obj.kind, obj.slots.map((s) => s && { ...s }), { ...item })?.n === item.n) return false;
       return this.put(obj, index, -1);
     }
     // считаем, что поместится, на копии рюкзака
@@ -211,6 +211,11 @@ export class Survival {
   canDrag(obj, from, to) {
     if (!this.has(obj) || !obj.slots || this.state.death || this.waiting) return false;
     this.burn(obj);
+    if (FIRE[obj.kind]) {   // у печи и костра своя ячейка для каждого дела
+      if (from.bag && to.bag) return true;
+      if (from.bag) return holds(obj.kind, this.inv.slots[from.i]?.id);
+      return to.bag ? sameId(this.inv.slots[to.i], obj.slots[from.i]) : zoneAt(obj.kind, from.i) === zoneAt(obj.kind, to.i);
+    }
     if (obj.kind !== 'lostpack') {
       const into = from.bag === to.bag ? null : this.inv.slots[from.bag ? from.i : to.i];
       return !into || this.local(obj) || holds(obj.kind, into.id) || (!from.bag && into.id === obj.slots[from.i]?.id);

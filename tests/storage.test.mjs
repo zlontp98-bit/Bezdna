@@ -4,6 +4,7 @@ import { Inventory, ITEMS } from '../game/src/inventory.js';
 import { World } from '../game/src/world.js';
 import { Survival } from '../game/src/survival.js';
 import { Coop } from '../game/src/net.js';
+import { holds, zoneAt } from '../game/src/storage.js';
 
 const at = { x: 543, y: -522, z: -205, yaw: 1.5 };
 const mem = () => { const data = new Map(); return { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }; };
@@ -240,10 +241,34 @@ test('Печь плавит железную руду в металл, пока 
 
 test('Печь без места для металла гаснет, руда и дерево не пропадают', () => {
   const h = hearth('furnace', {}), S = h.obj.slots;
-  S[0] = { id: 'log', n: 50 }; S[1] = { id: 'iron_ore', n: 50 }; S[2] = { id: 'coal', n: 1 };
-  for (let i = 3; i < 6; i++) S[i] = { id: 'log', n: 900 };
+  S[0] = { id: 'log', n: 50 }; S[2] = { id: 'iron_ore', n: 50 };
+  S[4] = { id: 'coal', n: ITEMS.coal.max }; S[5] = { id: 'coal', n: 1 };
   h.camp.fire(h.obj, true);
   h.wait(10000);
   h.camp.burn(h.obj);
-  assert.deepEqual([h.obj.lit, inBox(h.obj, 'iron_ore'), inBox(h.obj, 'log')], [0, 50, 2750]);
+  assert.deepEqual([h.obj.lit, inBox(h.obj, 'iron_ore'), inBox(h.obj, 'log')], [0, 50, 50]);
+});
+
+test('У печи свои ячейки: дрова, руда и готовое, вещь сама ложится на место', () => {
+  const h = hearth('furnace', { log: 20, iron_ore: 5 }), S = h.obj.slots;
+  assert.deepEqual(S.map((s) => s?.id), ['log', undefined, 'iron_ore', undefined, undefined, undefined]);
+  h.inv.add('metal', 3); h.inv.add('coal', 2); h.inv.add('iron_ore', 4);
+  const at = (id) => h.inv.slots.findIndex((s) => s?.id === id);
+  for (const id of ['metal', 'coal']) assert.ok(!holds('furnace', id) && !h.camp.transfer(h.obj, at(id), true), id);
+  assert.ok(!h.camp.canDrag(h.obj, { i: 0 }, { i: 2 }) && h.camp.canDrag(h.obj, { i: 0 }, { i: 1 }));
+  // руду отпустили над дровами — она всё равно у руды
+  assert.ok(h.camp.drag(h.obj, { bag: true, i: at('iron_ore') }, { i: 1 }));
+  assert.deepEqual([S[1], S[2].n], [null, 9]);
+  assert.ok(!h.camp.canDrag(h.obj, { i: 0 }, { bag: true, i: at('metal') }), 'дрова на чужую стопку не ложатся');
+});
+
+test('Печь из старого сохранения раскладывает вещи по местам и ничего не теряет', () => {
+  const h = hearth('furnace', {}), S = h.obj.slots;
+  [['coal', 7], ['metal', 5], ['log', 9], ['log', 30], ['iron_ore', 4]].forEach(([id, n], i) => { S[i] = { id, n }; });
+  h.camp.burn(h.obj);
+  assert.deepEqual(['log', 'coal', 'iron_ore', 'metal'].map((id) => inBox(h.obj, id)), [39, 7, 4, 5]);
+  S.forEach((s, i) => s && assert.equal(zoneAt('furnace', i), { log: 'fuel', iron_ore: 'raw' }[s.id] || 'done'));
+  const was = JSON.stringify(S);
+  h.camp.burn(h.obj);
+  assert.equal(JSON.stringify(S), was);
 });

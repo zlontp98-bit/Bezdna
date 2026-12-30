@@ -7,7 +7,7 @@ import { sight } from './fight.js';
 import { RULES } from '../world.js';
 import { radius } from '../build/fire.js';
 import { SWING } from '../player.js';
-import { STUDIES, WEB, opened, reachable } from '../workshop.js';
+import { STUDIES, nextStudy, opened } from '../workshop.js';
 
 const MIN = 60000, TOOL = 'axe';
 const HERO_FIRST = 10 * MIN, HERO_NEXT = 40 * MIN;   // дом игрока: не раньше чем через столько после входа и не чаще
@@ -269,7 +269,7 @@ export const Raids = {
   knows(b, id) { return opened(id, b.home.known); },
   // false — Глуб мало, пока занимается другим
   *learn(b, goal) {
-    const H = b.home, id = reachable(goal, H.known) ? goal : WEB[goal].from[0], cost = STUDIES[id].cost, name = RULES.recipes[id].name.toLowerCase();
+    const H = b.home, id = nextStudy(goal, H.known), cost = STUDIES[id].cost, name = RULES.recipes[id].name.toLowerCase();
     const poor = () => Object.keys(cost).some((i) => (b.inv[i] || 0) < cost[i]);
     if (Object.keys(cost).some((i) => this.total(b, i) < cost[i])) return false;
     if (poor() && (b.away > this.world.now() || !(yield* this.fetch(b, cost)))) return false;

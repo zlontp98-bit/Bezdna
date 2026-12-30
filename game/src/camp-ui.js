@@ -10,6 +10,9 @@ import { UW } from './underworld.js';
 
 const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик', bench: 'Верстак', furnace: 'Печь', campfire: 'Костёр' };
 const PLACED = { stash: 'Сундук установлен · ' + BAG + ' ячеек', bench: 'Верстак стоит · подойди, чтобы изучать', furnace: 'Печь стоит · положи брёвна и подожги', campfire: 'Костёр сложен · положи брёвна и подожги' };
+// огонь и стрелка в окне печи: нижний слой тёмный, верхний открывается по --k
+const FLAME = '<svg viewBox="0 0 24 24"><path d="M13 1c1 5 7 7 7 14a8 8 0 0 1-16 0c0-4 2-6 4-8 0 2 1 3 2 4 2-3 3-6 3-10z"/></svg>';
+const ARROW = '<svg viewBox="0 0 48 24"><path d="M1 8h28V1l18 11-18 11v-7H1z"/></svg>';
 const count = (slots) => slots.filter(Boolean).length;
 const depth = (y) => Math.round(y) + ' м';
 
@@ -242,31 +245,11 @@ export class CampUI {
       if (this.survival.isMine(t)) this.rename(t);
     }
     else if (t.kind === 'drop') this.survival.transfer(t, 'all');
-    else if (t.kind === 'bench') this.workbench(t);
+    else if (t.kind === 'bench') { sfx('page'); this.research(t); }
     else { sfx(t.kind === 'lostpack' ? 'bag' : 'doorOpen', .65); this.contents(t); }
   }
   remove(obj) {
     if (!this.survival.packUp(obj)) this.dialog.querySelector('.note').textContent = 'Нужна свободная ячейка в рюкзаке';
-  }
-  workbench(obj) {
-    sfx('page');
-    this.show(
-      'bench',
-      'Дом у луча',
-      this.survival.isMine(obj) ? label.bench : 'Чужой верстак' + (obj.who ? ' · ' + obj.who : ''),
-      iconHtml('bench'),
-      `<p>Здесь за Глуб изучают сложные вещи: арбалет, рюкзак, трубу, огонь и взрывчатку. Простые рецепты открыты сразу.</p>
-      <p class="note" role="status"></p>
-      <footer>${this.survival.canFold(obj) ? '<button class="fold">Убрать</button>' : ''}
-      <button class="make">Крафт</button><button class="gold study">Изучение</button></footer>`
-    );
-    const d = this.dialog, fold = d.querySelector('.fold');
-    if (fold) fold.onclick = () => this.remove(obj);
-    d.querySelector('.make').onclick = () => this.openCraft();
-    d.querySelector('.study').onclick = () => {
-      d.close();
-      this.research();
-    };
   }
   rename(obj) {
     this.show(
@@ -327,7 +310,7 @@ export class CampUI {
       iconHtml(obj.kind === 'cargo' ? 'stash' : obj.kind),
       `
       <div class="sub">${pack ? 'На месте гибели' : fire ? '<b class="burning"></b>' : 'На хранении'} <span>${count(obj.slots)} / ${obj.slots.length}</span></div>
-      ${cells(obj.slots, false)}
+      ${fire ? this.oven(obj, fire) : cells(obj.slots, false)}
       <div class="sub">С собой <span>${count(this.inv.slots)} / ${this.inv.slots.length}</span></div>
       ${cells(this.inv.slots, true)}
       <p class="note" role="status"></p><footer>
@@ -337,10 +320,10 @@ export class CampUI {
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (fire ? (fire.smelt ? 'Положи брёвна и подожги: выйдет уголь. Добавь железную руду, и она переплавится в металл.' : 'Положи брёвна и сырую рыбу или мясо, потом подожги. На одном бревне жарится одна рыба или кусок мяса, 6 секунд.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
+      message || (fire ? (fire.smelt ? 'Одно бревно плавит одну руду в металл и оставляет уголь. Готовое забирай справа.' : 'На одном бревне жарится одна рыба или кусок мяса, 6 секунд. Готовое забирай справа.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
-        d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево, рыбу и мясо') : 'Здесь нет места') : 'Освободи место в рюкзаке';
+        d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево, сырую рыбу и мясо') : 'Здесь нет места') : 'Освободи место в рюкзаке';
       } else this.moved(obj);
     };
     for (const b of d.querySelectorAll('[data-i]')) {
@@ -361,12 +344,31 @@ export class CampUI {
         if (!d.querySelector('.dragItem')) this.contents(obj);
         return;
       }
+      // огонь убывает вместе с бревном, стрелка заполняется, пока что-то плавится или жарится
+      const part = obj.lit ? Math.min(1, Math.max(0, (this.survival.world.now() - obj.lit) / fire.ms)) : 0, busy = obj.lit && fire.raw.some((i) => obj.slots[i]);
+      d.querySelector('.flame').style.setProperty('--k', obj.lit ? 1 - part : 0);
+      d.querySelector('.toDone').style.setProperty('--k', busy ? part : 0);
       const logs = obj.slots.reduce((n, s) => n + (s?.id === 'log' ? s.n : 0), 0), sec = Math.ceil((logs * fire.ms) / 1000);
       d.querySelector('.burning').textContent = !obj.lit ? 'Не горит' : 'Горит · ещё ' + (sec < 60 ? sec + ' с' : Math.ceil(sec / 60) + ' мин');
-      obj.slots.forEach((s, i) => s && (d.querySelector(`.box [data-i="${i}"] b`).textContent = s.n > 1 ? s.n : ''));
+      obj.slots.forEach((s, i) => s && (d.querySelector(`.oven [data-i="${i}"] b`).textContent = s.n > 1 ? s.n : ''));
     };
     tick();
-    this.interval = setInterval(tick, 500);
+    this.interval = setInterval(tick, 100);
+  }
+  // Печь и костёр: сверху то, что плавится или жарится, под ним огонь и дрова, справа готовое
+  oven(obj, fire) {
+    const slot = (i, kind) => {
+      const s = obj.slots[i];
+      return `<button data-i="${i}" data-put="false" ${s ? 'aria-label="' + ITEMS[s.id].name + '"' : 'disabled'}>${s ? iconHtml(s.id) + '<b>' + (s.n > 1 ? s.n : '') + '</b>' : '<i>' + iconHtml(kind) + '</i>'}</button>`;
+    };
+    const zone = (name, title, hints) => `<div class="${name}"><small>${title}</small><div class="slots">${fire[name].map((i, k) => slot(i, hints[k] || hints[0])).join('')}</div></div>`;
+    return `<div class="oven${obj.lit ? ' lit' : ''}">
+      ${zone('raw', fire.smelt ? 'Руда' : 'Сырое', fire.smelt ? ['iron_ore'] : ['fish_karas', 'meat'])}
+      <div class="flame" aria-hidden="true">${FLAME}${FLAME}</div>
+      ${zone('fuel', 'Дрова', ['log'])}
+      <div class="toDone" aria-hidden="true">${ARROW}${ARROW}</div>
+      ${zone('done', 'Готово', fire.smelt ? ['metal', 'coal'] : ['fried_karas', 'fried_meat', 'coal'])}
+    </div>`;
   }
   death() {
     const { area, y, pack } = this.survival.state.death;

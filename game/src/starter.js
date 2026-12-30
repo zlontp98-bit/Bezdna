@@ -353,7 +353,7 @@ export class Starter {
     const anim = M.anims.find((a) => a.node === 'Pack_flap');
     const r = { id: sp.id, root, flap, anim, t: 0, opening: false, x: p.x, y: p.y, z: p.z };
     // рюкзак (справа от скелета) — точка, к которой подходим
-    const bp = new THREE.Vector3(0.5, 0.25, 0.04).applyMatrix4(root.matrixWorld); r.bx = bp.x; r.bz = bp.z;
+    const bp = new THREE.Vector3(0.5, 0.25, 0.04).applyMatrix4(root.matrixWorld); r.bx = bp.x; r.by = bp.y + 0.2; r.bz = bp.z;
     const st = this.S.rem[sp.id];
     if (st?.opened) { r.opened = true; this.setFlap(r, 1); }
     // огонёк фонаря у скелета: тусклый тёплый свет
