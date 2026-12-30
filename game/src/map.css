@@ -71,3 +71,8 @@
 /* шаги противников рядом: значок следов на компасе (footsteps.js) */
 #compass .cStep { top:24px !important; width:24px; height:24px; display:grid; place-items:center; border-radius:50%;
   background:#c0392bcc; box-shadow:0 1px 4px #0008; }
+/* рисунки в метках: по размеру кружка */
+#mapView .mIc img { display:block; width:24px; height:24px; margin:auto; }
+#mapView .mapList i img { width:17px; height:17px; margin:0; }
+#compass .cMark i img { width:15px; height:15px; margin:0; }
+#compass .cEdge i img { width:12px; height:12px; }

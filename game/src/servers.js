@@ -1,6 +1,7 @@
 // Серверы с ботами. Каждый живёт на телефоне в своём сохранении; «Мой мир» — обычная игра, её ничто не трогает.
 // Чтобы сменить мир, игра перезапускается: мир строится заново уже из нужного сохранения.
 import { CLAN, clanCast } from './bots/clan.js';
+import { withIcons } from './inventory.js';
 const DAY = 86400000;
 const names = [
   ['kremen', 'Кремень', 0x4aa3ff], ['moh', 'Мох', 0x7ed957], ['ugolek', 'Уголёк', 0xffb03a], ['rys', 'Рысь', 0xff7a9c], ['shishka', 'Шишка', 0xb58bff],
@@ -85,7 +86,8 @@ export class ServerList {
       dot.style.background = '#' + c.color.toString(16).padStart(6, '0');
       // на своём сервере видно, кто чем занят и сколько накопил
       const now = s === this.now ? this.live(c.id) : null;
-      li.append(dot, document.createTextNode((now?.name || (c.clan ? `[${c.clan}] ` : '') + c.name) + ' · бот'), el('small', '', now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name));
+      const small = el('small'); small.innerHTML = withIcons(now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name);
+      li.append(dot, document.createTextNode((now?.name || (c.clan ? `[${c.clan}] ` : '') + c.name) + ' · бот'), small);
       if (now) li.className = 'live';
       list.append(li);
     }
@@ -95,7 +97,7 @@ export class ServerList {
     let note = null;
     if (log) {
       const cases = [...log.list.values()].reduce((n, e) => n + e.n, 0);
-      note = el('button', 'srvLog', '📋 Скопировать журнал ботов · ' + cases);
+      note = el('button', 'srvLog'); note.innerHTML = withIcons('📋 Скопировать журнал ботов · ' + cases);
       note.title = 'Где боты застревали, срывались и стояли без дела';
       note.addEventListener('click', async () => { note.textContent = (await copyText(log.text('сервер «' + s.name + '»'))) ? 'Скопировано, вставь в чат' : 'Не вышло скопировать'; });
     }

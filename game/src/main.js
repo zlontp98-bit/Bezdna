@@ -480,7 +480,7 @@ let zoneName = '', zoneT = 0;
 function updateHud(dt) {
   const y = player.pos.y;
   setCls('lift', 'show', !lift.fixed && y < -40 && !expedition.inside && !expedition.valley);   // подъёмник работает — кнопки нет, «Застрял» в меню
-  setText('lift','⬆ Наверх');
+  setText('lift','↑ Наверх');
   const busy = !!(player.web || player.ride || player.climbing || player.mantle);
   if (el('held').hidden !== busy) el('held').hidden = busy;
   setCls('grab', 'on', !!player.ride || player.climbing);
@@ -508,8 +508,8 @@ function updateHud(dt) {
   const drop = creative.on || falling ? 0 : player.dropped, plunge = drop > CATCH.max ? 'Слишком быстро: руки не удержат' : player.loose && player.canGrab ? 'Жми «Хват»!' : '';
   const text = player.loose && player.canGrab && plunge ? plunge : wing ? (wing === 'open' ? 'Прыжок — раскрыть планер' : player.gliding.t < 6 ? 'Бег — быстрее вниз · прыжок — сложить' : '') : plunge ? plunge : !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : !act && !creative.on && fishing.up ? 'Подойди к воде и смотри на неё' : '');
   if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
-  setText('contextHint', text);
-  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '🗝️', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', push: '✋', raid: '💥', bomb: '💣', shoot: ITEMS[arms.id || (zapper.up ? 'zapper' : 'crossbow')].icon, look: '🔭', fish: '🎣' }[act]);
+  setIcon('contextHint', text);
+  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '📦', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', push: '✋', raid: '💥', bomb: '💣', shoot: ITEMS[arms.id || (zapper.up ? 'zapper' : 'crossbow')].icon, look: '🔭', fish: '🎣' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
   { const off = !pack || creative.on; if (el('packGuide').hidden !== off) el('packGuide').hidden = off; }
@@ -559,7 +559,7 @@ function showTalk(src) {
   talkOpen = src;
   setCls('talk', 'show', true);
   setCls('talkActs', 'two', d.acts.length > 3); // четыре кнопки — в два столбца, чтобы все были видны
-  setText('talkName', d.name); setText('talkText', d.text);
+  setIcon('talkName', d.name); setIcon('talkText', d.text);
   const pr = $('talkProg');
   if (pr.hidden !== (d.prog === undefined)) pr.hidden = d.prog === undefined;
   if (d.prog !== undefined) setCss('talkProgFill', 'width', Math.round(d.prog * 100) + '%');
@@ -690,7 +690,7 @@ onTap($('craftBtn'), () => toggleCraft()); // срабатывает и втор
 let toastT = 0;
 function toast(text) {
   if (text[0] === '+') sfx('get'); // добыча попала в инвентарь
-  $('toast').innerHTML = withIcons(text); // эмодзи предметов — рисунками из инвентаря
+  $('toast').innerHTML = withIcons(text); // эмодзи — рисунками игры
   $('toast').classList.add('show');
   clearTimeout(toastT);
   toastT = setTimeout(() => $('toast').classList.remove('show'), 1800);
@@ -1721,9 +1721,9 @@ function rosterHtml(el) {
 function paintCoop() {
   const n = coop.count, on = coop.role !== 'solo' && n > 1;
   $('coopPill').hidden = !on;
-  if (on) $('coopPill').textContent = '👥 ' + n;
+  if (on) $('coopPill').innerHTML = withIcons('👥 ' + n);
   if (coop.role === 'host') { rosterHtml($('coopRoster')); $('coopPvp').checked = coop.pvp; }
-  if (coop.role === 'guest') { rosterHtml($('coopRoster2')); $('coopPvpText').textContent = coop.pvp ? '⚔️ Драки между игроками включены' : '🕊️ Драки между игроками выключены'; }
+  if (coop.role === 'guest') { rosterHtml($('coopRoster2')); $('coopPvpText').innerHTML = withIcons(coop.pvp ? '⚔️ Драки между игроками включены' : '🕊️ Драки между игроками выключены'); }
 }
 let foundKey = '';
 function paintFound() {

@@ -154,7 +154,7 @@ export class Base {
         this.toast(Object.keys(got).length ? `Забрано: ${costText(got)}` : '⛔ Рюкзак полон');
       }
       if (mine && ev.type === 'bPlaced') sfx('build', 0.8);
-      if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`⬆ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
+      if (mine && ev.type === 'bChanged' && ev.cost && old && ev.piece.g > old.g) { sfx(ev.piece.g > 1 ? 'mine' : 'chop'); this.toast(`↑ ${B.TIERS[ev.piece.g].name}: ${B.PIECES[ev.piece.t].name.toLowerCase()}`); }
       if (mine && !swung && ev.type === 'bChanged' && old && old.door && ev.piece.door && old.door.open !== ev.piece.door.open) sfx(ev.piece.door.open ? 'doorOpen' : 'doorClose', .76);
     }
     if (ev.type === 'bRemoved') {
@@ -597,11 +597,11 @@ export class Base {
     if (!this.zone(p.x,p.z,p.y) && p.t !== 'heart') for (const g of [B.STONE, B.METAL]) if (p.g < g) { const c = B.cost(p.t, g); rows.push({ cls: 'up', html: `${g === B.STONE ? 'В камень' : 'В железо'} · ${costHtml(c)}`, can: priv && this.canPay(c), run: () => this.world.send({ type: 'bUpgrade', id: p.id, g }) }); }
     const rf = B.refund(p), fall = B.collapseAfter([...this.pieces.values()], [p.id]).length;
     rows.push({ cls: 'del', html: `Снести${Object.keys(rf).length ? ' · вернётся ' + costHtml(rf) : ''}${fall ? ` · рухнет ещё ${fall}` : ''}`, can: priv, run: () => this.world.send({ type: 'bDemolish', id: p.id }) });
-    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.rot ? '<br>🏚️ рушится от времени' : ''}${p.door ? `<br>${B.isGate(p) ? 'ворота' : 'дверь'} ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
+    const about = `<b>${B.PIECES[p.t].name}</b><br>${p.t === 'heart' ? 'центр лагеря' : B.TIERS[p.g].name} · прочность ${Math.ceil(B.partHp(p, 'body'))}/${B.partMax(p, 'body')}${p.rot ? `<br>${withIcons('🏚️')} рушится от времени` : ''}${p.door ? `<br>${B.isGate(p) ? 'ворота' : 'дверь'} ${Math.ceil(B.partHp(p, 'door'))}/${B.partMax(p, 'door')}` : ''} · опора ${Math.round((this.st.get(p.id) || 0) * 100)}%`;
     const sig = p.id + about + JSON.stringify(B.pack(p)) + rows.map((r) => r.html + r.can).join('|');
     if (sig === this.menuSig) return;
     this.menuSig = sig;
-    this.menuEl.innerHTML = `<div class="t">${about}${priv ? '' : '<br>🔒 Чужой лагерь: ты не записан в Сердце'}</div>`;
+    this.menuEl.innerHTML = `<div class="t">${about}${priv ? '' : `<br>${withIcons('🔒')} Чужой лагерь: ты не записан в Сердце`}</div>`;
     for (const r of rows) {
       const b = document.createElement('button'); b.className = r.cls; b.innerHTML = r.html; b.disabled = !r.can;
       b.addEventListener('click', () => { r.run(); this.menuSig = 'x'; });
