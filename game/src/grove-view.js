@@ -20,6 +20,8 @@ const lit = rgb(0xffe399);
 // Оттенки коры великанов: те же, что у лесных деревьев, с холодной тенью в складках.
 const wood = rgb(0xa67852),
   shade = rgb(0x4d3a4e);
+// Та же мрачная кора вдалеке, где рисунка уже не видно.
+const dusk = rgb(0x54433c);
 const BARK = 1,
   VINE = 2,
   LEAF = 3,
@@ -51,9 +53,12 @@ function groveMaterial() {
         }
         vec3 c = tint.rgb;
         if (kind == 4.) c *= 1.12 + .08*sin(w.z+2.6*uTime);
+        float sapLight = .45+.75*dot(c,vec3(.4));
+        // Кора великанов мрачная: почти без жёлтого, тёмная и холодная. До дымки, чтобы даль не чернела.
+        if (kind > 5.5) c = mix(vec3(dot(c,vec3(.3,.59,.11))),c,.5)*vec3(.62,.56,.57);
         vC = applyFog(c,w);
         // Цвет сока под той же дымкой, что и кора рядом.
-        vSap = mix(vec3(.46,.15,.72)*(.45+.75*dot(c,vec3(.4))),vC,1.-exp(-.0036*length(eye)));
+        vSap = mix(vec3(.27,.07,.42)*sapLight,vC,1.-exp(-.0036*length(eye)));
         gl_Position = projectionMatrix * (viewMatrix * vec4(w,1.));
       }`,
     fragmentShader: `
@@ -560,10 +565,10 @@ function distantTree(tree, material, ico, leaves) {
     axis.push(new V(c.x, tree.y + h, c.z));
     radii.push(c.r);
   }
-  shape.tube(axis, radii, oak, 12);
+  shape.tube(axis, radii, dusk, 12);
   for (const b of [...tree.arms, ...tree.forks]) {
     const path = [0, 0.16, 0.42, 0.71, 1].map((t) => new V(...branchPoint(b, t, 0, -1)));
-    shape.tube(path, [2.8, 2.4, 2.1, 1.55, 0.72], oak, 5);
+    shape.tube(path, [2.8, 2.4, 2.1, 1.55, 0.72], dusk, 5);
   }
   for (const { pos, size, c, angle } of leaves) {
     const color = rgb(c).multiplyScalar(0.48);
