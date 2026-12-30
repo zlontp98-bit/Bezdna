@@ -325,6 +325,7 @@
 <link rel="stylesheet" href="./src/coop.css">
 <link rel="stylesheet" href="./src/map.css">
 <link rel="stylesheet" href="./src/servers.css">
+<link rel="stylesheet" href="./src/perf.css">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -332,6 +333,8 @@
 <div id="fade"></div>
 
 <div id="probeShade" hidden>Проверяем видеокарту…<br>Это займёт несколько секунд</div>
+<div id="benchBar"><span id="benchText"></span><button id="benchStop">Остановить</button></div>
+<dialog id="benchDialog" aria-labelledby="benchTitle"><h2 id="benchTitle"></h2><p id="benchNote"></p><div id="benchRows"></div><footer><button id="benchCopy"></button><button id="benchClose">Закрыть</button></footer></dialog>
 <div id="hud">
   <div id="scope" aria-hidden="true"></div>
   <div id="depthBox" class="glass">
@@ -350,6 +353,7 @@
   <div id="peerNames" aria-hidden="true"></div>
   <div id="coopPill" class="glass" hidden></div>
   <div id="fps" class="hide"></div>
+  <div id="perf" hidden></div>
   <button id="panelShade" aria-label="Закрыть настройки" hidden></button>
   <section hidden id="panel" aria-labelledby="panelTitle">
     <header class="panelHead"><h2 id="panelTitle">Настройки</h2><button id="panelClose" aria-label="Закрыть настройки">×</button></header>
@@ -366,6 +370,8 @@
         <div class="seg"><button data-veg="near">Близко</button><button data-veg="mid">Средне</button><button data-veg="far">Далеко</button></div>
       </fieldset>
       <button id="showfps" class="settingLine" aria-pressed="false"><span>Счётчик FPS</span><span class="switchTrack" aria-hidden="true"></span></button>
+      <button id="showperf" class="settingLine" aria-pressed="false"><span>Панель скорости</span><span class="switchTrack" aria-hidden="true"></span></button>
+      <button id="benchRun" class="settingLine"><span>Замерить скорость (45 секунд)</span></button>
       <button class="settingLine lagCopy"><span>Скопировать журнал лагов</span><strong></strong></button>
       <button id="lagProbe" class="settingLine"><span>Проверить, что тормозит здесь</span></button>
       <button id="lagClear" class="settingLine"><span>Начать журнал лагов заново</span></button>
