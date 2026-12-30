@@ -53,3 +53,23 @@ test('Дверь открыли: меняется только её полотн
   assert.equal(swing(true), open); assert.equal(swing(false), shut); assert.equal(D.looks.length, 2);
   b.pieces.delete('d'); b.stain(d); settle(b); assert.equal(b.doors.size, 0);
 });
+
+// В игре сборка идёт по несколько миллисекунд за кадр, а клан в это время строит и ломает дальше
+test('Сборка по частям: дом меняется на ходу, а в итоге тот же, что собранный заново', () => {
+  let R = 11;
+  const rnd = () => (R = (R * 16807) % 2147483647) / 2147483647, pick = (l) => l[Math.floor(rnd() * l.length)];
+  const all = house(5);
+  for (let i = 0; i < 5; i++) all.push({ id: 'r' + i, t: 'roof', g: 1, x: i * 3, y: 4, z: 0, r: 0, by }, { id: 'f' + i, t: 'floor', g: 1, x: i * 3, y: 4, z: 6, r: 0, by }, { id: 'v' + i, t: 'wall', g: 1, x: 1.5 + i * 3, y: 1, z: 3, r: Math.PI / 2, by });
+  all.push({ id: 'd', t: 'doorway', g: 1, x: 3, y: 1, z: 4.5, r: 0, by, door: { open: false } });
+  const b = make(structuredClone(all)); b.rebuild();
+  for (let k = 0; k < 60; k++) {
+    const p = pick(all), was = b.pieces.get(p.id);
+    if (was && rnd() < 0.4) { b.stain(was); b.pieces.delete(p.id); b.geo.delete(p.id); }
+    else { const q = { ...p, g: 1 + Math.floor(rnd() * 3) }; b.pieces.set(p.id, q); b.stain(q); }
+    for (let i = 0; i < 3; i++) if (b.job || b.dirtyOf.size) b.work(0);   // 0 мс — по одной детали за кадр
+  }
+  let n = 0; while (b.job || b.dirtyOf.size) { b.work(0); assert.ok(++n < 5000); }
+  const f = make([...b.pieces.values()]); f.rebuild();
+  const flat = (x) => look(x).map(([k, a]) => [k, a.map((l) => l.length), a[0].reduce((s, v) => s + v, 0).toFixed(1), a[2].reduce((s, v) => s + v, 0).toFixed(1)]);
+  assert.deepEqual(flat(b), flat(f));
+});
