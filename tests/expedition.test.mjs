@@ -127,7 +127,7 @@ test('Рецепты доступны, расходники складывают
 test('Долина. Высота фундамента, запрет на дороге, у центра и на верхнем лугу, проверка края детали', () => {
   const scene = new T.Scene();
   buildUnderworld(scene);
-  const pieces = scene.getObjectByName('underworld').children.filter((m) => m.geometry?.index);
+  const pieces = scene.getObjectByName('underworld').children.filter((m) => ['floor', 'ceil'].includes(m.userData.kind));
   assert.ok(pieces.length > 2);
   for (const { geometry: g } of pieces) {
     const p = g.attributes.position;

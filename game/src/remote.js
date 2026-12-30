@@ -18,6 +18,7 @@ function lerpAngle(a, b, k) {
   return a + d * k;
 }
 
+const _m = new THREE.Matrix4(), _i = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(new THREE.Vector3(), 4);
 export class RemotePlayers {
   // fx — следы ударов и вспышки попаданий (strike-fx.js)
   constructor(scene, labelsEl, fx = null) {
@@ -56,6 +57,12 @@ export class RemotePlayers {
   }
 
   // peers — Coop.peers; me — где наш герой; inside — мы сами в экспедиции (там отдельное место)
+  // Кто за спиной или сбоку от кадра, того не рисуем: модель из десятка сеток с вещью в руке — самое тяжёлое в толпе.
+  // Зовётся прямо перед рисованием, когда камера уже встала на место. Радиус с запасом на планер и копьё
+  cull(camera) {
+    _m.multiplyMatrices(camera.projectionMatrix, _i.copy(camera.matrixWorld).invert()); _f.setFromProjectionMatrix(_m);
+    for (const r of this.list.values()) if (r.cur && r.m.root.visible) { const c = r.cur; _s.center.set(c[0], c[1] + 1, c[2]); if (!_f.intersectsSphere(_s)) r.m.root.visible = false; }
+  }
   update(dt, peers, camera, me, inside) {
     for (const id of [...this.list.keys()]) if (!peers.has(id)) this.drop(id);
     const k = Math.min(1, dt * 12), W = innerWidth, H = innerHeight;

@@ -13,7 +13,9 @@ test('Горы долины разрезаны: ни один кусок не з
   const rock = data.parts.filter((p) => p.kind === 'rock');
   assert.ok(rock.length > 12 && rock.length <= 36, 'кусков ' + rock.length);
   for (const p of rock) assert.ok(p.radius < 260, 'радиус ' + p.radius);
-  assert.ok(rock.reduce((s, p) => s + p.attrs.position.length / 9, 0) > 200000);
+  assert.ok(rock.reduce((s, p) => s + p.index.length / 3, 0) > 200000);
+  const V = rock.reduce((s, p) => s + p.attrs.position.length / 3, 0), I = rock.reduce((s, p) => s + p.index.length, 0);
+  assert.ok(V < I / 3.5, `общие вершины считаются один раз: ${V} из ${I}`);
 });
 test('Пол долины берётся из долины, рельеф большого мира для него не считается', () => {
   let asked = 0;

@@ -70,7 +70,7 @@ export function pieceSolids(p, ground) {
 const costText = (c) => Object.keys(c).map((id) => `${ITEMS[id].icon} ${c[id]}`).join(' ');
 
 const GATE_S = 1.3; // за сколько секунд поднимаются ворота
-const CHUNK = 9, DOORS = '|двери', CLAN_ID = 'bot:clan';
+const CHUNK = 9, CLAN_ID = 'bot:clan';
 // две сетки детали выглядят одинаково
 const sameArr = (a, b) => { if (a === b) return true; if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 const sameParts = (a, b) => a.length === b.length && a.every((g, i) => ['position', 'normal', 'color', 'aFx', 'uv'].every((k) => sameArr(g.attributes[k]?.array, b[i].attributes[k]?.array)));
@@ -78,7 +78,7 @@ const HIT_AT = SWING * 0.42; // удар приходится на середи�
 export class Base {
   constructor({ scene, world, player, inv, toast, store, hud }) {
     this.scene = scene; this.world = world; this.player = player; this.inv = inv; this.toast = toast; this.store = store;
-    this.pieces = new Map(); this.solids = new Map(); this.geo = new Map(); this.gates = new Map();
+    this.pieces = new Map(); this.solids = new Map(); this.geo = new Map(); this.gates = new Map(); this.doors = new Map();
     this.dirty = true; this.dirtyOf = new Set(); this.stOld = true;
     this.zone = residence;
     this.loadedValley = UW.ready;
@@ -135,7 +135,10 @@ export class Base {
       this.addSolids(ev.piece);
       // ворота едут сами: остальной дом от этого не меняется
       const swung = old && B.isGate(old) && B.isGate(ev.piece) && old.door.open !== ev.piece.door.open;
-      if (!swung) this.stain(ev.piece);
+      // дверь открыли или закрыли: соседние детали от этого не меняются
+      const door = old?.door && ev.piece.door && !old.door.lock === !ev.piece.door.lock && old.g === ev.piece.g && !ev.broke && !ev.repaired && old.door.open !== ev.piece.door.open;
+      if (!swung && door) this.dirtyOf.add(this.owner(ev.piece));
+      else if (!swung) this.stain(ev.piece);
       else if (this.close(ev.piece)) sfx('gate', mine ? 0.8 : 0.4);
       if (ev.broke) {
         if (this.close(ev.piece)) sfx('barrelBreak');
@@ -258,8 +261,7 @@ export class Base {
     // за кадр — один кусок, свой дом первым: несколько больших сеток, отданных видеокарте разом, давали рывок
     const owners = this.dirty ? null : new Set([this.dirtyOf.has('') ? '' : this.dirtyOf.values().next().value]);
     if (owners) for (const by of owners) this.dirtyOf.delete(by); else { this.dirty = false; this.dirtyOf.clear(); this.stOld = true; }
-    // полотна дверей лежат в отдельной сетке (DOORS): открыл бот дверь — меняется она, а не весь кусок дома
-    const groups = new Map(owners ? [...owners].flatMap((by) => [[by, []], [by + DOORS, []]]) : [...this.meshes.keys()].map((by) => [by, []]));
+    const groups = new Map(owners ? [...owners].map((by) => [by, []]) : [...this.meshes.keys()].map((by) => [by, []]));
     const all = [...this.pieces.values()];
     for (const p of all) {
       const by = this.owner(p);
@@ -274,8 +276,10 @@ export class Base {
         const was = c, keep = (k, list) => (was && sameParts(was[k], list) ? was[k] : list);   // сосед сменился, а вид прежний
         c = { key, walls: keep('walls', parts.filter((g) => !g.leaf)), leaf: keep('leaf', parts.filter((g) => g.leaf)) }; this.geo.set(p.id, c);
       }
-      for (const [k, list] of [[by, c.walls], [by + DOORS, c.leaf]]) if (list.length) (groups.get(k) || groups.set(k, []).get(k)).push(...list);
+      if (c.walls.length) (groups.get(by) || groups.set(by, []).get(by)).push(...c.walls);
+      if (c.leaf.length) this.hang(p.id, c.leaf); else this.unhang(p.id);
     }
+    for (const id of this.doors.keys()) if (!this.pieces.has(id)) this.unhang(id);
     for (const [by, parts] of groups) {
       let m = this.meshes.get(by);
       if (!m) {
@@ -292,6 +296,23 @@ export class Base {
       m.visible = parts.length > 0;
       if (parts.length) this.onMesh?.(m.geometry.attributes.position.count);
     }
+  }
+  // Полотно двери или крышка люка — своя сетка. Открытое и закрытое положение запоминаем: двери у ботов хлопают
+  // каждые пару секунд, и видеокарта получает каждое положение один раз, а не при каждом хлопке
+  hang(id, leaf) {
+    let D = this.doors.get(id);
+    if (!D) { D = { mesh: new THREE.Mesh(new THREE.BufferGeometry(), this.mesh.material), looks: [] }; D.mesh.layers.mask = this.mesh.layers.mask; this.scene.add(D.mesh); this.doors.set(id, D); }
+    let L = D.looks.find((q) => sameParts(q.leaf, leaf));
+    if (!L) {
+      L = { leaf, geo: merge(leaf, true) }; L.geo.computeBoundingSphere(); D.looks.push(L);
+      if (D.looks.length > 3) D.looks.splice(D.looks.findIndex((q) => q !== L && q.geo !== D.mesh.geometry), 1)[0].geo.dispose();
+    }
+    D.mesh.geometry = L.geo;
+  }
+  unhang(id) {
+    const D = this.doors.get(id);
+    if (!D) return;
+    this.scene.remove(D.mesh); for (const L of D.looks) L.geo.dispose(); this.doors.delete(id);
   }
   // Полотна железных ворот: у каждых своя сетка, она ездит вверх и вниз, а дом не пересобирается
   moveGates(dt) {

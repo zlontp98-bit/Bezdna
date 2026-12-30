@@ -1119,7 +1119,7 @@ async function runProbe() {
     'скалы и земля': () => root('underworld'),
     'роща': () => travelers.children.filter((o) => o.name === 'Роща у луча'),
     'трава': () => scene.children.filter((o) => o.material?.defines?.VALLEY || o.material?.defines?.FLOWER),
-    'дома': () => [...base.meshes.values(), ...[...base.gates.values()].map((G) => G.mesh)],
+    'дома': () => [...base.meshes.values(), ...[...base.gates.values(), ...base.doors.values()].map((G) => G.mesh)],
     'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
     'герой': () => [player.m.root],
     'огонь': () => [fires.mesh, fires.halo],
@@ -1356,6 +1356,7 @@ function frame(now) {
   if (bots) fishing.drawOthers(expedition.inside ? [] : bots.floats(botsView.list, camera.position), camera);
   lag.mark('подготовка мира');
   renderer.info.reset(); // общая статистика мира и рук
+  camera.updateMatrixWorld(); remote?.cull(camera); if (bots) botsView.cull(camera);
   renderer.render(scene, camera);
   hands.render(renderer, camera);
   (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => lag.drew(at, ms))).frame();
