@@ -65,14 +65,14 @@ export class Temple {
       if (!(s.bits & (1 << i)) && by(seal, 2.65)) return (this.target = { bit: 1 << i, icon: '✦', hint: 'Зажечь печать' });
     if (s.bits !== 3 && by(VAULT.door, 3)) return (this.target = { icon: '🔒', hint: this.guide });
     if (s.bits === 3 && !s.ready && by(VAULT.chest, 2.6))
-      return (this.target = { chest: true, at: spot(VAULT.chest), icon: '🎁', hint: s.left ? 'Забрать остаток' : 'Открыть сундук' });
+      return (this.target = { chest: true, at: spot(VAULT.chest), icon: '📦', hint: s.left ? 'Забрать остаток' : 'Открыть сундук' });
     for (const { id, door, chest } of SECRETS) {
       const r = s.rooms[id];
       if (!r && by(door, 2.4)) {
         const key = !!this.exp.inv?.has('temple_key');
         return (this.target = { room: id, key, at: spot(door), icon: key ? '🗝️' : '🔒', hint: this.exp.inv?.free ? 'Открыть' : key ? 'Открыть ключом' : 'Нужен ключ храма · Ищи в бочках' });
       }
-      if (r && !r.ready && by(chest, 2.6)) return (this.target = { room: id, chest: true, at: spot(chest), icon: '🎁', hint: 'Открыть тайный сундук' });
+      if (r && !r.ready && by(chest, 2.6)) return (this.target = { room: id, chest: true, at: spot(chest), icon: '📦', hint: 'Открыть тайный сундук' });
     }
   }
   // Забрать содержимое. Что не влезло, остаётся в сундуке.

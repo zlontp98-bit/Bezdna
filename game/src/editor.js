@@ -103,7 +103,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
   btn('−2', () => nudge(-2), hg); btn('−0.5', () => nudge(-0.5), hg); btn('+0.5', () => nudge(0.5), hg); btn('+2', () => nudge(2), hg);
   el('h4', { textContent: 'Раскладка' }, panel);
   const sg = el('div', { className: 'g' }, panel);
-  const lightBtn = btn('☀ Светлее', () => setLight(!lit), sg);
+  const lightBtn = btn('Светлее', () => setLight(!lit), sg);
   btn('К полю', () => { const e = STONEAPI.entry(); player.pos.set(e[0], e[1] + 3, e[2]); }, sg);
   btn('Сохранить', () => { save(true); }, sg);
   // код карты — чтобы перенести её на другой телефон: скопировать, отправить себе (почта, заметки, файл), вставить там
@@ -135,7 +135,7 @@ export function initCreative({ scene, camera, player, input, hud, onToggle }) {
   sure('Вернуть прошлую', () => { const n = STONEAPI.restoreBackup(); undo.length = 0; select(null); toast(n ? 'Вернули прошлую карту: глыб ' + n : 'Запасной карты нет'); refreshUI(); });
   btn('Выйти', () => toggle(false), dg);
 
-  btn('📌 Поставить', place, bar, 'pri'); btn('👆 Выбрать', pickSel, bar); btn('⤴ Сюда', moveSel, bar); btn('🗑 Убрать', removeSel, bar); btn('↩', doUndo, bar);
+  btn('Поставить', place, bar, 'pri'); btn('Выбрать', pickSel, bar); btn('Сюда', moveSel, bar); btn('Убрать', removeSel, bar); btn('Отменить', doUndo, bar);
   const msg = el('div', { className: 'glass', style: 'position:absolute;bottom:64px;left:50%;transform:translateX(-50%);padding:8px 14px;border-radius:12px;font-size:13px;display:none;z-index:6' }, hud);
   let msgT = 0;
   function toast(t) { msg.textContent = t; msg.style.display = 'block'; clearTimeout(msgT); msgT = setTimeout(() => { msg.style.display = 'none'; }, 2200); }

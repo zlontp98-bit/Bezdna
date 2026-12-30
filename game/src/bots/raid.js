@@ -201,7 +201,7 @@ export const Raids = {
       }
       // дерево сперва поджигает: пока горит, ждёт в стороне, остальное дорубит
       if (b.inv.molotov > 0 && barrier(w, b.home.id) > 40) {
-        if (R.me && !R.lit) { R.lit = true; this.say(`🔥 ${b.name} поджигает твой дом!`); }
+        if (R.me && !R.lit) { R.lit = true; this.say(`⚠️ ${b.name} поджигает твой дом!`); }
         yield* this.torch(b, w, from[1], dx, dz);
         told = false;
         continue;
