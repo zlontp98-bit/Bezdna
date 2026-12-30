@@ -1230,6 +1230,9 @@ function benchView(pose, now) {
   for (const v of [remote, botsView]) if (v) for (const q of v.list.values()) q.m.root.visible = false;
   for (const m of beastMeshes()) m.visible = false;   // звери бродят где хотят: с ними каждый замер был бы другим
   prepareWorld(now, 0, true, camera.position);
+  // обычно дальность деревьев-великанов и гнёзд считается от героя: в замере — от камеры, иначе цифры зависели бы от того, где он стоит
+  if (expedition.valley) { expedition.canopy?.updateRange(camera.position); expedition.nests?.(camera.position, true, Date.now()); }
+  lift.draw(0, camera.position);
   renderer.info.reset(); camera.updateMatrixWorld();
 }
 function benchFrame(now, gap) {
