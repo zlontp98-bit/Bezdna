@@ -53,3 +53,12 @@ test('Закреплённый бег: дотянул джойстик до за
   drag(150, 155); ui.crouchEl.on.pointerdown(ev('pointerdown', 0, 0));
   assert.deepEqual([input.auto, input.crouch], [false, true]);
 });
+
+test('Значок шагов горит всё время, пока бот идёт рядом (бот двигается 30 раз в секунду, кадров 60)', () => {
+  const cam = { position: { x: 0, z: 0 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] } };
+  const f = new Footsteps(); let a = 0, x = 10, z = 0, shown = 0;   // ходит по кругу в 10 м, за стеной или нет — не важно
+  for (let i = 0; i < 600; i++) { if (i % 2 === 0) { a += 0.3 / 30; x = 10 * Math.cos(a); z = 10 * Math.sin(a); } f.update(1 / 60, [{ id: 'b', x, y: 0, z }], { x: 0, y: 0, z: 0 }, cam, true); if (i >= 120 && f.heard.length) shown++; }
+  assert.equal(shown, 480, 'после первых двух секунд значок не гаснет ни на кадр');
+  for (let i = 0; i < 120; i++) f.update(1 / 60, [{ id: 'b', x, y: 0, z }], { x: 0, y: 0, z: 0 }, cam, true);
+  assert.equal(f.heard.length, 0, 'встал — через 2 с значок погас');
+});
