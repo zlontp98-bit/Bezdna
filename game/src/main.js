@@ -72,6 +72,7 @@ import { FrameWeight } from './frame-weight.js';
 import { PerfPanel } from './perf-panel.js';
 import { Bench, BenchBook, compare, line } from './bench.js';
 import { FRAME_MAX } from './limits.js';
+import { InstanceCull } from './instance-cull.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { Shover } from './shove.js';
@@ -1156,7 +1157,7 @@ async function runProbe() {
   const draw = (mode) => {
     if (mode === 'quarter') renderer.setViewport(0, 0, size.x / 2, size.y / 2);
     if (mode === 'none') renderer.clear();
-    else { renderer.render(scene, camera); if (mode !== 'nohands') hands.render(renderer, camera); }
+    else { drawScene(); if (mode !== 'nohands') hands.render(renderer, camera); }
     if (mode === 'quarter') renderer.setViewport(0, 0, size.x, size.y);
   };
   try {
@@ -1179,7 +1180,7 @@ function kindOf(o) {
 }
 // Мир и руки от первого лица. Когда включена панель или идёт замер, дважды в секунду заодно считаем вершины
 function paint(ms = 0) {
-  const draw = () => { renderer.render(scene, camera); if (!bench) hands.render(renderer, camera); };
+  const draw = () => { drawScene(); if (!bench) hands.render(renderer, camera); };
   if ((!(perf.on || bench) && ms) || (weighT += ms) < 500) return draw();
   weighT = 0; kindRoots = new Map();
   const parts = sceneParts();
@@ -1270,6 +1271,13 @@ $('benchRun').addEventListener('click', startBench);
 $('benchStop').addEventListener('click', () => stopBench('Замер остановлен'));
 $('benchClose').addEventListener('click', () => $('benchDialog').close());
 addEventListener('visibilitychange', () => { if (document.hidden) stopBench('Замер прерван: игру свернули'); });
+// Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
+let packs = null;
+function drawScene() {
+  (packs ||= new InstanceCull(scene)).before(camera);
+  renderer.render(scene, camera);
+  packs.after();
+}
 
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
