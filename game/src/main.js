@@ -68,6 +68,10 @@ import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServ
 import { UpdateNotice } from './updated.js';
 import { LagLog, DRAW } from './lag-log.js';
 import { GpuWatch, probe, probeText } from './gpu-probe.js';
+import { FrameWeight } from './frame-weight.js';
+import { PerfPanel } from './perf-panel.js';
+import { Bench, BenchBook, compare, line } from './bench.js';
+import { FRAME_MAX } from './limits.js';
 import { InstanceCull } from './instance-cull.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
@@ -230,6 +234,9 @@ function loadStep(pct, text) {
   return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 }
 
+// Подписываем всё, что появилось в сцене с прошлого раза: по этим именам панель скорости говорит, что тяжелее
+function tag(part) { for (const p of [scene, travelers]) for (const o of p.children) if (o !== travelers) o.userData.part ||= part; }
+
 // Мир строится по шагам, между ними обновляется полоса загрузки
 async function build() {
   const t0 = performance.now();
@@ -252,15 +259,18 @@ async function build() {
   buildDescent(scene);
   buildTunnels(scene);         // два больших туннеля из шахты у дна: арка в стене, ход полого вниз, глыбы по стенам
   await loadStep(44, 'Роем пещеру…');
+  tag('горы и провал');
   const background = startDepths(scene);
   const underFrom = scene.children.length;
   console.log('> пещера', JSON.stringify(buildMines(scene, background)));   // пещера после озера: план сразу, поле и сетка — понемногу каждый кадр (caveTick)
   const underObjs = scene.children.slice(underFrom);
+  tag('пещера');
   setUwSpace(uwSpace, lakeLevel);
   initOuter(scene);
   // путь воды — до растений: над водопадом и на пути ручья по дну не растут деревья и грибы
   planWater({ waterDebris, clearShaftDebris, clearWallStones });
   await loadStep(48, 'Сажаем лес…');
+  tag('горы и провал');
   const flora = buildFlora(scene);
   // глубина: кристаллы, грибы и руда на глыбах ниже −75 м (по глыбам загруженной карты)
   { const t0 = performance.now(); deepPlan = planDeep(flora.boulders, buildMines.world);   // + кристаллы в большой пещере (по её полю)
@@ -272,8 +282,10 @@ async function build() {
     const hills = buildIron(scene, planIronHills(flora.trees), flora.geos.iron, flora.rockGeo, propMaterial(), 400);
     underObjs.push(...cave.meshes);
     flora.boulders.push(...cave.records, ...hills.records); }
+  tag('лес и камни');
   await loadStep(60, 'Разбиваем лагерь…');
   const camp = buildCamp(scene, flora.spawn);
+  tag('лагерь');
   await loadStep(66, 'Раскладываем тени…');
   bakeShadows(flora.blobs.concat(camp.blobs, ruins));
   await loadStep(84, 'Пускаем воду…');
@@ -282,8 +294,10 @@ async function build() {
   falls = buildWater(scene);
   buildMist(scene);
   buildShafts(scene);
+  tag('вода и небо');
   await loadStep(92, 'Растим траву…');
   grass = buildGrass(scene, isMobile ? 16000 : 30000, LITE);
+  tag('трава');
   motes = buildMotes(scene, 220);
   vines = buildVines(scene);   // лианы и корни с краёв глыб в шахте (украшение, без коллизий)
   buildBridges(scene);        // верёвочные мостики между соседними глыбами (по ним можно ходить)
@@ -337,8 +351,10 @@ async function build() {
   applyLook();
   // житель лагеря и дом, который он строит
   craft = new Crafting(inv, world, toast);
+  tag('украшения');
   town = new Settlement(scene, camp, player, inv, world, toast);
   town.craft = craft;
+  tag('лагерь');
   workshop = new Workshop($('workshop'), inv, world, player);
   picks = new Pickups(scene, 'pebble', flora.pebbles, flora.rockGeo, player, inv, world, toast);
   berries = new Pickups(scene, 'bush', flora.berryBushes, flora.berryGeo, player, inv, world, toast);
@@ -352,10 +368,12 @@ async function build() {
   deep.extraLights = [...TUN_LIGHTS, ...MINE_LIGHTS];   // огоньки в туннелях и шахтах
   jelly = new Jellies(scene, player, inv, world, toast);
   jelly.onSting = () => vitals.hurt(HP.sting, 'sting');
+  tag('лес и камни');
   // кристальные пауки: гнёзда, одиночки и засады на потолке в пещере после озера
   spiders = new Spiders({ scene, player, inv, world, toast, vitals, deep, bots: () => bots, nests: buildMines.world.plan.nests });
   // животные на лугу и в долине: мясо, кожа и кости (beasts.js)
   beasts = new Beasts({ scene, player, inv, world, toast, vitals, toss: tossItem, bots: () => bots, layer: VALLEY_LAYER });
+  tag('звери и пауки');
   // стартовые находки: рюкзаки у останков искателей у озера и в первых ходах, семь вещей и их действия
   starter = new Starter({ scene:travelers, player, inv, store, deep, hands, toast, quality: Q });
   // стройка как в Rust: молоток в руке, детали, улучшение до камня, Сердце лагеря (base.js, build/engine.js)
@@ -368,6 +386,7 @@ async function build() {
   survival = new Survival(inv, world);
   expedition.onValley = (grove) => {
     if (settleOnce(world, store)) toast('Скалы у луча изменились: дом в горах переставлен на ровное место рядом');
+    tag('вещи');
     const plan = plantValley({ scene, geos: flora.geos, grove, player, wood, mine, busy: [
     [LIFT.X, LIFT.Z, LIFT.RB + 3],
     ...[...expedition.nodes.filter((n) => n.patch), ...expedition.blossoms].map((n) => [n.pos[0], n.pos[2], 1.2]),
@@ -375,6 +394,7 @@ async function build() {
     ...ruinSites().map((s) => [s.x, s.z, 13]),
     ...survival.objects.filter((o) => o.kind !== 'drop').map((o) => [o.x, o.z, 3]),       // спальники и сундуки игрока
     ], covered: (o) => base.covers(o) });
+    tag('деревья и камни долины');
     wood.covered = mine.covered = (o) => base.covers(o);   // срубленное под домом не вырастает сквозь пол
     base.reground();
     const field = new Pickups(scene, 'cotton', plan.cotton, cottonShape, player, inv, world, toast);
@@ -389,8 +409,10 @@ async function build() {
   base.craft = craft; // дверь и решётку можно сделать у Сердца лагеря
   // карта как в Rust: вкладки уровней, свои метки и полоска-компас сверху (map.js)
   gameMap = new GameMap({ store, player, base, survival, hud: $('hud'), toast, expedition });
+  tag('вещи');
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
   lift = new Lift({ scene, player, inv, world, survival, campView, expedition, vitals, deep, toast });
+  tag('подъёмник');
   // арбалет: прицел на экране, болты летят вместе с подвижными объектами (crossbow.js)
   const crossEl = $('cross');
   bow = new Crossbow({
@@ -1104,10 +1126,26 @@ function lagButtons(probed) {
 }
 document.querySelectorAll('.lagCopy').forEach((b) => b.addEventListener('click', async () => {
   lag.save();
-  const ok = await copyText(lag.text(lagHead()));
+  const ok = await copyText(lag.text([...lagHead(), ...benchBook.text()]));
   b.firstElementChild.textContent = ok ? 'Скопировано, вставь в чат' : 'Не вышло скопировать';
 }));
 $('lagClear').addEventListener('click', () => { lag.clear(); lagButtons(); $('lagClear').firstElementChild.textContent = 'Журнал лагов очищен'; });
+
+// Крупные части мира: их по очереди прячет проверка видеокарты, и по ним же панель скорости раскладывает вершины
+const beastMeshes = () => beasts.list.flatMap((s) => (s.puppet ? [s.puppet.mesh, s.puppet.shadow] : []));
+function sceneParts() {
+  const root = (n) => scene.children.filter((o) => o.name === n);
+  return {
+    'скалы и земля': () => root('underworld'),
+    'роща': () => travelers.children.filter((o) => o.name === 'Роща у луча'),
+    'трава': () => scene.children.filter((o) => o.material?.defines?.VALLEY || o.material?.defines?.FLOWER),
+    'дома': () => [...base.meshes.values(), ...[...base.gates.values(), ...base.doors.values()].map((G) => G.mesh)],
+    'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
+    'герой': () => [player.m.root],
+    'звери': () => beastMeshes(),
+    'огонь': () => [fires.mesh, fires.halo],
+  };
+}
 
 // «Проверить, что тормозит здесь»: несколько секунд рисует этот же кадр без разных частей и пишет время видеокарты в журнал
 let probing = false;
@@ -1115,16 +1153,7 @@ async function runProbe() {
   if (probing || !running || lost || expedition.inside) return;
   const gl = renderer.getContext(), at = lagSpot(), b = $('lagProbe').firstElementChild, size = renderer.getSize(new THREE.Vector2());
   probing = true; $('probeShade').hidden = false;
-  const root = (n) => scene.children.filter((o) => o.name === n);
-  const parts = {
-    'скалы и земля': () => root('underworld'),
-    'роща': () => travelers.children.filter((o) => o.name === 'Роща у луча'),
-    'трава': () => scene.children.filter((o) => o.material?.defines?.VALLEY || o.material?.defines?.FLOWER),
-    'дома': () => [...base.meshes.values(), ...[...base.gates.values(), ...base.doors.values()].map((G) => G.mesh)],
-    'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
-    'герой': () => [player.m.root],
-    'огонь': () => [fires.mesh, fires.halo],
-  };
+  const parts = sceneParts();
   const draw = (mode) => {
     if (mode === 'quarter') renderer.setViewport(0, 0, size.x / 2, size.y / 2);
     if (mode === 'none') renderer.clear();
@@ -1143,6 +1172,105 @@ async function runProbe() {
 }
 $('lagProbe').addEventListener('click', runProbe);
 
+// ---- панель скорости и замер (perf-panel.js, bench.js) ----
+let weight = null, weighT = 0, weighed = null, kindRoots = new Map();
+function kindOf(o) {
+  for (; o; o = o.parent) { const k = kindRoots.get(o) || o.userData.part; if (k) return k; if (o === travelers) return 'вещи'; if (o === scene) return 'прочее'; }
+  return 'руки';
+}
+// Мир и руки от первого лица. Когда включена панель или идёт замер, дважды в секунду заодно считаем вершины
+function paint(ms = 0) {
+  const draw = () => { drawScene(); if (!bench) hands.render(renderer, camera); };
+  if ((!(perf.on || bench) && ms) || (weighT += ms) < 500) return draw();
+  weighT = 0; kindRoots = new Map();
+  const parts = sceneParts();
+  for (const k in parts) for (const o of parts[k]()) if (o) kindRoots.set(o, k);
+  weighed = (weight ||= new FrameWeight(renderer, kindOf)).count(draw);
+}
+const perf = new PerfPanel($('perf'), { weight: () => weighed, limit: FRAME_MAX });
+lag.onFrame = (gap, parts) => perf.frame(gap, parts);
+function showPerf(on) {
+  perf.show(on); weighed = null;
+  $('showperf').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('bezdna.perf', on ? '1' : ''); } catch (_) { /* не запомним */ }
+}
+$('showperf').addEventListener('click', () => showPerf(!perf.on));
+try { if (localStorage.getItem('bezdna.perf')) showPerf(true); } catch (_) { /* без панели */ }
+
+let bench = null, benchCode = 0, benchQ = null;
+const benchBook = new BenchBook(localStorage);
+function startBench() {
+  if (bench || probing || !running || lost || falling || vitals.dead) return;
+  const p = player.pos, at = expedition.inside ? '' : levelOf(p.x, p.y, p.z);
+  setPanelOpen(false);
+  if (coop.role !== 'solo') return toast('Замер ставит игру на паузу, поэтому работает, только когда играешь один');
+  if (at === 'vall' ? !expedition.valley : at !== 'surf' || p.y < -30) return toast('Замер работает в долине луча и наверху, у лагеря');
+  input.release(); input.setAuto(false);
+  // чёткость и трава на время замера всегда одинаковые, иначе сравнивать нечего
+  benchQ = [Q.scale, Q.density];
+  Q.scale = 1; Q.density = Q.mode === 'low' ? 0.45 : 1; grass.setDensity(Q.density); applyRes();
+  camera.fov = baseFov; camera.updateProjectionMatrix();
+  bench = new Bench(at); benchCode = 0; weighT = 0;
+  document.body.classList.add('benching');
+}
+function stopBench(why) {
+  const b = bench;
+  if (!b) return;
+  bench = null; weighed = null;
+  document.body.classList.remove('benching');
+  [Q.scale, Q.density] = benchQ; grass.setDensity(Q.density); applyRes(); calmQuality();
+  input.release(); input.poll(); lag.after('сразу после замера');
+  if (why) return toast(why);
+  const r = { ...b.result(), version: (window.BezdnaApp?.version() || 'браузер').slice(0, 7), world: server?.id || '', t: Date.now(),
+    setup: `графика ${{ low: 'лёгкая', auto: 'авто', high: 'чёткая' }[Q.mode]}, растительность ${vegDist} м, экран ${innerWidth}×${innerHeight}` };
+  showBench(r, benchBook.add(r));
+}
+function benchView(pose, now) {
+  camera.position.fromArray(pose.p); camera.lookAt(...pose.l);
+  player.m.root.visible = player.haloPts.visible = false;
+  for (const v of [remote, botsView]) if (v) for (const q of v.list.values()) q.m.root.visible = false;
+  for (const m of beastMeshes()) m.visible = false;   // звери бродят где хотят: с ними каждый замер был бы другим
+  prepareWorld(now, 0, true, camera.position);
+  // обычно дальность деревьев-великанов и гнёзд считается от героя: в замере — от камеры, иначе цифры зависели бы от того, где он стоит
+  if (expedition.valley) { expedition.canopy?.updateRange(camera.position); expedition.nests?.(camera.position, true, Date.now()); }
+  lift.draw(0, camera.position);
+  renderer.info.reset(); camera.updateMatrixWorld();
+}
+function benchFrame(now, gap) {
+  const pose = bench.step(gap, benchCode), t = performance.now();
+  if (!pose) return stopBench();
+  setText('benchText', `Замер скорости: ${bench.leg.id}, ${bench.i + 1} из ${bench.total}`);
+  benchView(pose, now);
+  weighed = null; paint(gap);
+  if (weighed) bench.weigh(weighed);
+  gpuWatch?.frame();
+  benchCode = performance.now() - t;
+}
+// Вес кадра с этой точки: так tests/places.cjs проверяет пределы мест
+function weighAt(pose) {
+  const now = performance.now();
+  benchView(pose, now); weighT = 500; paint();
+  return { verts: weighed.verts, calls: weighed.calls, kinds: weighed.kinds };
+}
+function showBench(r, was) {
+  const c = was && compare(was, r), num = (v) => String(v).replace('.', ','), box = $('benchRows');
+  $('benchTitle').textContent = c ? c.text : 'Замер готов';
+  $('benchNote').textContent = c ? (was.version === r.version ? 'Сравнил с прошлым замером этой же версии.' : `Сравнил с версией ${was.version}.`) : 'Это первый замер. После обновления сделай ещё один, и игра покажет, что изменилось.';
+  box.replaceChildren();
+  const row = (name, v, turn = 0) => { const a = document.createElement('div'), b = document.createElement('span'), d = document.createElement('strong'); b.textContent = name; d.textContent = v; a.className = turn > 0 ? 'bad' : turn < 0 ? 'good' : ''; a.append(b, d); box.append(a); };
+  row('Кадров в секунду', c ? `${was.all.fps} → ${r.all.fps}` : r.all.fps);
+  for (const q of c ? c.rows : [{ name: 'Видеокарта', b: r.all.gpu, unit: ' мс' }, { name: 'Код', b: r.all.code, unit: ' мс' }, { name: 'Опоздавшие кадры', b: r.all.late, unit: '%' }])
+    row(q.name, c ? `${num(q.a)} → ${num(q.b)}${q.unit}${q.turn > 0 ? ', хуже' : q.turn < 0 ? ', лучше' : ', так же'}` : num(q.b) + q.unit, q.turn);
+  const worst = [...r.legs].sort((a, b) => b.gpu - a.gpu)[0];
+  row('Тяжелее всего видеокарте', `${worst.id}, ${num(worst.gpu)} мс`);
+  $('benchCopy').textContent = 'Скопировать';
+  $('benchCopy').onclick = async () => { $('benchCopy').textContent = await copyText([...lagHead(), ...(was ? line(was) : []), ...line(r)].join('\n')) ? 'Скопировано, вставь в чат' : 'Не вышло скопировать'; };
+  $('benchDialog').showModal();
+}
+$('benchRun').addEventListener('click', startBench);
+$('benchStop').addEventListener('click', () => stopBench('Замер остановлен'));
+$('benchClose').addEventListener('click', () => $('benchDialog').close());
+addEventListener('visibilitychange', () => { if (document.hidden) stopBench('Замер прерван: игру свернули'); });
 // Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
 let packs = null;
 function drawScene() {
@@ -1163,6 +1291,38 @@ function lagNotes() {
   if (fires.mesh.visible) lag.note('рядом огонь');
   if (vitals.flash > 0) lag.note('красная вспышка от удара');
 }
+// Что видно с этого места: куски мира, свет, туман и слои камеры. eye — вокруг кого растёт трава (герой, а в замере камера)
+function prepareWorld(now, dt, caveReady, eye) {
+  // под землёй горы большого мира не видны: их куски там не строим
+  if (!expedition.inside && eye.y > -330) updateOuter(eye.x, eye.z);
+  updateFloraDist(camera.position.x, camera.position.z, vegDist);
+  U.uCenter.value.copy(eye);
+  U.uPlayer.value.copy(eye);
+  clouds.rotation.y += dt * 0.003;
+
+  updateZones();
+  deep.cull(camera.position);
+  if (Q.mode !== 'low') { const c = camera.position; deep.lights(c.x, c.y, c.z, U.uGlowP.value, U.uGlowC.value, GLOW_N, now / 1000, U.uGlowB.value); }
+  if (caveReady) caveCull(camera.position);
+  {
+    // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
+    const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
+    const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
+    // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
+    if (UW.ready && !grass.valley && valleyGrassMap(inUW ? Infinity : 2)) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
+    grass.showValley(inUW && !expedition.inside);
+    if (expedition.inside || (expedition.valley && inUW)) {
+      U.uUW.value.w=1;
+      travelers.traverseVisible(o=>o.layers.enable(L_TRAVELERS));
+      camera.layers.set(L_TRAVELERS);
+      if (!expedition.inside) camera.layers.enable(VALLEY_LAYER);
+    } else if (U.uFin.value.z && cp.x > -75) camera.layers.enable(VALLEY_LAYER);   // из хода к лучу долину видно целиком
+    if (bg!==caveBg) {
+      camera.far = bg === 3 ? 310 : 1400;
+      camera.updateProjectionMatrix();
+    }
+    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+}
 let last = 0, frames = 0, fpsT = 0, work = 0, debugCam = null;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1175,7 +1335,9 @@ function frame(now) {
   const caveT = performance.now(), caveReady = caveTick(waitingForCave ? 5 : 2), caveMs = performance.now() - caveT;
   if (!running) { lag.skip(); if (!starting) titleStage?.draw(now); return; }
   if (probing) return lag.skip();   // идёт проверка видеокарты: игра на паузе
-  if (lost) return lag.skip();   // картинки нет: игра ждёт, а не идёт вслепую
+  if (lost) { stopBench('Замер прерван: телефон забрал видеопамять'); return lag.skip(); }   // картинки нет: игра ждёт, а не идёт вслепую
+  if (bench) { lag.skip(); return benchFrame(now, frameMs); }
+  if ($('benchDialog').open) return lag.skip();   // читаем итог замера: игра ещё на паузе
   if (hidden > 0) { hidden--; lag.skip(); }
   lag.begin(frameMs, performance.now() - now);
   lag.add('загрузка пещеры', caveMs);
@@ -1331,35 +1493,7 @@ function frame(now) {
   player.m.wing.position.set(0, overhead ? -0.32 : 0, overhead ? 0.55 : 0);
   player.haloPts.visible = body;
 
-  // под землёй горы большого мира не видны: их куски там не строим
-  if (!expedition.inside && player.pos.y > -330) updateOuter(player.pos.x, player.pos.z);
-  updateFloraDist(camera.position.x, camera.position.z, vegDist);
-  U.uCenter.value.copy(player.pos);
-  U.uPlayer.value.copy(player.pos);
-  clouds.rotation.y += dt * 0.003;
-
-  updateZones();
-  deep.cull(camera.position);
-  if (Q.mode !== 'low') { const c = camera.position; deep.lights(c.x, c.y, c.z, U.uGlowP.value, U.uGlowC.value, GLOW_N, now / 1000, U.uGlowB.value); }
-  if (caveReady) caveCull(camera.position);
-  {
-    // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
-    const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
-    const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
-    // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
-    if (UW.ready && !grass.valley && valleyGrassMap(inUW ? Infinity : 2)) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
-    grass.showValley(inUW && !expedition.inside);
-    if (expedition.inside || (expedition.valley && inUW)) {
-      U.uUW.value.w=1;
-      travelers.traverseVisible(o=>o.layers.enable(L_TRAVELERS));
-      camera.layers.set(L_TRAVELERS);
-      if (!expedition.inside) camera.layers.enable(VALLEY_LAYER);
-    } else if (U.uFin.value.z && cp.x > -75) camera.layers.enable(VALLEY_LAYER);   // из хода к лучу долину видно целиком
-    if (bg!==caveBg) {
-      camera.far = bg === 3 ? 310 : 1400;
-      camera.updateProjectionMatrix();
-    }
-    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+  prepareWorld(now, dt, caveReady, player.pos);
   if (body) strikes.follow(player.m, player.acts, dt, camera.position);
   strikes.update(dt, camera);
   fishing.draw(camera, firstPerson ? hands.point('rod', TIP, camera, _rodTip) : null);
@@ -1367,9 +1501,8 @@ function frame(now) {
   lag.mark('подготовка мира');
   renderer.info.reset(); // общая статистика мира и рук
   camera.updateMatrixWorld(); remote?.cull(camera); if (bots) botsView.cull(camera);
-  drawScene();
-  hands.render(renderer, camera);
-  (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => lag.drew(at, ms))).frame();
+  paint(frameMs);
+  (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => { if (bench) bench.gpu(ms); else { lag.drew(at, ms); perf.gpu(ms); } })).frame();
   lag.mark(DRAW);
   updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);
@@ -1884,7 +2017,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { zapper, lag, fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
+    window.__game = { weighAt, zapper, lag, fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;

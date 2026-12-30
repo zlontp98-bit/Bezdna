@@ -42,7 +42,7 @@ export function buildTemple(scene, seals) {
     rng = mulberry32(512),
     Y = UW.Y0 + TEMPLE_FLOOR;
   root.position.set(UW.CX, Y, UW.CZ);
-  scene.add(root);
+  scene.add(root); root.userData.part = 'храм';
   const { draw, box, solid, wall, drum, pick, garden, creeper, boulder, body, heap, line, course, at, broken, windowed, column, flush, parts } = stonework(root, rng, bakeLight);
   function crest(x, y, z, r, side = 1) {
     for (const [k, c] of [

@@ -60,7 +60,7 @@ export class LagLog {
   // начало кадра: gap — сколько прошло с прошлого; его причины лежат в замерах прошлого кадра
   // late — на сколько кадр опоздал: столько поток игры был занят чем-то ещё уже после срока кадра
   begin(gap, late = 0) {
-    if (this.fresh) this.fresh = false; else this.judge(gap, late);
+    if (this.fresh) this.fresh = false; else { this.onFrame?.(gap, this.now1); this.judge(gap, late); }   // onFrame — панель скорости
     this.last = this.now1;
     this.now1 = {};
     this.t0 = this.clock();
