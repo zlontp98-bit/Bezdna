@@ -136,3 +136,28 @@ test('Боты не выбивают всех: половину каждого �
   a.hp = 0; assert.equal(g.beasts.game().length, 3);
   b.hp = 0; assert.equal(g.beasts.game().length, 0);
 });
+
+test('Звери не застревают: обходят камни и кручи, из тупика выходят, при перестройке карта обновляется', () => {
+  for (const kind in BEASTS) {
+    const g = make(), s = meet(g, kind, 60);
+    // стена высотой 6 м буквой П с открытым выходом к герою: зверь внутри, за ним тупик
+    const wall = (x, z) => Math.abs(x - 140) <= 7 && z >= 46 && z <= 62 && (z <= 47 || Math.abs(x - 140) >= 6);
+    g.beasts.floor = (zone, x, z) => (wall(Math.round(x), Math.round(z)) ? 1e9 : s.home.y);
+    s.p.set(140, s.home.y, 52);
+    let still = 0, worst = 0, old = s.p.clone(), left = false;
+    run(g, 60, (t) => {
+      // герой то гонит зверя в тупик, то стоит далеко
+      g.player.pos.set(140, 0, t % 30 < 15 ? s.p.z + 7 : 130); s.hp = s.K.hp;
+      assert.ok(!wall(Math.round(s.p.x), Math.round(s.p.z)), kind + ' в стене');
+      if (s.p.distanceTo(old) > 0.2 || !['walk', 'flee', 'back'].includes(s.state)) { still = 0; old.copy(s.p); } else worst = Math.max(worst, still += 1 / 30);
+      if (s.p.z > 63) left = true;
+    });
+    assert.ok(worst < 4, `${kind} стоял ${worst.toFixed(1)} с`);
+    if (!s.K.dmg) assert.ok(left, kind + ' не вышел из тупика');
+  }
+  const g = make(), s = meet(g, 'ushan', 30);
+  run(g, 5);
+  assert.ok(s.map.done);
+  g.world.emit({ type: 'bPlaced', piece: { id: 'q', x: 142, z: 60 }, by: 'x' });
+  assert.equal(s.map, null);
+});
