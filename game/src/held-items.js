@@ -1,3 +1,4 @@
+import { weld } from './weld.js';
 import * as THREE from '../vendor/three.min.js';
 import { LITE } from './shaders.js';
 import { FISH, rawId, friedId } from './fish.js';
@@ -198,7 +199,9 @@ function loadHead(id, model, geometry) {
     g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, N, N);
     model.merge(stoneHead(g.getImageData(0, 0, N, N).data, HEADS[id]));
     const full = model.done();
+    weld(full);
     for (const k in full.attributes) geometry.setAttribute(k, full.attributes[k]);
+    geometry.setIndex(full.index);
   };
   im.src = `./assets/items/${id}.png`;
 }
@@ -606,7 +609,7 @@ for (const k in FISH) { BUILD[rawId(k)] = (m) => buildFish(m, k, false); BUILD[f
 
 const cache = {};
 export function heldGeometry(id) {
-  if (!cache[id]) { const m = new Model(); (BUILD[id] || pouch)(m); cache[id] = m.done(); if (HEADS[id]) loadHead(id, m, cache[id]); }
+  if (!cache[id]) { const m = new Model(); (BUILD[id] || pouch)(m); cache[id] = weld(m.done()); if (HEADS[id]) loadHead(id, m, cache[id]); }
   return cache[id];
 }
 export function heldMesh(id, material) {

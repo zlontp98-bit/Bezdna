@@ -10,6 +10,7 @@ const rockNormal = (x, z, y, out, rad = 0.55) => rockNormal0(x, z, y, out, rad, 
 import { part, merge, T, heroMaterial } from './flora.js';
 import { mat, U } from './shaders.js';
 import { fallPush } from './waterfall.js';
+import { weld } from './weld.js';
 import { heldGeometry, heldMesh, TOOL_IDS } from './held-items.js';
 import { SWING, PLUCK, PLUCK_AT, SHOVE_T } from './swing.js';
 import { Acts, poseActs, basePose, relax, restFist, showHeld } from './act-pose.js';
@@ -33,7 +34,7 @@ export function buildModel(look) {
   const steel = 0xa9b3bd, steelD = 0x7d8791, gold = 0xe7b43c, leather = 0x8a5a3a;
   const sph = (r = 1, w = 12, h = 9) => new THREE.SphereGeometry(r, w, h);
   const R = (x, y, z) => new THREE.Vector3(x, y, z);
-  const mesh = (parts) => { const m = new THREE.Mesh(merge(parts), M); m.frustumCulled = false; return m; };
+  const mesh = (parts) => { const m = new THREE.Mesh(weld(merge(parts)), M); m.frustumCulled = false; return m; };
   const rotX = (a, x, y, z, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(
     R(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(a, 0, 0)), R(sx, sy, sz));
   const A = look.armor;

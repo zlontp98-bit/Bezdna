@@ -9,7 +9,7 @@ const { Base } = await import('../game/src/base.js');
 
 function make(pieces) {
   const b = Object.create(Base.prototype), mesh = () => new THREE.Mesh(new THREE.BufferGeometry(), null);
-  Object.assign(b, { pieces: new Map(pieces.map((p) => [p.id, p])), geo: new Map(), world: { me: 'я' }, env: { ground: () => 0.5 }, scene: new THREE.Scene(), mesh: mesh(), dirty: true, dirtyOf: new Set(), n: 0 });
+  Object.assign(b, { pieces: new Map(pieces.map((p) => [p.id, p])), geo: new Map(), doors: new Map(), world: { me: 'я' }, env: { ground: () => 0.5 }, scene: new THREE.Scene(), mesh: mesh(), dirty: true, dirtyOf: new Set(), n: 0 });
   b.meshes = new Map([['', b.mesh]]); b.onMesh = () => b.n++;
   return b;
 }
@@ -19,8 +19,8 @@ const by = 'bot:clan1', house = (N) => {
   for (let i = 0; i < N; i++) for (const z of [-1.5, N * 3 - 1.5]) out.push({ id: `w${i},${z}`, t: 'wall', g: 1, x: i * 3, y: 1, z, r: 0, by });
   return out;
 };
-const look = (b) => [...b.meshes].filter(([, m]) => m.visible).map(([k, m]) => [k, ['position', 'normal', 'color', 'aFx', 'uv'].map((a) => Array.from(m.geometry.attributes[a].array))]).sort((a, c) => (a[0] < c[0] ? -1 : 1));
-const settle = (b) => { let k = 0; while (b.dirtyOf.size) { const n = b.n; b.rebuild(); assert.ok(b.n - n <= 2, 'больше куска за кадр'); assert.ok(++k < 50); } return k; };
+const look = (b) => [...b.meshes, ...[...b.doors].map(([id, D]) => [id, D.mesh])].filter(([, m]) => m.visible).map(([k, m]) => [k, ['position', 'normal', 'color', 'aFx', 'uv'].map((a) => Array.from(m.geometry.attributes[a].array))]).sort((a, c) => (a[0] < c[0] ? -1 : 1));
+const settle = (b) => { let k = 0; while (b.dirtyOf.size) { const n = b.n; b.rebuild(); assert.ok(b.n - n <= 1, 'больше куска за кадр'); assert.ok(++k < 50); } return k; };
 
 test('Клан строит, улучшает и теряет детали: дом такой же, как собранный заново', () => {
   const b = make(house(8)); b.rebuild();
@@ -41,11 +41,15 @@ test('Вид не изменился — сетку заново не отдаё
   b.stain(b.pieces.get('f3,3')); settle(b);
   assert.equal(b.n, 0);
 });
-test('Дверь открыли: меняется только сетка дверей этого куска', () => {
+test('Дверь открыли: меняется только её полотно, а оба положения отдаются видеокарте один раз', () => {
   const d = { id: 'd', t: 'doorway', g: 1, x: 3, y: 1, z: 4.5, r: 0, by, door: { open: false } }, b = make([...house(6), d]); b.rebuild(); b.n = 0;
   const wall = b.meshes.get(b.owner(d)).geometry;
   b.pieces.set('d', { ...d, door: { open: true } }); b.stain(d); b.rebuild();
-  assert.equal(b.n, 1); assert.equal(b.meshes.get(b.owner(d)).geometry, wall);
-  settle(b); assert.equal(b.n, 1);
+  settle(b); assert.equal(b.n, 0); assert.equal(b.meshes.get(b.owner(d)).geometry, wall);
   assert.deepEqual(look(b), look((() => { const f = make([...b.pieces.values()]); f.rebuild(); return f; })()));
+  const D = b.doors.get('d'), open = D.mesh.geometry;
+  const swing = (o) => { b.pieces.set('d', { ...d, door: { open: o } }); b.stain(d); settle(b); return D.mesh.geometry; };
+  const shut = swing(false); assert.notEqual(shut, open);
+  assert.equal(swing(true), open); assert.equal(swing(false), shut); assert.equal(D.looks.length, 2);
+  b.pieces.delete('d'); b.stain(d); settle(b); assert.equal(b.doors.size, 0);
 });
