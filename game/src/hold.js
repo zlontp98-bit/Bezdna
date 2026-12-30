@@ -41,3 +41,11 @@ export function openable(act, { chest, starter, campView, survival, lift, expedi
   }
   return null;
 }
+
+// Смотрит ли герой p на вещь: взгляд (сверху, без высоты) проходит через неё. yaw — поворот камеры
+export function facing(p, yaw, o) {
+  const dx = o.x - p.x, dz = o.z - p.z, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  return dx * fx + dz * fz > 0 && Math.abs(dx * fz - dz * fx) < 0.55;
+}
+// Герой с топором смотрит на чужую дверь (raid — base.raid), а печь или сундук t сбоку или за спиной: кнопка ломает дверь
+export const raidFirst = (raid, t, spot, p, yaw) => !!raid?.dmg && !!t && t !== spot && t.kind !== 'lostpack' && !facing(p, yaw, t);

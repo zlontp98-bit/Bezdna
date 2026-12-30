@@ -1,5 +1,6 @@
 // Серверы с ботами. Каждый живёт на телефоне в своём сохранении; «Мой мир» — обычная игра, её ничто не трогает.
 // Чтобы сменить мир, игра перезапускается: мир строится заново уже из нужного сохранения.
+import { CLAN, clanCast } from './bots/clan.js';
 import { withIcons } from './inventory.js';
 const DAY = 86400000;
 const names = [
@@ -14,6 +15,7 @@ export const SERVERS = [
   { id: 'quiet', name: 'Тихая поляна', about: 'Мало соседей, никто не грабит', wipe: 0, calm: true, cast: cast('builder@Корни', 'gatherer@Корни', 'climber+Корни', 'coward', 'tower') },
   { id: 'beam', name: 'Долина луча', about: 'Обычный сервер, соседи разные', wipe: 7, cast: cast('builder@Корни', 'gatherer@Корни', 'raider@Шипы', 'loner', 'coward+Шипы', 'climber+Корни', 'tower@Корни', 'gatherer@Шипы') },
   { id: 'fog', name: 'Красный туман', about: 'Тесно, лес и камень быстро кончаются', wipe: 3, cast: cast('raider@Шипы', 'gatherer@Корни', 'raider@Шипы', 'loner', 'tower@Угли', 'climber+Угли', 'raider@Шипы', 'gatherer@Угли', 'builder@Корни', 'coward+Корни') },
+  { id: 'clan', name: 'Один против клана', about: 'Ты один, а против тебя большой клан', wipe: 0, clan: CLAN, cast: clanCast() },
 ];
 const CURRENT = 'bezdna.server', ENTER = 'bezdna.enter';
 // настройки телефона и героя общие для всех миров
@@ -59,8 +61,8 @@ const leftText = (ms) => ms === null ? 'Ты тут ещё не был' : ms ===
 
 export class ServerList {
   // traits — имена характеров, openCoop — окно игры с друзьями, leave — сохранить всё перед перезапуском
-  constructor(dialog, { raw, ns, traits, openCoop, leave, play, live = () => null, diary = () => null }) {
-    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play, live, diary });
+  constructor(dialog, { raw, ns, traits, openCoop, leave, play, live = () => null, diary = () => null, news = () => '' }) {
+    Object.assign(this, { dialog, raw, ns, traits, openCoop, leave, play, live, diary, news });
     this.now = currentServer(raw, ns);
     this.pick = this.now || SERVERS[1];
     dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
@@ -85,7 +87,7 @@ export class ServerList {
       // на своём сервере видно, кто чем занят и сколько накопил
       const now = s === this.now ? this.live(c.id) : null;
       const small = el('small'); small.innerHTML = withIcons(now ? `${now.doing} · 🪵${now.log} 🪨${now.stone}` : this.traits[c.trait].name);
-      li.append(dot, document.createTextNode((c.clan ? `[${c.clan}] ` : '') + c.name + ' · бот'), small);
+      li.append(dot, document.createTextNode((now?.name || (c.clan ? `[${c.clan}] ` : '') + c.name) + ' · бот'), small);
       if (now) li.className = 'live';
       list.append(li);
     }
@@ -99,7 +101,7 @@ export class ServerList {
       note.title = 'Где боты застревали, срывались и стояли без дела';
       note.addEventListener('click', async () => { note.textContent = (await copyText(log.text('сервер «' + s.name + '»'))) ? 'Скопировано, вставь в чат' : 'Не вышло скопировать'; });
     }
-    side.replaceChildren(el('h3', '', s ? s.name : 'Мой мир'), el('p', '', s ? leftText(untilWipe(this.raw, this.ns, s)) : 'Лагерь, пещеры, подъёмник и всё, что ты построил'), list, ...(note ? [note] : []), go);
+    side.replaceChildren(el('h3', '', s ? s.name : 'Мой мир'), el('p', '', s?.clan ? (s === this.now && this.news()) || 'Клан растит базу с нуля. Первые 15 минут он тебя не трогает, потом приходят разведчики и рейды. Сломай его главное Сердце' : s ? leftText(untilWipe(this.raw, this.ns, s)) : 'Лагерь, пещеры, подъёмник и всё, что ты построил'), list, ...(note ? [note] : []), go);
   }
   enter(s) {
     if (s === this.now) { this.dialog.close(); this.play(); return; }
@@ -109,7 +111,7 @@ export class ServerList {
     location.reload();
   }
 }
-async function copyText(text) {
+export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* старый WebView: копируем через поле */ }
   const t = el('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
   (document.querySelector('dialog[open]') || document.body).append(t); t.select();

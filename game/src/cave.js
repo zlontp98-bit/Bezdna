@@ -362,6 +362,7 @@ export function mineStats(j) {
 }
 
 // Не показываем разрозненные куски, пока не готовы и пол, и все стены.
+let decorJob = null;
 export function caveTick(ms) {
   if (G) return true;
   if (!W || workerPending) return false;
@@ -376,15 +377,16 @@ export function caveTick(ms) {
   }
   material ||= caveMaterial();
   while (performance.now() - start < ms) {
-    const {value, done} = parts.next();
+    const {value, done} = (decorJob || parts).next();
+    if (done && !decorJob) { decorJob = finaleDecor(W.field, PASS, VALLEY_LAYER); continue; }
     if (done) {
-      parts = null;
+      parts = decorJob = null; decor = value;
       G = field;
       setMineSpace(caveSpace);
       buildMines.meshes = meshes;
       buildMines.stats.chunks = meshes.length;
       group.remove(plug); plug.geometry.dispose(); plug.material.dispose(); plug = null;
-      decor = finaleDecor(W.field, PASS, VALLEY_LAYER); group.add(decor.green, decor.dust);
+      group.add(decor.green, decor.dust);
       console.log('> пещера готова', JSON.stringify(buildMines.stats));
       return true;
     }

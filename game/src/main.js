@@ -24,7 +24,7 @@ import { Settlement } from './npc.js';
 import { Pickups } from './pickups.js';
 import { Workshop } from './workshop-ui.js';
 import { Salvage } from './salvage.js';
-import { Hold, openable } from './hold.js';
+import { raidFirst, Hold, openable } from './hold.js';
 import { cottonGeo } from './cotton.js';
 import { buildIron, ironGeo, planIronHills } from './iron.js';
 import { Survival } from './survival.js';
@@ -59,17 +59,21 @@ import { Starter } from './starter.js';
 import { Base } from './base.js';
 import { Coop } from './net.js';
 import { RemotePlayers } from './remote.js';
+import { StrikeFx } from './strike-fx.js';
 import { wearCode } from './armor.js';
-import { GameMap } from './map.js';
+import { GameMap, levelOf, LEVELS } from './map.js';
 import { Footsteps } from './footsteps.js';
 import { settleOnce } from './build/resettle.js';
-import { ServerList, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
+import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
 import { UpdateNotice } from './updated.js';
+import { LagLog, DRAW } from './lag-log.js';
+import { GpuWatch, probe, probeText } from './gpu-probe.js';
 import { Bots, TRAITS } from './bots/bots.js';
 import { Duel } from './bots/fight.js';
 import { Shover } from './shove.js';
 import { Crossbow } from './crossbow.js';
 import { Fires } from './fire.js';
+import { Zapper } from './zapper.js';
 import { FireArms } from './fire-arms.js';
 import { Spyglass } from './spyglass.js';
 import { Fishing, TIP } from './fishing.js';
@@ -79,16 +83,18 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const pending = new Map(), written = new Map();
-let bombs, bow, fires, arms, rivals = null, expedition, salvage, workshop, survival, campView, campUI, gameMap;
+let bombs, bow, fires, arms, zapper, rivals = null, expedition, salvage, workshop, survival, campView, campUI, gameMap;
 const footsteps = new Footsteps();
 // Подвижные объекты путешествуют вместе с героем между слоями.
 const travelers = new THREE.Group(), L_TRAVELERS = 4;
-let saveT = 0;
+let saveT = 0, lag = null, gpuWatch = null;
 function flushStore() {
   clearTimeout(saveT); saveT = 0;
+  const t0 = performance.now();
   // то же самое второй раз на диск не пишем (здоровье и место сохраняются каждые несколько секунд)
   for (const [k, v] of pending) { if (written.get(k) === v) continue; try { LS.setItem(k, v); written.set(k, v); } catch (_) { /* без сохранения */ } }
   pending.clear();
+  lag?.add('запись сохранения', performance.now() - t0);
 }
 addEventListener('visibilitychange', () => { if (document.hidden) flushStore(); });
 addEventListener('pagehide', flushStore);
@@ -101,6 +107,7 @@ const JOIN_KEY = 'bezdna.join'; // адрес хозяина: гость пер�
 const server = sessionStorage.getItem(JOIN_KEY) ? null : currentServer(localStorage, NS);
 let wiped = !!server && openServer(localStorage, NS, server);
 const LS = worldStorage(localStorage, NS, server?.id);
+let strikes = null;   // следы от ударов и вспышки попаданий
 let bots = null, botsView = null, duel = null, shover = null;
 const store = {
   get(k, d) { if (pending.has(k)) return pending.get(k); try { return LS.getItem(k) ?? d; } catch (_) { return d; } },
@@ -145,7 +152,7 @@ const Q = {
 function applyRes() {
   // Холст пересоздаём одним разом и только если размер правда другой: каждый раз видеокарта заново выделяет память
   const pr = Q.maxPR * Q.scale, size = innerWidth + 'x' + innerHeight + '@' + pr;
-  if (size !== Q.size) { Q.size = size; renderer.setDrawingBufferSize(innerWidth, innerHeight, pr); }
+  if (size !== Q.size) { Q.size = size; renderer.setDrawingBufferSize(innerWidth, innerHeight, pr); lag?.note('сменилась чёткость картинки'); }
   if (spores) spores.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
   if (motes) motes.uniforms.uPx.value = falls.uniforms.uPx.value = player.halo.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
 }
@@ -227,7 +234,7 @@ async function build() {
   const t0 = performance.now();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance', stencil: false });
   renderer.info.autoReset = false;
-  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextlost', onLost); canvas.addEventListener('webglcontextlost', () => gpuWatch?.reset());
   canvas.addEventListener('webglcontextrestored', onRestored);
   renderer.setClearColor(0x8c96aa);
   scene = new THREE.Scene();
@@ -290,6 +297,7 @@ async function build() {
 
   input = new Input(canvas, { stickEl: $('stick'), knobEl: $('knob'), jumpEl: $('jump'), runEl: $('run'), grabEl: $('grab'), crouchEl: $('crouch'), chopEl: $('chop') });
   scene.add(travelers);
+  strikes = new StrikeFx(travelers);
   player = new Player(travelers, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
@@ -352,6 +360,7 @@ async function build() {
   // стройка как в Rust: молоток в руке, детали, улучшение до камня, Сердце лагеря (base.js, build/engine.js)
   base = new Base({ scene, world, player, inv, toast, store, hud: $('hud') });
   base.mesh.layers.enable(VALLEY_LAYER);
+  base.onMesh = (n) => n > 2000 && lag?.note('обновилась сетка дома' + (n > 18000 ? ' больше 1 МБ' : ''));   // вершина — 56 байт
   base.ghost.layers.enable(VALLEY_LAYER);
   expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel,wood});
   wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
@@ -394,11 +403,14 @@ async function build() {
   // огонь: пятна на земле и домах (fire.js), огнемёт и молотов (fire-arms.js)
   fires = new Fires({ scene: travelers, camera, player, world, base, spiders, beasts, bots: () => bots, hurt: (n, by) => rivals ? rivals.harm(n, by, 'fire') : hurtable() && vitals.hurt(n, 'fire') });
   arms = new FireArms({ scene: travelers, player, inv, world, toast, fires, targets: () => bow.list(), aim: (c, from) => bow.aim(c, from), mark: bow.mark, send: (o, v, k) => coop.shot([o.x, o.y, o.z, v.x, v.y, v.z], k) });
+  // кристальный автомат: очередь пуль (zapper.js)
+  zapper = new Zapper({ scene: travelers, player, inv, toast, fires, targets: () => bow.list(), aim: (c, from) => bow.aim(c, from), mark: bow.mark, send: (o, v) => coop.shot([o.x, o.y, o.z, v.x, v.y, v.z], 'slug') });
   coop.onBolt = (b, k) => {
     if (!running) return;
     const o = new THREE.Vector3(b[0], b[1], b[2]), v = new THREE.Vector3(b[3], b[4], b[5]);
     if (k === 'molotov') arms.lob(o, v, false);
     else if (k === 'flame') { const way = Math.min(8, v.length()); if (way > 0.1) fires.jet(o, v.normalize(), way); }
+    else if (k === 'slug') zapper.launch(o, v, false);
     else bow.launch(o, v, false, k === 'fire');
   };
   setQuality(Q.mode);
@@ -455,9 +467,9 @@ function updateHud(dt) {
   // одна кнопка действия: поговорить, прочитать доску или рубить — смотря что рядом
   const broken = inv.held?.id === 'pickaxe' && !durability(inv.held);
   // с заряженным арбалетом в руках стреляем, а не бьём и не собираем; без болтов — всё как с пустыми руками
-  const gun = arms.up ? arms : bow, shoot = gun.ready && !creative.on;
+  const gun = arms.up ? arms : zapper.up ? zapper : bow, shoot = gun.ready && !creative.on;
   act = player.web ? 'web' : player.gliding ? '' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target && !(shoot && lift.target.type === 'foe') ? 'lift' : lift.riding || lift.inCart ? '' :
-    shover?.target && !creative.on ? 'push' : duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : beasts.target && !creative.on && !shoot ? 'beast' : bombs.spot && !creative.on ? 'bomb' : base.act === 'door' && base.exit && !campView.spot && campView.target?.kind !== 'lostpack' ? 'door' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
+    shover?.target && !creative.on ? 'push' : duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : beasts.target && !creative.on && !shoot ? 'beast' : bombs.spot && !creative.on ? 'bomb' : base.act === 'door' && base.exit && !campView.spot && campView.target?.kind !== 'lostpack' ? 'door' : raidFirst(base.raid, campView.target, campView.spot, player.pos, yaw) ? 'raid' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
   setCls('cross', 'on', gun.up && !creative.on && !falling);
   setCls('ammo', 'show', bow.up && bow.both && !creative.on);
   setIcon('ammo', ITEMS[bow.ammo].icon);
@@ -474,10 +486,10 @@ function updateHud(dt) {
   const text = player.loose && player.canGrab && plunge ? plunge : wing ? (wing === 'open' ? 'Прыжок — раскрыть планер' : player.gliding.t < 6 ? 'Бег — быстрее вниз · прыжок — сложить' : '') : plunge ? plunge : !creative.on && openable(act, things()) ? (hint || 'Открыть ящик') + ' · держи' : hint || (!act && !creative.on && campView.full ? 'Рюкзак полон' : !act && !creative.on && fishing.up ? 'Подойди к воде и смотри на неё' : '');
   if (el('contextHint').hidden !== !text) el('contextHint').hidden = !text;
   setIcon('contextHint', text);
-  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '📦', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', push: '✋', raid: '💥', bomb: '💣', shoot: arms.up ? ITEMS[arms.id].icon : '🏹', look: '🔭', fish: '🎣' }[act]);
+  if (act) setIcon('actIcon', act === 'camp' ? (campView.target.kind === 'lostpack' ? '🎒' : campView.target.kind === 'cargo' ? '📦' : campView.target.kind === 'drop' ? (ITEMS[campView.target.slots[0]?.id]?.icon || '✋') : campView.target.kind === 'bedroll' && campView.target.by && !survival.isMine(campView.target) ? '💥' : ITEMS[campView.target.kind].icon) : act === 'repair' ? '🛠️' : act === 'workshop' ? '🌀' : act === 'salvage' ? (loot ? '🎒' : '🪓') : act === 'expedition' ? expedition.icon : act === 'lift' ? lift.target.icon : act === 'build' ? (base.why ? '⛔' : '✔️') : act === 'door' ? (base.actPiece && base.actPiece.door && base.actPiece.door.open ? '🚪' : base.actPiece && base.actPiece.door && base.actPiece.door.lock ? '🔒' : '🚪') : act === 'heart' ? '❤️' : act === 'deep' ? deep.icon : act === 'hunt' ? jelly.icon : act === 'eat' ? ITEMS[inv.held.id].icon : act === 'use' ? starter.useIcon : { talk: '💬', board: '📜', learn: '📖', chest: '📦', remains: '🎒', pick: '✋', berry: '🫐', cotton: '☁️', silk: '🧶', web: '🕸️', spider: player.held === 'spear' ? '🗡️' : '👊', beast: player.held === 'spear' ? '🗡️' : '👊', chop: '🪓', mine: '⛏️', fight: '⚔️', push: '✋', raid: '💥', bomb: '💣', shoot: ITEMS[arms.id || (zapper.up ? 'zapper' : 'crossbow')].icon, look: '🔭', fish: '🎣' }[act]);
   if (talkOpen) { if (talkOpen !== act) closeTalk(); else showTalk(talkOpen); }
   const pack = campView.pack;
-  $('packGuide').hidden = !pack || creative.on;
+  { const off = !pack || creative.on; if (el('packGuide').hidden !== off) el('packGuide').hidden = off; }
   if (pack && !creative.on) {
     const p = player.pos, dx = pack.x-p.x, dz = pack.z-p.z;
     const bearing = Math.atan2(-dx,-dz)-yaw;
@@ -509,6 +521,14 @@ function updateHud(dt) {
 }
 
 // разговор с жителем: текст и кнопка зависят от того, что сейчас с домом
+// какое движение рук подходит делу: поднять, открыть или поставить
+function gestureOf(act) {
+  if (act === 'build') return base.cand && !base.why && 'place';
+  if (act === 'bomb') return bombs.spot && 'place';
+  if (act === 'camp') { const t = campView.target; return t && (t === campView.spot ? !t.why && 'place' : t.kind === 'drop' ? 'grab' : t.kind !== 'bedroll' && 'use'); }
+  if (act === 'expedition') return !player.ride && !expedition.vine && (expedition.near ? 'grab' : 'use');
+  return ['door', 'board', 'heart', 'lift', 'workshop', 'learn', 'remains', 'use'].includes(act) && 'use';
+}
 let act = '', actHeld = false, talkOpen = '', talkSig = '';
 // talkOpen: '' | 'talk' (строитель) | 'board' (доска заданий)
 function showTalk(src) {
@@ -659,7 +679,7 @@ const CAM_R = 0.3;
 const _cr = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
 const EYE_R = 0.16; // шар «глаз» от первого лица
 function camBlocked(x, y, z, r = CAM_R, soft = true) {
-  for (const [a, b, c] of _cr) if (solidAt(x + a * r, y + b * r, z + c * r, 0, soft)) return true;
+  for (let i = 0; i < _cr.length; i++) { const q = _cr[i]; if (solidAt(x + q[0] * r, y + q[1] * r, z + q[2] * r, 0, soft)) return true; }
   return false;
 }
 // на каком расстоянии от головы героя луч назад упирается в камень (или вся длина, если свободно).
@@ -744,6 +764,12 @@ function firstPersonMotion(dt, lookX) {
     const kick = f < .42 ? -.25 * Math.sin(Math.PI * f / .42) : Math.exp(-(f - .42) * 9) * Math.cos((f - .42) * 16);
     nod -= .02 * kick; roll += .008 * kick; lift -= .012 * Math.max(0, kick);
   }
+  // Ранили: голову дёргает назад и в сторону от удара
+  const ow = player.acts.hurt;
+  if (ow) {
+    const q = ow.t < .05 ? ow.t / .05 : Math.exp(-(ow.t - .05) * 8) * Math.cos((ow.t - .05) * 11), a = ow.a ?? 0;
+    nod += .05 * q * Math.cos(a); roll += .06 * q * (Math.sin(a) || .4); lift -= .03 * q;
+  }
   if (player.gliding) { roll = .28 * player.gliding.turn; side = .02 * Math.sin(player._clk * 1.3); lift = .03 * Math.sin(player._clk * 1.9); }
   // В повороте голова чуть заваливается внутрь.
   const turn = Math.max(-1, Math.min(1, dt > 0 ? lookX / dt / 3 : 0));
@@ -801,7 +827,7 @@ function updateCamera(dt, inp) {
     target.add(pivOff);
   }
   // Арбалет от третьего лица: смотрим из-за правого плеча, чтобы герой не закрывал прицел
-  shoulder += (((bow?.up || arms?.up) && !firstPerson ? 0.95 : 0) - shoulder) * easing;
+  shoulder += (((bow?.up || arms?.up || zapper?.up) && !firstPerson ? 0.95 : 0) - shoulder) * easing;
   if (shoulder > 0.02 && !firstPerson) {
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let s = 0;
@@ -1041,8 +1067,93 @@ function updateZones() {
   }
 }
 
+// ---- журнал лагов (lag-log.js) ----
+const _lagP = new THREE.Vector3();
+function lagSpot() {
+  const p = player.pos, still = _lagP.distanceTo(p) < 1;
+  _lagP.copy(p);
+  const zone = expedition.inside ? 'Разлом' : lift.riding ? 'Подъёмник' : LEVELS[levelOf(p.x, p.y, p.z)].name;
+  const doing = creative.on ? 'творчество' : !$('panel').hidden ? 'открыты настройки' : inv.open ? 'открыт рюкзак' : gameMap?.open ? 'открыта карта' : player.gliding ? 'летит на планере' : player.climbing ? 'лезет' : player.swimming ? 'плывёт' : base.on ? 'строит' : act === 'fish' ? 'рыбачит' : still ? 'стоит' : 'идёт';
+  let near = 0;
+  if (bots) for (const b of bots.list) if (b.near && b.hp > 0) near++;
+  return { zone: zone + (server ? ` «${server.name}»` : ''), x: p.x, y: p.y, z: p.z, doing, bots: near };
+}
+function lagGpu() {
+  const { render, memory, programs } = renderer.info;
+  return { calls: render.calls, tris: Math.round(render.triangles / 1000), programs: programs?.length || 0, geometries: memory.geometries, textures: memory.textures, sharp: Math.round(Q.scale * 100) };
+}
+lag = new LagLog(localStorage, { version: (window.BezdnaApp?.version() || 'браузер').slice(0, 7), spot: lagSpot, gpu: lagGpu });
+addEventListener('visibilitychange', () => { lag.skip(); if (document.hidden) lag.save(); else lag.after('после сворачивания'); });
+addEventListener('pagehide', () => lag.save());
+addEventListener('blur', () => { if (running) lag.after('после шторки или скриншота'); });
+try { new PerformanceObserver((l) => { for (const e of l.getEntries()) lag.busy(e.startTime, e.duration); }).observe({ entryTypes: ['longtask'] }); } catch (_) { /* старый WebView */ }
+// пустышка пропала из памяти — значит, прошла большая сборка мусора
+if (window.FinalizationRegistry) { const r = new FinalizationRegistry(() => { lag.swept(); r.register({}, 0); }); r.register({}, 0); }
+// телефон, видеокарта и настройки: без них цифры не сравнить
+function lagHead() {
+  const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), n = navigator;
+  const phone = /\(([^)]*)\)/.exec(n.userAgent)?.[1] || n.userAgent;
+  return [`Телефон: ${phone}; ${gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}; экран ${innerWidth}×${innerHeight} ×${+devicePixelRatio.toFixed(2)}; ядер ${n.hardwareConcurrency || '?'}, память ${n.deviceMemory || '?'} ГБ`,
+    `Сейчас: графика ${{ low: 'лёгкая', auto: 'авто', high: 'чёткая' }[Q.mode]}, чёткость ${Math.round(Q.scale * 100)}%, трава ${Math.round(Q.density * 100)}%, растительность до ${vegDist} м`];
+}
+function lagButtons(probed) {
+  if (!probed) $('lagProbe').firstElementChild.textContent = 'Проверить, что тормозит здесь';
+  for (const b of document.querySelectorAll('.lagCopy')) { b.firstElementChild.textContent = 'Скопировать журнал лагов'; b.lastElementChild.textContent = lag.count || 'пусто'; }
+  $('lagClear').firstElementChild.textContent = 'Начать журнал лагов заново';
+}
+document.querySelectorAll('.lagCopy').forEach((b) => b.addEventListener('click', async () => {
+  lag.save();
+  const ok = await copyText(lag.text(lagHead()));
+  b.firstElementChild.textContent = ok ? 'Скопировано, вставь в чат' : 'Не вышло скопировать';
+}));
+$('lagClear').addEventListener('click', () => { lag.clear(); lagButtons(); $('lagClear').firstElementChild.textContent = 'Журнал лагов очищен'; });
+
+// «Проверить, что тормозит здесь»: несколько секунд рисует этот же кадр без разных частей и пишет время видеокарты в журнал
+let probing = false;
+async function runProbe() {
+  if (probing || !running || lost || expedition.inside) return;
+  const gl = renderer.getContext(), at = lagSpot(), b = $('lagProbe').firstElementChild, size = renderer.getSize(new THREE.Vector2());
+  probing = true; $('probeShade').hidden = false;
+  const root = (n) => scene.children.filter((o) => o.name === n);
+  const parts = {
+    'скалы и земля': () => root('underworld'),
+    'роща': () => travelers.children.filter((o) => o.name === 'Роща у луча'),
+    'трава': () => scene.children.filter((o) => o.material?.defines?.VALLEY || o.material?.defines?.FLOWER),
+    'дома': () => [...base.meshes.values(), ...[...base.gates.values(), ...base.doors.values()].map((G) => G.mesh)],
+    'боты': () => (botsView ? [...botsView.list.values()].map((q) => q.m.root) : []),
+    'герой': () => [player.m.root],
+    'огонь': () => [fires.mesh, fires.halo],
+  };
+  const draw = (mode) => {
+    if (mode === 'quarter') renderer.setViewport(0, 0, size.x / 2, size.y / 2);
+    if (mode === 'none') renderer.clear();
+    else { renderer.render(scene, camera); if (mode !== 'nohands') hands.render(renderer, camera); }
+    if (mode === 'quarter') renderer.setViewport(0, 0, size.x, size.y);
+  };
+  try {
+    await new Promise((r) => setTimeout(r, 300));   // заслонка успевает появиться
+    const r = await probe({ gl, draw, parts, wait: () => new Promise((f) => setTimeout(f, 30)) });
+    if (lost) throw new Error('видеопамять отняли');
+    const g = lagGpu();
+    lag.probed(probeText(r, `${at.zone} (${[at.x, at.y, at.z].map(Math.round).join(', ')}), ботов рядом ${at.bots}, чёткость ${g.sharp}%`));
+    b.textContent = 'Готово, теперь скопируй журнал лагов';
+  } catch (e) { b.textContent = 'Проверить не вышло'; }
+  finally { probing = false; $('probeShade').hidden = true; calmQuality(); lagButtons(true); }
+}
+$('lagProbe').addEventListener('click', runProbe);
+
 let titleStage, waitingForCave = false;
 let ready = false; // мир построен
+// что ещё меняет картинку на экране: по этим пометкам журнал лагов объясняет рывки вне кода игры
+let bagWas = false, mapWas = false, panelWas = false;
+function lagNotes() {
+  if (inv.open !== bagWas) { bagWas = inv.open; lag.note(bagWas ? 'открыл рюкзак' : 'закрыл рюкзак'); }
+  if (gameMap.open !== mapWas) { mapWas = gameMap.open; lag.note(mapWas ? 'открыл карту' : 'закрыл карту'); }
+  if ($('panel').hidden === panelWas) { panelWas = !panelWas; lag.note(panelWas ? 'открыл настройки' : 'закрыл настройки'); }
+  if (document.getElementsByClassName('dragItem').length) lag.note('тащил вещь');
+  if (fires.mesh.visible) lag.note('рядом огонь');
+  if (vitals.flash > 0) lag.note('красная вспышка от удара');
+}
 let last = 0, frames = 0, fpsT = 0, work = 0, debugCam = null;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1052,20 +1163,26 @@ function frame(now) {
   if (!renderer) return;
   U.uTime.value = now / 1000;
   // Даже при открытом меню можно подключать порции уже рассчитанной геометрии.
-  const caveReady = caveTick(waitingForCave ? 5 : 2);
-  if (!running) { if (!starting) titleStage?.draw(now); return; }
-  if (lost) return;   // картинки нет: игра ждёт, а не идёт вслепую
+  const caveT = performance.now(), caveReady = caveTick(waitingForCave ? 5 : 2), caveMs = performance.now() - caveT;
+  if (!running) { lag.skip(); if (!starting) titleStage?.draw(now); return; }
+  if (probing) return lag.skip();   // идёт проверка видеокарты: игра на паузе
+  if (lost) return lag.skip();   // картинки нет: игра ждёт, а не идёт вслепую
+  if (hidden > 0) { hidden--; lag.skip(); }
+  lag.begin(frameMs, performance.now() - now);
+  lag.add('загрузка пещеры', caveMs);
   adaptQuality(dtMs);
   const began = performance.now();
 
   coop.tick(dt, expedition.inside);
   remote?.update(dt, coop.peers, camera, player.pos, expedition.inside);
+  lag.mark('игра вместе');
   if (bots) {
     bots.update(dt);
     botsView.update(dt, bots.peers, camera, player.pos, expedition.inside);
     savePlace(dt);
+    lag.mark('боты');
   }
-  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { input.setAuto(false); input.poll(); return; }
+  if (campUI.open || expedition.ledger.open || workshop.dialog.open) { lag.skip(); input.setAuto(false); input.poll(); return; }
   const p = player.pos;
   const wait = !caveReady && !creative.on && p.y < -160 && TUNNELS.some(t => {
     const [along, side] = tunLocal(t,p.x,p.z);
@@ -1079,7 +1196,7 @@ function frame(now) {
   if (wait) {
     const pct = Math.floor(caveProgress()*100)+'%';
     setText('loadPct',pct); setCss('loadFill','width',pct);
-    return;
+    return lag.skip();
   }
   const inp = input.poll();
   inp.lookX /= scope.zoom; inp.lookY /= scope.zoom;   // в трубу поворачиваемся плавнее во столько же раз
@@ -1093,7 +1210,9 @@ function frame(now) {
     if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
     lift.before(dt, inp);
     spiders.before(dt, inp);
+    lag.mark('действия');
     player.update(dt, inp, yaw);
+    lag.mark('движение героя');
     if (player.climbing || player.swimming || player.ride || player.down || player.web) input.setCrouch(false);
     if (player.climbing || player.ride || player.down || player.web) input.setAuto(false);   // бежал сам и упёрся — дальше решает игрок
     lift.after();
@@ -1101,16 +1220,20 @@ function frame(now) {
     // ящики, сундуки и рюкзаки открываются, только когда заполнится кружок
     const box = openable(act, things()), opened = hold.update(dt, inp.chop, inp.chop && !actHeld, box);
     drawHold(box);
-    if (opened) input.chop = false;   // откроется окно, и отпускание кнопки может до неё не дойти
+    player.rummage = hold.k > 0 && inp.chop;   // руки роются, пока заполняется кружок
+    if (opened) { input.chop = false; player.gesture('use'); }   // откроется окно, и отпускание кнопки может до неё не дойти
     duel?.update(dt, act === 'fight' && inp.chop, yaw);
     shover?.update(dt, act === 'push' && inp.chop, yaw);
     wood.update(dt, act === 'chop' && inp.chop);
     base.strike(dt, act === 'raid' && inp.chop, !actHeld);
     mine.update(dt, act === 'mine' && inp.chop);
     deep.update(dt, act === 'deep' && inp.chop, act === 'deep' && inp.chop && !actHeld);
+    lag.mark('действия');
     jelly.update(dt, act === 'hunt' && inp.chop);
     if (caveReady) spiders.update(dt, act === 'spider' && inp.chop, hurtable(), act === 'silk' && inp.chop && !actHeld, camera.position);
     beasts.update(dt, act === 'beast' && inp.chop, hurtable(), camera.position, !expedition.inside);
+    lag.mark('звери и пауки');
+    if ((act === 'pick' || act === 'berry') && inp.chop && !actHeld) player.gesture('grab');
     picks.update(act === 'pick' && inp.chop && !actHeld);
     berries.update(act === 'berry' && inp.chop && !actHeld);
     for (const c of cotton) c.update(act === 'cotton' && inp.chop && !actHeld);
@@ -1121,6 +1244,8 @@ function frame(now) {
     // нажатие (не удержание) кнопки действия рядом с жителем или доской
     if (inp.chop && actHeld && act==='expedition' && expedition.near?.shoot && inv.held?.id==='axe' && !expedition.vine && !expedition.chopDelay) expedition.act();
     if (box ? opened : inp.chop && !actHeld) {
+      const g = !box && gestureOf(act);
+      if (g) player.gesture(g);
       if (act === 'talk' || act === 'board' || act === 'heart') { if (talkOpen) closeTalk(); else showTalk(act); }
       else if (act === 'lift') { if (talkOpen) closeTalk(); else if (lift.act()) showTalk('lift'); }
       else if (act === 'workshop' && town.station) {
@@ -1142,8 +1267,8 @@ function frame(now) {
       else if (act === 'fish') fishing.press();
     }
     // держишь кнопку — выстрелит, как только зарядится
-    if (inp.chop && act === 'shoot') { if (arms.up) arms.press(camera, firstPerson, !actHeld); else if (bow.bolts || !actHeld) bow.shoot(camera, firstPerson); }
-    if ((bow.aimT > 0 || arms.aimT > 0) && !firstPerson) player.facing = yaw - Math.PI;
+    if (inp.chop && act === 'shoot') { if (arms.up || zapper.up) (arms.up ? arms : zapper).press(camera, firstPerson, !actHeld); else if (bow.bolts || !actHeld) bow.shoot(camera, firstPerson); }
+    if ((bow.aimT > 0 || arms.aimT > 0 || zapper.aimT > 0) && !firstPerson) player.facing = yaw - Math.PI;
     if (scope.on) player.facing = yaw - Math.PI;   // друзья видят, куда он смотрит
     actHeld = inp.chop;
     vitals.update(dt);
@@ -1169,17 +1294,22 @@ function frame(now) {
   } else fade = Math.max(0, fade - dt * 1.2);
   setCss('fade', 'opacity', fade.toFixed(2));
 
+  lag.mark('действия');
   expedition.update(dt);
   campView.update(yaw - inp.lookX, creative.on);
   bombs.update(dt, yaw - inp.lookX);
   bow.update(dt);
   fishing.update(dt, yaw - inp.lookX, pitch, !creative.on && !falling);
   arms.update(dt);
+  zapper.update(dt);
   fires.update(dt);
+  lag.mark('вещи и огонь');
   updateCamera(dt, inp);
+  lag.mark('камера');
   lift.update(dt, act === 'lift' && inp.chop && !creative.on && !falling, camera);
   if (!creative.on) starter.update(dt, camera);
   base.update(dt, camera, yaw);
+  lag.mark('постройки');
   if (creative.on) { creative.camera(yaw, pitch); hands.hide(); }
   if (debugCam) { camera.position.fromArray(debugCam.p); camera.lookAt(debugCam.l[0], debugCam.l[1], debugCam.l[2]); }
   // камера прижата вплотную — героя прячем, чтобы не смотреть изнутри его головы
@@ -1192,7 +1322,8 @@ function frame(now) {
   player.m.wing.position.set(0, overhead ? -0.32 : 0, overhead ? 0.55 : 0);
   player.haloPts.visible = body;
 
-  if (!expedition.inside) updateOuter(player.pos.x, player.pos.z);
+  // под землёй горы большого мира не видны: их куски там не строим
+  if (!expedition.inside && player.pos.y > -330) updateOuter(player.pos.x, player.pos.z);
   updateFloraDist(camera.position.x, camera.position.z, vegDist);
   U.uCenter.value.copy(player.pos);
   U.uPlayer.value.copy(player.pos);
@@ -1207,7 +1338,7 @@ function frame(now) {
     const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
     const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
     // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
-    if (UW.ready && !grass.valley) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
+    if (UW.ready && !grass.valley && valleyGrassMap(inUW ? Infinity : 2)) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
     grass.showValley(inUW && !expedition.inside);
     if (expedition.inside || (expedition.valley && inUW)) {
       U.uUW.value.w=1;
@@ -1220,13 +1351,21 @@ function frame(now) {
       camera.updateProjectionMatrix();
     }
     if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+  if (body) strikes.follow(player.m, player.acts, dt, camera.position);
+  strikes.update(dt, camera);
   fishing.draw(camera, firstPerson ? hands.point('rod', TIP, camera, _rodTip) : null);
   if (bots) fishing.drawOthers(expedition.inside ? [] : bots.floats(botsView.list, camera.position), camera);
+  lag.mark('подготовка мира');
   renderer.info.reset(); // общая статистика мира и рук
+  camera.updateMatrixWorld(); remote?.cull(camera); if (bots) botsView.cull(camera);
   renderer.render(scene, camera);
   hands.render(renderer, camera);
+  (gpuWatch ||= new GpuWatch(renderer.getContext(), (at, ms) => lag.drew(at, ms))).frame();
+  lag.mark(DRAW);
   updateSound(dt, player, camera, !falling && !creative.on, expedition); // руки от первого лица — поверх всего
   updateHud(dt);
+  lagNotes();
+  lag.mark('звук и кнопки');
 
   work += performance.now() - began;
   frames++; fpsT += frameMs;
@@ -1242,10 +1381,12 @@ function frame(now) {
 
 // Вход в игру — тоже за экраном загрузки: сначала собираем шейдеры и прогоняем кадр во все стороны
 // (геометрия и текстуры уходят в видеокарту), и только потом показываем мир — без лагов первых секунд
-let starting = false, warmed = false;
+let starting = false, warmed = false, hidden = 0;   // hidden — сколько ещё кадров прячем за экраном загрузки
 // Прогрев: собираем шейдеры и один раз рисуем всё вокруг, чтобы видеокарта получила мир сразу, а не кусками на ходу
 async function warmUp(pct, text) {
   hands.hide();
+  // звери: фигуры лепим сейчас, а не когда зверь впервые покажется
+  for (const kind of beasts.kinds) { beasts.warm(kind); await loadStep(pct, text); }
   // собираем всё, включая шахты, — без лагов на спуске
   camera.layers.enableAll();
   deep.cull(camera.position);
@@ -1262,6 +1403,7 @@ async function warmUp(pct, text) {
     renderer.render(scene, camera);
     await loadStep(pct + (95 - pct) * (i + 1) / 6, text);
   }
+  beasts.warmed();
   camera.fov = fov; camera.updateProjectionMatrix(); camera.quaternion.copy(q);
   warmed = true;
 }
@@ -1270,7 +1412,7 @@ async function warmUp(pct, text) {
 // камеры и каждое новое место дёргались. Теперь возвращаем всё сразу, под экраном загрузки.
 let lost = false, losses = 0, lostT = 0;
 function onLost() {
-  lost = true; losses++; warmed = false;
+  lost = true; losses++; warmed = false; lag.losses++;
   if (!running) return;
   input.release();
   $('loadText').textContent = 'Возвращаем картинку…';
@@ -1329,22 +1471,23 @@ async function openBots() {
     hero: { hurt: (n) => { if (!creative.on) vitals.hurt(n, 'bot'); }, dead: () => vitals.dead || falling || creative.on, hp: () => vitals.hp, god: () => vitals.god }, say: toast,
     // на экране ли точка: за спиной и далеко игрок бота не видит
     seen: (p) => { const d = eye.copy(p).sub(camera.position).length(); return d < 6 || (d < 70 && eye.divideScalar(d).dot(camera.getWorldDirection(new THREE.Vector3())) > 0.45); },
-    world, store, player, cast: server.cast, raids: !server.calm, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
+    world, store, player, cast: server.cast, raids: !server.calm, clan: server.clan, trees: wood.trees.filter(low), rocks: mine.list.filter((t) => low(t) && !t.ore),
     giants: expedition.grove.trees, shoots: () => expedition.freeShoots(), cutShoot: (n, x, z) => expedition.cutShoot(n, x, z), lift, finds: () => deep.byId.values(), cotton: () => cotton.slice(1).flatMap((c) => c.items), animals: () => beasts.game(), iron: mine.list.filter((t) => t.ore && uwInside(t.x, t.z, t.y + 1)),
+    slug: (o, v) => zapper.launch(o, v, false),
     arrow: (o, v, hot) => Object.assign(bow.launch(o, v, false, hot), { keep: true }), crack: (i) => salvage.shake(i),
     up: { log: wood.trees.filter((t) => t.y > -20), stone: mine.list.filter((t) => t.y > -20 && !t.ore) },
     shake: (kind, t, b) => (kind === 'log' ? wood.shake(t, b.av.pos) : mine.shake(t)),
   });
   duel = new Duel({ player, bots });
   shover = new Shover({ player, foes: bots });
-  botsView = new RemotePlayers(travelers, $('peerNames'));
+  botsView = new RemotePlayers(travelers, $('peerNames'), strikes);
   addEventListener('visibilitychange', () => { if (document.hidden) bots?.save(); }, true);   // раньше, чем store пишет на диск
   addEventListener('pagehide', () => bots?.save(), true);
   window.__game.bots = bots; window.__game.duel = duel;
 }
 const serverList = new ServerList($('serverDialog'), {
   raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
-  live: (id) => bots?.status(id), diary: () => bots?.diary,
+  live: (id) => bots?.status(id), diary: () => bots?.diary, news: () => bots?.clan && bots.clanLine(),
   leave: () => { bots?.save(); store.flush(); },
 });
 $('serversOpen').addEventListener('click', () => serverList.open());
@@ -1363,11 +1506,15 @@ async function start() {
     updateCamera(1 / 60, { lookX: 0, lookY: 0 });
     await warmUp(55, 'Входим в мир…');
   } catch (e) { console.warn(e); }
+  titleStage?.sleep(true);
+  // первые кадры — самые долгие: собираются дома, трава долины, просыпаются боты. Пусть пройдут под экраном загрузки
+  hidden = 8; running = true;
+  for (let n = 0; hidden > 0 && n < 100; n++) await new Promise((r) => setTimeout(r, 40));
+  hidden = 0;
   await loadStep(100, 'Готово!');
   $('hud').classList.add('show');
   frames = fpsT = work = 0;
-  titleStage?.sleep(true);
-  running = true;
+  lag.after('сразу после входа');
   setTitleMusic(false);
   if (survival.state.death) showDeath();
   if (wiped) { wiped = false; toast('На сервере был вайп: все начинают заново'); }
@@ -1379,7 +1526,7 @@ $('play').addEventListener('click', start);
 // ---- игра вместе: меню и связь ----
 let coopError = '';
 function setupCoop() {
-  remote = new RemotePlayers(travelers, $('peerNames'));
+  remote = new RemotePlayers(travelers, $('peerNames'), strikes);
   coop.player = player;
   // на серверах вместо игроков боты, у них своя драка (openBots)
   if (!server) {
@@ -1523,6 +1670,7 @@ $('wipe').addEventListener('click', () => {
 $('tomenu').addEventListener('click', () => {
   if (creative) creative.toggle(false);
   running = false;
+  lag.save();
   titleStage?.sleep(false);
   setTitleMusic(true);
   setPanelOpen(false);
@@ -1538,6 +1686,7 @@ function setPanelOpen(open) {
   $('gear').setAttribute('aria-expanded',String(open));
   document.body.classList.toggle('panelOpen',open);
   if (open) {
+    lagButtons();
     $('toGrove').hidden = !(creative.on || (expedition.state.visited && !lift.fixed));
     $('stuck').hidden = creative.on || !lift.fixed || expedition.inside || player.pos.y > -40;
     $('stuck').textContent = STUCK;
@@ -1645,7 +1794,7 @@ $('sound').addEventListener('click', () => { setSoundOn(!soundOn()); sndLabel();
 sndLabel();
 {
   const dialog = $('settingsDialog');
-  $('settingsOpen').addEventListener('click', () => dialog.showModal());
+  $('settingsOpen').addEventListener('click', () => { lagButtons(); dialog.showModal(); });
   dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
 }
 $('menuSound').addEventListener('click', () => $('sound').click());
@@ -1665,7 +1814,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') $('view').click();
   if (e.code === 'KeyM' && gameMap) gameMap.toggle();
   if (e.code === 'KeyQ' && !e.repeat && base?.on) base.menu.show(!base.menu.open);
-  if (e.code === 'KeyR' && !e.repeat && bow?.up && bow.both) bow.swap();
+  if (e.code === 'KeyR' && !e.repeat) { if (zapper?.up) zapper.reload(); else if (bow?.up && bow.both) bow.swap(); }
   if (e.code === 'KeyC' && craft) toggleCraft();
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); $('bagBtn').click(); }
   if (e.code >= 'Digit1' && e.code <= 'Digit' + HOT && inv) inv.tap(+e.code.slice(5) - 1);
@@ -1726,7 +1875,7 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
-    window.__game = { fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
+    window.__game = { zapper, lag, fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;

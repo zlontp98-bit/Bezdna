@@ -10,6 +10,7 @@
 // Устройство: пол и стены — одна карта высот (сетка 3 м), свод — вторая. Плиты гор — отдельные сетки; их верх
 // «впечатан» в карту столкновений (сетка 1 м), так что по ним ходят и лезут по бокам как по стенам шахт
 // (terrainAt → uwSpace; лазание — solids.js mineRockIn). Свет свой: тёплый от луча, бирюзовый туман.
+import { weld } from './weld.js';
 import { VALLEY, LAKE, lakeD, lakeFloor } from './valley-plan.js';
 import { lakeStones, lakePlants, lakeWater } from './valley-lake.js';
 import * as THREE from '../vendor/three.min.js';
@@ -325,7 +326,7 @@ function pileMountains(Rn) {
 }
 // Больше половины поверхности глыб спрятано внутри соседей и под землёй: эти треугольники не рисуем.
 function dropBuried(g, id) {
-  const P = g.attributes.position.array, N = g.attributes.normal.array, pos = [], nor = [];
+  const P = g.attributes.position.array, N = g.attributes.normal.array, S = g.userData.smooth, pos = [], nor = [], soft = [];
   const buried = (x, y, z) => {
     const i = Math.floor(x + EXT), j = Math.floor(z + EXT);
     if (i < 0 || j < 0 || i >= RN || j >= RN) return false;
@@ -336,10 +337,11 @@ function dropBuried(g, id) {
   const W = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3, 1 / 3, 1 / 3], [.66, .17, .17], [.17, .66, .17], [.17, .17, .66]];
   for (let t = 0; t < P.length; t += 9) {
     if (W.every(([a, b, c]) => buried(P[t] * a + P[t + 3] * b + P[t + 6] * c, P[t + 1] * a + P[t + 4] * b + P[t + 7] * c, P[t + 2] * a + P[t + 5] * b + P[t + 8] * c))) continue;
-    for (let k = t; k < t + 9; k++) { pos.push(P[k]); nor.push(N[k]); }
+    for (let k = t; k < t + 9; k++) { pos.push(P[k]); nor.push(N[k]); soft.push(S[k]); }
   }
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  g.userData.smooth = new Float32Array(soft);
   return pos.length / 3;
 }
 // Насколько темно в точке камня: соседи выше неё закрывают свет, под навесом ещё темнее. Щели между утёсами
@@ -395,13 +397,17 @@ export function uwReach(x, z) {
   return i >= 0 && j >= 0 && i < WN && j < WN && reach?.[j * WN + i] === 1;
 }
 // Нормаль между «по грани» и сглаженной: грани читаются, но рёбра не режут глаз.
+// Сглаженную храним и отдельно: она у соседних граней общая, и видеокарте идёт вершина на точку, а не по одной на грань.
+// Долю грани (FACET) к ней добавляет сам материал.
+const FACET = 0.12;
 function rockNormals(g) {
   smoothNormals(g);
+  g.userData.smooth = g.attributes.normal.array.slice();
   const p = g.attributes.position, n = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a);
     b.cross(c).normalize();
-    for (let k = i; k < i + 3; k++) { v.fromBufferAttribute(n, k).multiplyScalar(0.88).addScaledVector(b, 0.12).normalize(); n.setXYZ(k, v.x, v.y, v.z); }
+    for (let k = i; k < i + 3; k++) { v.fromBufferAttribute(n, k).multiplyScalar(1 - FACET).addScaledVector(b, FACET).normalize(); n.setXYZ(k, v.x, v.y, v.z); }
   }
 }
 
@@ -421,18 +427,20 @@ function uwMaterial(kind) {
   return mat({
     side: leaf ? THREE.DoubleSide : THREE.FrontSide,
     vertexShader: /* glsl */ `
-      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
+      attribute vec3 color; varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB; ${rock ? 'varying vec3 vR;' : ''}
       void main(){
         vC = color; vB = 0.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
         ${leaf ? 'vG = color; vSh = mix(0.5, 1.0, uwShade(w.xz));' : 'vG = uwGrass(w.xz); vSh = uwShade(w.xz); vB = vnoise(w.xz * 0.06 + w.y * 0.09);'}
+        ${rock ? 'vR = w.xyz - cameraPosition;' : ''}
         gl_Position = projectionMatrix * (viewMatrix * w); }`,
     fragmentShader: leaf ? /* glsl */ `
       varying vec3 vC; varying vec3 vW; varying float vSh;
       void main(){ gl_FragColor = vec4(applyFog(vC * uwLight(vec3(0.0, 1.0, 0.0), vW, vSh), vW), 1.0); }` : /* glsl */ `
       uniform sampler2D uRockMtn, uGrass;
-      varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB;
+      varying vec3 vC; varying vec3 vW; varying vec3 vN; varying vec3 vG; varying float vSh; varying float vB; ${rock ? 'varying vec3 vR;' : ''}
       void main(){
-        vec3 n = normalize(vN);
+        vec3 n = normalize(vN);${rock ? `
+        n = normalize(n * ${1 - FACET} + normalize(cross(dFdx(vR), dFdy(vR))) * ${FACET});` : ''}
         vec3 w3 = pow(abs(n), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
         ${LITE ? `float rk = mix(texture2D(uRockMtn, (w3.x > w3.z ? vW.zy : vW.xy) / 14.0).g, texture2D(uRockMtn, vW.xz / 14.0).g, w3.y) / 0.5;`
         : `float rk = dot(texture2D(uRockMtn, vW.zy / 14.0).rgb * w3.x + texture2D(uRockMtn, vW.xz / 14.0).rgb * w3.y + texture2D(uRockMtn, vW.xy / 14.0).rgb * w3.z, vec3(0.33)) / 0.5;`}
@@ -592,27 +600,27 @@ export function generateUnderworld(seed = 808) {
         list.forEach((i, k) => data.set(attr.array.subarray(i, i + 9), k * 9));
         tile.setAttribute(name, new THREE.BufferAttribute(data, 3));
       }
-      pack(kind, tile);
+      pack(kind, weld(tile));
     }
   }
   packGrid('floor', gridGeo(FL, false, true));
   packGrid('ceil', gridGeo(CE, true, false));
   // плиты гор: одна сетка (в мир), их верх — в карту столкновений
   let n = 0; for (const g of P.geos) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
-  for (const g of P.geos) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), smooth = new Float32Array(n * 3); let o = 0;
+  for (const g of P.geos) { smooth.set(g.userData.smooth, o * 3); pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
   const dark = occlusion(pos, nor, n);
   spans = lane = null;
   const col = new Float32Array(n * 3);
   for (let i = 0, r = 0, left = P.rocks[0].n, tone = 1; i < n; i++) {
     while (left === 0) { left = P.rocks[++r].n; tone = 0.86 + 0.26 * ((r * 0.618) % 1); }   // камни чуть разные по цвету
     left--;
-    const under = (0.5 + 0.5 * sm(-0.7, 0.05, nor[i * 3 + 1])) * tone * dark[i], dim = 1 - 0.2 * sm(250, R, Math.hypot(pos[i * 3], pos[i * 3 + 2]));
+    const under = (0.5 + 0.5 * sm(-0.7, 0.05, smooth[i * 3 + 1])) * tone * dark[i], dim = 1 - 0.2 * sm(250, R, Math.hypot(pos[i * 3], pos[i * 3 + 2]));
     const river = P.rocks[r].river;   // b — гладкий камень у озера: мох на нём пятнами, на гальке его нет
     col.set(river === undefined ? [under * dim, 1, 0] : [under * 1.12, river, 1], i * 3);
   }
   const rg = new THREE.BufferGeometry();
-  rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('normal', new THREE.BufferAttribute(smooth, 3)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   packSoup('rock', toWorld(rg));
   // листья на макушках камней и кусты по лугу
   const lv = [];
@@ -663,7 +671,7 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
     for (const [k,a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, 3));
     if (index) g.setIndex(new THREE.BufferAttribute(index, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(center), radius);
-    group.add(new THREE.Mesh(g, materials.get(kind)));
+    const m = new THREE.Mesh(g, materials.get(kind)); m.userData.kind = kind; group.add(m);
   }
   group.add(lakeWater((x, z) => gridH(FL, x, z), [UW.CX, UW.Y0, UW.CZ]));
   beamGroup = buildBeam(); group.add(beamGroup);
@@ -751,11 +759,21 @@ export function commitShade() { shadeTex.needsUpdate = true; }
 // RGBA half: r — высота пола ОТ уровня долины (Y0; в half-float мировые −526 м огрубились бы до полуметра),
 // g — густота: трава на пологом полу, не на камнях гор, не у луча и не под низким сводом.
 // Ячейка ≈ 2 м, центры ячеек — как у LinearFilter текстуры (−EXT + (i + 0.5)·cell).
-export function valleyGrassMap() {
+// ms — сколько можно считать за этот вызов: карта большая, и целиком она давала рывок. null — ещё не готова
+let grassJob = null;
+export function valleyGrassMap(ms = Infinity) {
   if (!UW.ready) return null;
   if (UW.grassTex) return UW.grassTex;
+  grassJob ||= grassRows();
+  for (const end = performance.now() + ms; ;) {
+    const { done, value } = grassJob.next();
+    if (done) { grassJob = null; return value; }
+    if (performance.now() >= end) return null;
+  }
+}
+function* grassRows() {
   const N = 512, cell = (2 * EXT) / N, data = new Uint16Array(N * N * 4), half = THREE.DataUtils.toHalfFloat;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++, yield) for (let i = 0; i < N; i++) {
     const x = -EXT + (i + 0.5) * cell, z = -EXT + (j + 0.5) * cell, o = (j * N + i) * 4;
     const g = gridH(FL, x, z), c = gridH(CE, x, z);
     let d = 0;

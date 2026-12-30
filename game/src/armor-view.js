@@ -1,6 +1,7 @@
 // Кожаная броня на герое: куртка с меховым воротом, штаны с заплатами, ботинки и шлем с костяными рогами.
 // Каждая вещь — свои меши, прикреплённые к туловищу, голове, рукам и ногам модели из player.js:
 // они двигаются вместе с ними. Строятся, когда вещь впервые надели.
+import { weld } from './weld.js';
 import * as THREE from '../vendor/three.min.js';
 import { part, merge, T, heroMaterial } from './flora.js';
 import { wearIds } from './armor.js';
@@ -81,15 +82,18 @@ const SHAPE = {
   },
 };
 
+// одна форма на всех: броня у героя и ботов одинаковая
+const shapes = {};
+const shape = (id) => (shapes[id] ||= Object.fromEntries(Object.entries(SHAPE[id]()).map(([k, list]) => [k, weld(merge(list))])));
 // m — модель героя (buildModel), code — что надето (wearCode)
 export function wearModel(m, code = 0) {
   if ((m.wearing || 0) === code) return;
   m.wearing = code;
   const on = new Set(wearIds(code)), have = (m.wear ||= {});
   for (const id of on) if (!have[id] && SHAPE[id]) {
-    const parts = SHAPE[id]();
+    const parts = shape(id);
     have[id] = Object.keys(parts).map((k) => {
-      const mesh = new THREE.Mesh(merge(parts[k]), heroMaterial());
+      const mesh = new THREE.Mesh(parts[k], heroMaterial());
       mesh.frustumCulled = false;
       mesh.layers.mask = m.root.layers.mask;
       m[k].add(mesh);

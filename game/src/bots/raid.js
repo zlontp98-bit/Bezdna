@@ -26,8 +26,8 @@ const still = { mx: 0, my: 0, jump: false, grab: false, sprint: false, why: 'с�
 export function barrier(w, who) {
   if (!w) return 0;
   const blows = (part) => { const d = B.hitDamage(w, part, TOOL); return d ? Math.ceil(B.partHp(w, part) / d) : Infinity; };
-  if (w.t === 'arch') return 0;
-  if (w.t === 'doorway') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
+  if (w.t === 'arch' && !w.door) return 0;
+  if (w.t === 'doorway' || w.t === 'arch') return !w.door || w.door.open || B.canOpen(who, w) ? 0 : blows('door');
   return (w.bars ? blows('bars') : 0) + blows('body');
 }
 // Сколько зарядов нужно на то же самое
@@ -35,7 +35,7 @@ export function charges(w, who) {
   const cut = barrier(w, who);
   if (!cut) return 0;
   const n = (part) => Math.ceil(B.partHp(w, part) / RULES.bomb.main);
-  return w.t === 'doorway' ? n('door') : (w.bars ? 1 : 0) + n('body');
+  return w.door ? n('door') : (w.bars ? 1 : 0) + n('body');
 }
 // Дорога к сундуку в доме из деталей all: { hits, out: где стоять снаружи, steps: [{ at: середина стены, from, to, boom: взрывать ли }] } или null.
 // have — сколько зарядов у отряда: не хватает на всю дорогу — ищем ту, где справится топор.
@@ -131,9 +131,9 @@ export const Raids = {
     const now = this.world.now(), R = { id, name, me, until: now + LONG, wait: 0, done: false, taken: 0 };
     b.band = R;
     const pals = this.list.filter((m) => m !== b && this.friends(m, b) && m.T.brave > 0 && m.hp > 70 && !m.war && !m.indoor && this.steady(m) && uwInside(m.av.pos.x, m.av.pos.z, m.av.pos.y + 1) && flat(m.av.pos, b.av.pos) < 160)
-      .sort((p, q) => flat(p.av.pos, b.av.pos) - flat(q.av.pos, b.av.pos)).slice(0, PARTY - 1);
+      .sort((p, q) => flat(p.av.pos, b.av.pos) - flat(q.av.pos, b.av.pos)).slice(0, (this.clan ? this.clan.party : PARTY) - 1);
     for (const m of pals) { m.band = R; this.quit(m, this.wait(0.1)); }
-    if (me) { this.heroRaid = now + HERO_NEXT; this.say(`💥 ${b.name}${pals.length ? ` и ещё ${pals.length}` : ''} идёт грабить твой дом!`); }
+    if (me) { this.heroRaid = now + (this.clan?.next || HERO_NEXT); this.say(`💥 ${b.name}${pals.length ? ` и ещё ${pals.length}` : ''} идёт грабить твой дом!`); }
     return R;
   },
   party(R) { return this.list.filter((c) => c.band === R); },
@@ -207,7 +207,7 @@ export const Raids = {
         continue;
       }
       const part = B.weakPart(w), id = w.id;
-      b.doing = `ломает ${part === 'door' ? 'дверь' : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
+      b.doing = `ломает ${part === 'door' ? (B.isGate(w) ? 'ворота' : 'дверь') : part === 'bars' ? 'решётку' : 'стену'}: ${R.name}`;
       if (!told) { told = true; b.av.held = TOOL; }
       yield* this.swing(b, TOOL, w, 1, () => { if (b.hp > 0 && this.pieces().some((q) => q.id === id)) this.act(b, { type: 'bHit', id, tool: TOOL }); });
     }
@@ -326,11 +326,13 @@ export const Raids = {
   // Дом H ломает или грабит foe (бот или this.hero): свои бегут защищать
   siege(H, foe) {
     const now = this.world.now(), p = foe.av.pos;
+    if (this.clan?.down) return;
     H.pause = Math.max(H.pause, now + HOLD);
     if (H.siegeAt > now) return;
     H.siegeAt = now + 5000;
     for (const m of this.list) {
       if (m === foe || !this.friends(m, H.mates[0]) || (foe !== this.hero && this.friends(m, foe))) continue;
+      if (this.clan && foe === this.hero && this.crowd() > this.clan.crowd) break;
       const own = m.home === H, d = flat(m.av.pos, p);
       if (own) { if (foe === this.hero) m.grudge = now + 5 * MIN; else m.foeId = foe.home.id; }
       if (m.war || m.band || m.hp < 45 || !(m.T.brave > 0) || !this.steady(m) || !uwInside(m.av.pos.x, m.av.pos.z, m.av.pos.y + 1) || d > (own ? 120 : 45)) continue;
@@ -354,15 +356,15 @@ export const Raids = {
     b.mendAt = now + 45000;
     if (lack.some((id) => this.total(b, id) < cost[id])) return false;
     if (lack.length && !(yield* this.fetch(b, cost))) return false;
-    H.builder = b;
+    H.crew.set(b, null);
     try {
       b.busy = true; b.doing = 'чинит дом'; b.av.held = 'hammer';
       const [x, , z] = this.porch(b);
-      if (flat(b.av.pos, w) > 5.5) { const l = flat(w, b.spot) || 1, k = (l + 4) / l; if (!(yield* this.go(b, ...(l > 0.5 && !b.home.yard ? [b.spot.x + (w.x - b.spot.x) * k, b.spot.z + (w.z - b.spot.z) * k] : [x, z]), 1.6))) yield* this.go(b, x, z, 2); }
+      if (flat(b.av.pos, w) > 5.5) { const l = flat(w, b.spot) || 1, k = (l + 4) / l; if (!(yield* this.go(b, ...(l > 0.5 && (!b.home.yard || H.big) ? [b.spot.x + (w.x - b.spot.x) * k, b.spot.z + (w.z - b.spot.z) * k] : [x, z]), 1.6))) yield* this.go(b, x, z, 2); }
       if (b.hp <= 0) return true;
       yield* this.swing(b, 'hammer', w, 2);
       if (this.pieces().some((q) => q.id === w.id && q.hp) && this.act(b, { type: 'bRepair', id: w.id })) { b.mended = (b.mended || 0) + 1; b.mendAt = 0; }
-    } finally { H.builder = null; }
+    } finally { H.crew.delete(b); }
     return true;
   },
 };

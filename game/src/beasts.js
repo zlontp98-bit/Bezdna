@@ -9,7 +9,7 @@ import { idRand, RULES } from './world.js';
 import { Nav } from './bots/nav.js';
 import { WEAPONS, sight, weapon } from './bots/fight.js';
 import { mat } from './shaders.js';
-import { Puppet, sculpt } from './beast-view.js';
+import { Puppet, sculpt, SHAPES } from './beast-view.js';
 import { moveBeast } from './beast-moves.js';
 import { cry, sfx } from './sound.js';
 
@@ -24,10 +24,10 @@ const wrap = (a) => a - TAU * Math.round(a / TAU);
 // see — замечает на столько метров, крадущегося втрое позже; leash — дальше от дома не уходит; r — толщина, long — половина длины, h — рост;
 // body — во что попадают болты: [вперёд от середины, низ, верх, радиус, голова ли]
 export const BEASTS = {
-  ushan: { name: 'Ушан', hp: 20, see: 9, walk: 1.5, run: 8, turn: 9, r: 0.3, long: 0.1, h: 1.1, aim: 0.45, roam: 9, leash: 45, wind: 3.2, pant: 2, body: [[0, 0.12, 0.72, 0.33]] },
-  valunnik: { name: 'Валунник', hp: 160, see: 0, walk: 0.9, run: 10.5, turn: 2.4, r: 0.85, long: 0.9, h: 1.9, roam: 12, leash: 38, dmg: 26, rage: 20, body: [[-0.6, 0.5, 1.6, 0.75], [0.35, 0.5, 1.6, 0.75], [1.45, 0.55, 0.95, 0.42, true]] },
-  dolgonog: { name: 'Долгоног', hp: 60, see: 18, walk: 1.3, run: 10, turn: 4, r: 0.4, long: 0.45, h: 3.3, aim: 2.1, roam: 16, leash: 60, wind: 8, body: [[0, 0.2, 1.9, 0.32], [0, 1.95, 2.3, 0.5], [0.7, 2.4, 3, 0.22], [0.9, 3.15, 3.45, 0.28, true]] },
-  cherepolov: { name: 'Череполов', hp: 110, see: 14, walk: 1.2, run: 7.4, turn: 5, r: 0.4, long: 0.75, h: 1.5, roam: 14, leash: 45, dmg: 18, body: [[0.35, 0.4, 1.15, 0.42], [-0.6, 0.45, 1, 0.38], [1.15, 0.9, 1.15, 0.3, true]] },
+  ushan: { name: 'Ушан', room: 1, hp: 20, see: 9, walk: 1.5, run: 8, turn: 9, r: 0.3, long: 0.1, h: 1.1, aim: 0.45, roam: 9, leash: 45, wind: 3.2, pant: 2, body: [[0, 0.12, 0.72, 0.33]] },
+  valunnik: { name: 'Валунник', room: 2, hp: 160, see: 0, walk: 0.9, run: 10.5, turn: 2.4, r: 0.85, long: 0.9, h: 1.9, roam: 12, leash: 38, dmg: 26, rage: 20, body: [[-0.6, 0.5, 1.6, 0.75], [0.35, 0.5, 1.6, 0.75], [1.45, 0.55, 0.95, 0.42, true]] },
+  dolgonog: { name: 'Долгоног', room: 1.5, hp: 60, see: 18, walk: 1.3, run: 10, turn: 4, r: 0.4, long: 0.45, h: 3.3, aim: 2.1, roam: 16, leash: 60, wind: 8, body: [[0, 0.2, 1.9, 0.32], [0, 1.95, 2.3, 0.5], [0.7, 2.4, 3, 0.22], [0.9, 3.15, 3.45, 0.28, true]] },
+  cherepolov: { name: 'Череполов', room: 1.5, hp: 110, see: 14, walk: 1.2, run: 7.4, turn: 5, r: 0.4, long: 0.75, h: 1.5, roam: 14, leash: 45, dmg: 18, body: [[0.35, 0.4, 1.15, 0.42], [-0.6, 0.45, 1, 0.38], [1.15, 0.9, 1.15, 0.3, true]] },
 };
 // Где и сколько: [вид, штук, от, до метров от середины луга или от луча]
 const PLACES = {
@@ -38,18 +38,25 @@ const CAMP = { x: 115, z: 3, r: 34 };   // верхний лагерь: туда
 const NEAR = 85, SHOW = 100, FAR = 1e8; // ближе NEAR метров зверь живёт, дальше SHOW не рисуется
 const AIM = 0.95, RAM = 1.35, CROUCH = 0.45, LEAP = 0.42, DIE = 3.4;
 
+const STEEP = 0.75;                      // круче этого (на метр пути) зверь не ходит
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 const _n = V(), _q = new THREE.Quaternion(), _t = new THREE.Quaternion(), UP = V(0, 1, 0);
 
 export class Beasts {
   // toss(вещь) — положить на землю то, что не влезло в рюкзак
   constructor({ scene, player, inv, world, toast, vitals, toss, bots = () => null, layer = 0 }) {
-    Object.assign(this, { scene, player, inv, world, toast, vitals, toss, bots, layer, list: [], near: [], prey: [], owed: [], cd: 0, blow: null, target: null, time: 0, memo: new Map() });
+    Object.assign(this, { scene, player, inv, world, toast, vitals, toss, bots, layer, list: [], near: [], prey: [], owed: [], cd: 0, blow: null, target: null, time: 0, memo: new Map(), fit: new Map() });
     this.nav = null;
     this.blob = new THREE.CircleGeometry(1, 18).rotateX(-PI / 2);
     this.shade = mat({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying vec2 vP; void main(){ gl_FragColor = vec4(0.05, 0.08, 0.15, 0.4 * smoothstep(1.0, 0.25, length(vP))); }' });
+    // дома и их детали мешают проходу: где что стоит, помним, чтобы знать место сломанного
+    const where = new Map((world.snapshot().base || []).map((p) => [p.id, p]));
     world.on((ev) => {
+      if (ev.type === 'bPlaced') { where.set(ev.piece.id, ev.piece); this.changed(ev.piece.x, ev.piece.z); }
+      if (ev.type === 'bRemoved') for (const id of ev.ids) { const p = where.get(id); if (p) { where.delete(id); this.changed(p.x, p.z); } }
       if (ev.type !== 'hunted' || !Object.hasOwn(BEASTS, ev.kind)) return;
       const s = this.list.find((q) => q.id === ev.id);
       if (s) this.die(s, ev.at);
@@ -78,9 +85,64 @@ export class Beasts {
       if (!c.off && y < (c.y1 ?? FAR) && y + 1.6 > (c.y0 ?? -FAR) && hypot(c.x - x, c.z - z) < max(0.5, c.r) + 0.5) return FAR;
     return y;
   }
-  free(s, x, z, y = s.p.y) {
+  // Поместится ли зверь на клетке целиком: рядом ни скал, ни обрыва, ни крутого склона, над головой пусто
+  fits(s, i, j) {
+    const { zone, kind, K } = s, memo = this.fit.get(zone + kind) || this.fit.set(zone + kind, new Map()).get(zone + kind), k = i * 4096 + j;
+    let v = memo.get(k);
+    if (v === undefined) {
+      const y = this.floor(zone, i, j);
+      v = y < FAR;
+      for (let a = -2; v && a <= 2; a++) for (let b = -2; v && b <= 2; b++) {
+        const d = hypot(a, b);
+        if (d && d <= K.room) v = abs(this.floor(zone, i + a, j + b) - y) < 0.2 + d * STEEP;
+      }
+      if (v && K.h > 1.6) v = !solidObjectAt(i, y + K.h * 0.65, j, 0, true) && !solidObjectAt(i, y + K.h, j, 0, true);
+      memo.set(k, v);
+    }
+    return v;
+  }
+  free(s, x, z) {
+    const i = Math.round(x), j = Math.round(z);
+    if (s.map?.done ? !this.steps(s, i, j) : !this.fits(s, i, j)) return false;
     const h = this.floor(s.zone, x, z);
-    return h < FAR && abs(h - y) < 1.5 && !solidObjectAt(x, y + 0.9, z, 0, true);
+    return abs(h - s.p.y) < 0.6 + flat(s.p, { x, z }) * 1.1 && !solidObjectAt(x, h + 0.9, z, 0, true);
+  }
+  // Карта владений: сколько шагов от каждой клетки до дома (0 — оттуда домой не дойти). По ней зверь выходит из любого тупика
+  steps(s, i, j) { const m = s.map, a = i - m.i, b = j - m.j; return abs(a) > m.R || abs(b) > m.R ? 0 : m.at[(b + m.R) * m.w + a + m.R]; }
+  *survey(s) {
+    const R = Math.ceil(s.K.leash * 1.15), w = R * 2 + 1, m = { i: Math.round(s.home.x), j: Math.round(s.home.z), R, w, at: new Int16Array(w * w), done: false }, line = [R * w + R];
+    s.map = m; m.at[line[0]] = 1;
+    for (let n = 0; n < line.length; n++) {
+      if (n % 2 === 0) yield;
+      const k = line[n], a = k % w - R, b = (k / w | 0) - R;
+      for (const [x, z] of SIDES) {
+        const q = k + z * w + x;
+        if (abs(a + x) > R || abs(b + z) > R || hypot(a + x, b + z) > R || m.at[q] || !this.fits(s, m.i + a + x, m.j + b + z)) continue;
+        m.at[q] = m.at[k] + 1; line.push(q);
+      }
+    }
+    m.done = true;
+  }
+  // Куда идти домой с этого места: к соседней клетке, до которой меньше шагов
+  homeward(s) {
+    const far = atan2(s.home.x - s.p.x, s.home.z - s.p.z);
+    if (!s.map?.done) return far;
+    const i = Math.round(s.p.x), j = Math.round(s.p.z);
+    let best = null, low = this.steps(s, i, j) || 1e9;
+    for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const n = this.steps(s, i + a, j + b); if (n && n < low && this.open(s, i + a, j + b)) { low = n; best = [i + a, j + b]; } }
+    return best ? atan2(best[0] - s.p.x, best[1] - s.p.z) : far;
+  }
+  // Можно ли пройти к точке по прямой
+  open(s, x, z) {
+    const d = hypot(x - s.p.x, z - s.p.z), n = Math.ceil(d / 0.5);
+    for (let k = 1; k <= n; k++) if (!this.steps(s, Math.round(s.p.x + (x - s.p.x) * k / n), Math.round(s.p.z + (z - s.p.z) * k / n))) return false;
+    return true;
+  }
+  // Построили или сломали дом: карту вокруг составят заново
+  changed(x, z) {
+    if (this.nav) this.nav.forget(x, z);
+    for (const m of [this.memo, ...this.fit.values()]) for (let a = -7; a <= 7; a++) for (let b = -7; b <= 7; b++) m.delete((Math.round(x) + a) * 4096 + Math.round(z) + b);
+    for (const s of this.list) if (flat(s.home, { x, z }) < s.K.leash * 1.15 + 6) s.map = s.plan = null;
   }
   // Ровное место, где зверю есть куда шагнуть
   roomy(zone, x, z, r) {
@@ -106,7 +168,7 @@ export class Beasts {
   add(id, kind, zone, p, rnd, killed) {
     const K = BEASTS[kind], s = {
       id, kind, zone, K, p, home: p.clone(), yaw: rnd() * TAU, v: 0, vel: V(), n: V(0, 1, 0), hp: K.hp, state: 'idle', t: rnd() * 5, wait: rnd() * 6, low: 0, ph: rnd() * 9, seed: rnd() * 40, rnd: mulberry32(Math.floor(idRand(id) * 1e9)),
-      cool: 0, hit: 0, look: 0, eye: 0, tilt: 0, breath: 0, anger: 0, lost: 0, foe: null, prey: null, puppet: null, dir: 0, dirT: 0, hurtAt: -1e9, k: 1,
+      cool: 0, hit: 0, look: 0, eye: 0, tilt: 0, breath: 0, anger: 0, lost: 0, foe: null, prey: null, puppet: null, dir: 0, dirT: 0, detour: 0, stuck: 0, jam: 0, jamP: null, hop: 0, map: null, plan: null, hurtAt: -1e9, k: 1,
     };
     // каким зверя видят боты (bots/fight.js, bots/hunter.js)
     s.foe = { name: K.name, id, kind, beast: s, hidden: false, av: { pos: s.p, vel: s.vel }, get hp() { return s.hp; }, get gone() { return s.state === 'gone' || s.state === 'die'; }, get lunging() { return s.state === 'crouch' || s.state === 'leap' || s.state === 'ram'; }, hurt: (dmg, bot) => this.strike(s, dmg, bot), marks: () => this.shape(s) };
@@ -126,11 +188,17 @@ export class Beasts {
     const K = s.K;
     if (v > 0 && (s.dirT -= dt) <= 0) {
       s.dirT = 0.12; s.blocked = true;
-      const reach = K.r + K.long + 0.6 + v * 0.16;
-      for (const off of [0, 0.45, -0.45, 0.95, -0.95, 1.6, -1.6, 2.4, -2.4]) {
+      // смотрит вперёд: на бегу выбирает, где дальше видно свободный путь, а не ближайший тупик
+      const reach = K.r + 0.5 + v * 0.1, far = max(reach, min(6, v * 0.7));
+      let best = -1e9;
+      for (const off of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.7, -1.7, 2.4, -2.4, PI]) {
         const a = yaw + off * (s.side || 1);
-        if (this.free(s, s.p.x + sin(a) * reach, s.p.z + cos(a) * reach) && this.free(s, s.p.x + sin(a) * reach * 0.5, s.p.z + cos(a) * reach * 0.5)) { s.dir = a; s.blocked = false; if (off < 0) s.side = -(s.side || 1); break; }
+        let d = 0;
+        while (d < far && this.free(s, s.p.x + sin(a) * (d + 0.5), s.p.z + cos(a) * (d + 0.5))) d += 0.5;
+        const score = d - abs(off) * far * 0.3;
+        if (d >= min(reach, 1) && score > best) { best = score; s.dir = a; s.blocked = false; s.turned = off < 0; }
       }
+      if (!s.blocked && s.turned) s.side = -(s.side || 1);
     }
     const want = v > 0 && !s.blocked ? s.dir : yaw, turn = wrap(want - s.yaw);
     s.yaw += max(-K.turn * dt, min(K.turn * dt, turn));
@@ -141,8 +209,20 @@ export class Beasts {
   // Сдвинуть вперёд по земле на скорость s.v
   slide(s, dt) {
     if (s.v < 0.02) return true;
-    const x = s.p.x + sin(s.yaw) * s.v * dt, z = s.p.z + cos(s.yaw) * s.v * dt;
-    if (!this.free(s, x, z)) { s.v = 0; return false; }
+    let x = s.p.x + sin(s.yaw) * s.v * dt, z = s.p.z + cos(s.yaw) * s.v * dt;
+    if ((s.state === 'ram' || s.state === 'leap') && (this.nosed(s, x, z) || !this.free(s, x, z))) { s.v = 0; return false; }
+    // если тесно уже там, где стоит, выйти можно туда, где в полушаге свободно
+    if (!this.free(s, x, z) && (this.free(s, s.p.x, s.p.z) || !this.free(s, s.p.x + sin(s.yaw) * 0.6, s.p.z + cos(s.yaw) * 0.6))) {
+      // задел угол: скользит вдоль него, а если и так нельзя, отходит к середине свободного места
+      if (this.free(s, x, s.p.z) && abs(x - s.p.x) > s.v * dt * 0.3) z = s.p.z;
+      else if (this.free(s, s.p.x, z) && abs(z - s.p.z) > s.v * dt * 0.3) x = s.p.x;
+      else {
+        const i = Math.round(s.p.x), j = Math.round(s.p.z), d = hypot(i - s.p.x, j - s.p.z);
+        if (d < 0.08) { s.v = 0; return false; }
+        const k = min(1, s.v * dt / d);
+        x = s.p.x + (i - s.p.x) * k; z = s.p.z + (j - s.p.z) * k;
+      }
+    }
     s.p.x = x; s.p.z = z;
     return true;
   }
@@ -190,7 +270,8 @@ export class Beasts {
       if (q && calm && s.kind === 'cherepolov' && (s.state !== 'back' || s.t > 4)) this.rouse(s, q);
       else if (q && calm && !s.K.dmg) this.scare(s, q);
     }
-    const far = flat(s.p, s.home), homeward = atan2(s.home.x - s.p.x, s.home.z - s.p.z);
+    const far = flat(s.p, s.home), homeward = this.homeward(s);
+    this.unstick(s, dt);
     if (s.state === 'idle') {
       this.go(s, s.yaw, 0, dt);
       s.low += ((s.nap ? 1 : 0) - s.low) * min(1, dt * 1.6);   // валунник ложится и становится похож на камень
@@ -198,14 +279,14 @@ export class Beasts {
       if (s.nap) { s.nap = false; s.wait = 1.5; return; }
       for (let i = 0; i < 6; i++) {
         const a = s.rnd() * TAU, d = K.roam * sqrt(s.rnd()), x = s.home.x + cos(a) * d, z = s.home.z + sin(a) * d;
-        if (this.free(s, x, z, s.home.y)) { s.goal = { x, z }; this.become(s, 'walk'); return; }
+        if (s.map?.done ? this.steps(s, Math.round(x), Math.round(z)) : this.fits(s, Math.round(x), Math.round(z))) { s.goal = { x, z }; this.become(s, 'walk'); return; }
       }
       s.wait = 3;
     } else if (s.state === 'walk') {
       s.low = 0;
       const d = flat(s.p, s.goal);
       this.go(s, atan2(s.goal.x - s.p.x, s.goal.z - s.p.z), K.walk, dt);
-      if (d < 0.8 || s.t > 16) { this.become(s, 'idle'); s.nap = s.kind === 'valunnik' && s.rnd() < 0.6; s.wait = s.nap ? 18 + s.rnd() * 25 : 2 + s.rnd() * 6; s.graze = s.rnd() < 0.7; }
+      if (d < 0.8 || s.t > 16 || s.stuck > 2.5) { this.become(s, 'idle'); s.nap = s.kind === 'valunnik' && s.rnd() < 0.6; s.wait = s.nap ? 18 + s.rnd() * 25 : 2 + s.rnd() * 6; s.graze = s.rnd() < 0.7; }
     } else if (s.state === 'back') {
       this.go(s, homeward, K.walk * 2.2, dt);
       if (far < 3 || s.t > 40) { this.become(s, 'idle'); s.wait = 2; }
@@ -215,10 +296,43 @@ export class Beasts {
       const pull = max(0, min(1, (far - K.leash * 0.6) / (K.leash * 0.4))), side = wrap(homeward - off);
       s.breath -= dt;
       const v = s.breath > 0 ? K.run : K.run * (K.pant ? 0.3 : 0.74);
+      if ((s.detour -= dt) > 0) { this.go(s, homeward, K.run, dt); return; }   // из тупика — мимо того, кто пугает
+      if (s.stuck > 0.6) { s.detour = 1.5 + s.rnd(); s.stuck = 0; }
       this.go(s, off + side * pull * 0.7 + sin(this.time * 2.3 + s.seed) * (s.kind === 'ushan' ? 0.5 : 0.15), v, dt);
       if (K.pant && s.breath < -K.pant) s.breath = K.wind * 0.8;
       if (s.t > 1.5 && d > max(K.see * 1.7, 13)) { this.become(s, 'idle'); s.wait = 2 + s.rnd() * 3; s.graze = false; }
     } else this.fight(s, dt, far);
+  }
+  // Морда упёрлась в камень, стену или склон
+  nosed(s, x, z) {
+    const d = s.K.long + (s.kind === 'ushan' ? 0.2 : 0.7), a = x + sin(s.yaw) * d, b = z + cos(s.yaw) * d, y = s.p.y + s.K.h * 0.6;
+    return this.floor(s.zone, a, b) > y || !!solidObjectAt(a, y, b, 0, true);
+  }
+  // Стоит на месте, хотя идёт: сколько секунд. Если зажало совсем, а игрок не смотрит, возвращается домой
+  unstick(s, dt) {
+    const go = s.state === 'walk' || s.state === 'flee' || s.state === 'back' || s.state === 'chase';
+    s.stuck = go && s.v < 0.3 ? (s.stuck || 0) + dt : 0;
+    // полторы секунды ни шагу: сам переступает на соседнее свободное место, что ближе к дому
+    if (!go || !s.jamP || flat(s.p, s.jamP) > 0.25) { (s.jamP ||= V()).copy(s.p); s.jam = 0; } else s.jam += dt;
+    if (s.jam > 1.5 && s.map?.done) { s.jam = 0; s.hop = 0.7; }
+    if ((s.hop -= dt) > 0) {
+      const i = Math.round(s.p.x), j = Math.round(s.p.z), now = this.steps(s, i, j) || 1e9, to = SIDES.find(([a, b]) => { const n = this.steps(s, i + a, j + b); return n && n < now; });
+      if (to) { const x = i + to[0] - s.p.x, z = j + to[1] - s.p.z, d = hypot(x, z) || 1; s.p.x += x / d * dt * 2; s.p.z += z / d * dt * 2; }
+    }
+    if (s.v < 0.5 && s.state !== 'ram' && s.state !== 'leap' && this.nosed(s, s.p.x, s.p.z)) {   // отступает от камня, пока есть куда
+      const x = s.p.x - sin(s.yaw) * dt * 1.5, z = s.p.z - cos(s.yaw) * dt * 1.5;
+      if (this.free(s, x, z)) { s.p.x = x; s.p.z = z; }
+    }
+    if (s.map?.done && !this.steps(s, Math.round(s.p.x), Math.round(s.p.z))) {   // сюда не пройти: выбирается на ближайшее свободное место
+      for (let r = 1; r < 6; r++) for (let a = 0; a < 8; a++) {
+        const x = Math.round(s.p.x + cos(a * TAU / 8) * r), z = Math.round(s.p.z + sin(a * TAU / 8) * r);
+        if (!this.steps(s, x, z)) continue;
+        const d = hypot(x - s.p.x, z - s.p.z) || 1, k = min(1, dt * 3 / d);
+        s.p.x += (x - s.p.x) * k; s.p.z += (z - s.p.z) * k;
+        return;
+      }
+      if (flat(s.p, this.player.pos) > 12) this.back(s);
+    }
   }
   // Валунник: целится, таранит по прямой, переводит дух. Череполов: догоняет, приседает, прыгает и кусает
   fight(s, dt, far) {
@@ -330,6 +444,7 @@ export class Beasts {
     if (want && this.target && this.cd <= 0) {
       const s = this.target; pl.facing = atan2(s.p.x - p.x, s.p.z - p.z); pl.swingT = SWING; this.cd = SWING + 0.12; this.blow = { s, held: pl.held, at: SWING * 0.42 };
     }
+    let spare = 0.8;   // мс на карты владений за кадр
     let clay = 3;   // мс на лепку новых фигур за кадр
     for (const s of this.list) {
       if (s.state === 'gone') {
@@ -344,6 +459,11 @@ export class Beasts {
         continue;
       }
       s.hit = max(0, s.hit - dt * 5);
+      if (!s.map?.done && spare > 0) {
+        const t = performance.now(); s.plan ||= this.survey(s);
+        while (performance.now() - t < spare && !s.plan.next().done);
+        spare -= performance.now() - t;
+      }
       const x = s.p.x, z = s.p.z;
       if (s.state === 'die') { s.t += dt; s.k = min(1, (DIE - s.t) / 0.9); if (s.t > DIE) { this.become(s, 'gone'); continue; } } else this.think(s, dt);
       this.ground(s, dt);
@@ -365,6 +485,16 @@ export class Beasts {
     P.shadow = new THREE.Mesh(this.blob, this.shade); P.shadow.renderOrder = 1;
     for (const m of [P.mesh, P.shadow]) { m.layers.set(s.zone === 'valley' ? this.layer : 0); this.scene.add(m); }
   }
+  // Под экраном загрузки: слепить фигуру и отдать её видеокарте. Первый зверь каждого вида остаётся спрятанным,
+  // чтобы видеокарта не забыла его шейдер
+  get kinds() { return SHAPES; }
+  warm(kind) {
+    const all = this.ready ||= new Map();
+    let m = all.get(kind);
+    if (!m) { m = new Puppet(kind).mesh; m.frustumCulled = false; m.position.set(0, -3000, 0); all.set(kind, m); this.scene.add(m); }
+    m.visible = true;
+  }
+  warmed() { for (const m of this.ready?.values() || []) m.visible = false; }
   hide(s) { this.scene.remove(s.puppet.mesh, s.puppet.shadow); s.puppet.mesh.material.dispose(); s.puppet = null; }
   pose(s, dt) {
     const P = s.puppet, m = P.mesh, K = s.K;

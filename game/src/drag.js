@@ -16,9 +16,10 @@ function near(el, x, y, pad) {
 export function bindDrag({ areas, host, cells, item, can = () => true, drop, zones, toss }) {
   let d = null, ended = -1e9;
 
+  // Сначала читаем, где ячейки, потом двигаем значок: наоборот браузер каждый раз пересчитывал бы всю разметку.
+  // Двигаем через transform: у значка свой маленький слой (.dragItem), и телефон его только сдвигает.
+  // Через left/top значок попадал в прозрачный слой на весь экран, и тот рисовался заново на каждое движение пальца
   const place = (e) => {
-    d.ghost.style.left = e.clientX + 'px';
-    d.ghost.style.top = e.clientY - (e.pointerType === 'mouse' ? 0 : 30) + 'px'; // палец не закрывает предмет
     const cell = cells().find((c) => near(c, e.clientX, e.clientY, 3));
     const to = cell && cell !== d.cell && can(d.cell, cell) ? cell : null;
     if (to !== d.to) {
@@ -27,7 +28,13 @@ export function bindDrag({ areas, host, cells, item, can = () => true, drop, zon
       d.to = to;
     }
     d.out = !!toss && !cell && !zones().some((z) => near(z, e.clientX, e.clientY, 14));
+    d.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY - (e.pointerType === 'mouse' ? 0 : 30)}px)`; // палец не закрывает предмет
     d.ghost.classList.toggle('out', d.out);
+  };
+  // Палец шлёт движения чаще, чем меняется кадр: хватает одного, последнего, на кадр
+  const follow = (e) => {
+    if (!d.move) requestAnimationFrame(() => { const m = d?.move; if (m) { d.move = null; place(m); } });
+    d.move = e;
   };
   const begin = (e) => {
     const g = (d.ghost = document.createElement('div'));
@@ -54,7 +61,7 @@ export function bindDrag({ areas, host, cells, item, can = () => true, drop, zon
   for (const area of areas) area.addEventListener('touchmove', (e) => { if (d && e.cancelable) e.preventDefault(); }, { passive: false });
   addEventListener('pointermove', (e) => {
     if (!d || e.pointerId !== d.pointer) return;
-    if (d.ghost) place(e);
+    if (d.ghost) follow(e);
     else if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > START) begin(e);
   }, true);
   addEventListener('pointerup', (e) => {

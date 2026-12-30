@@ -64,6 +64,7 @@ export const RULES = {
     furnace: { name:'Печь', cat:'camp', cost:{ stone:30, log:5 } },
     campfire: { name:'Костёр', cat:'camp', cost:{ log:5, stone:3 } },
     door: { name:'Дверь', cat:'build', cost: B.ADDONS.door.cost },
+    gate: { name:'Железные ворота', cat:'build', cost: B.ADDONS.gate.cost, study: true },
     bars: { name:'Решётка на окно', cat:'build', cost: B.ADDONS.bars.cost },
     lock: { name:'Замок', cat:'build', cost: B.ADDONS.lock.cost },
     heart: { name:'Сердце лагеря', cat:'build', cost: B.cost('heart') },
@@ -80,6 +81,9 @@ export const RULES = {
     firebolt: { name: 'Огненные болты', cat: 'weapon', cost: { bolt: 3, cotton: 2, dust: 3 }, n: 3, study: true },
     molotov: { name: 'Молотов', cat: 'weapon', cost: { cotton: 10, dust: 10 }, study: true },
     flamer:  { name: 'Огнемёт', cat: 'weapon', cost: { metal: 40, gear: 2, dust: 20 }, study: true },
+    // кристальный автомат: корпус из фиолетовых кристаллов, патроны на синей пыли
+    zapper:  { name: 'Кристальный автомат', cat: 'weapon', cost: { metal: 40, gear: 3, pdust: 20 }, study: true },
+    slug:    { name: 'Кристальные патроны', cat: 'weapon', cost: { dust: 5, metal: 2, coal: 2 }, n: 20 },
     backpack: { name: 'Рюкзак', cat: 'tool', cost: { cotton: 40, metal: 10 }, study: true },
     // кожаная броня: добыча с охоты и хлопок на подкладку. Простая, изучать не нужно
     hide_helmet: { name: 'Кожаный шлем', cat: 'armor', cost: { hide: 3, bone: 4 } },
@@ -404,7 +408,8 @@ class LocalAuthority {
       const p = { t: q.t, g: B.WOOD, x: +q.x, y: +q.y, z: +q.z, r: +q.r || 0 };
       // опора и чужие Сердца — дело ближайшего круга: на сервере с ботами домов много
       const by = all.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < B.HEART_R * 2 + 2);
-      const why = B.check(p, by, B.stability(by), env);
+      // прочность держится на соседях: дальше двенадцати метров смотреть незачем, а у клана деталей сотни
+      const why = B.check(p, by, B.stability(by.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < 12)), env);
       if (why) return deny(why);
       p.id = 'b' + this.base.next++; p.by = me; p.at = now;
       if (p.t === 'heart') p.auth = [me];
@@ -479,8 +484,8 @@ class LocalAuthority {
     }
     if (ev.type === 'bAddon' && B.ADDONS[ev.what]) {
       const A = B.ADDONS[ev.what];
-      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
-      if (ev.what === 'door') p.door = { open: false };
+      if (!B.addonFits(ev.what, p)) return deny({ door: 'Сюда дверь не встанет', gate: 'Ворота ставятся в арку', bars: 'Сюда решётка не встанет', lock: 'Замок ставится на дверь' }[ev.what]);
+      if (ev.what === 'door' || ev.what === 'gate') p.door = { open: false };
       if (ev.what === 'bars') p.bars = 1;
       if (ev.what === 'lock') { p.door.lock = { auth: [me] }; p.door.open = false; }
       return done({ type: 'bChanged', piece: B.pack(p), cost: ev.item && RULES.recipes[ev.what] ? { [ev.what]: 1 } : { ...A.cost } }); // готовая вещь из рюкзака или сразу из дерева

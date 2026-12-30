@@ -275,7 +275,7 @@ export class Starter {
       // у героя от третьего лица — запечённая модель, крупнее: герой маленький, а вещь должна читаться
       const w = new THREE.Mesh(this.wgeo[id], this.mat);
       w.scale.setScalar(1.7); w.position.set(0, -0.44, 0.06); w.rotation.set(0.3, 0, 0); w.visible = false;
-      this.player.m.armR.add(w); this.player.m.tools[id] = w;
+      this.player.m.main.add(w); this.player.m.tools[id] = w;
     }
   }
 

@@ -4,6 +4,7 @@ import { heldGeometry } from './held-items.js';
 import { weapon } from './bots/fight.js';
 import * as P from './lift-plan.js';
 import { sfx } from './sound.js';
+import { LOAD } from './act-pose.js';
 
 // Арбалет: прицел, перезарядка, полёт болта. Урон и дальность — WEAPONS.bolt и boltHead (bots/fight.js),
 // рецепты — RULES.recipes. Болт летит сам и проверяет путь мелкими шагами: стена дома всего 0.24 м.
@@ -67,11 +68,11 @@ export class Crossbow {
     const { bots, rivals, jelly, miners, spiders, beasts } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
-      man(p.x, p.y, p.z, (head, id = 'bolt') => B.wound(b, weapon(id + (head ? 'Head' : '')).dmg, B.hero, id === 'flame'));
+      man(p.x, p.y, p.z, (head, id = 'bolt') => { const W = weapon(id + (head ? 'Head' : '')); B.wound(b, W.dmg, B.hero, id === 'flame', W.push); });
     }
     if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head, id = 'bolt') => R.wound(b, 0, null, id + (head ? 'Head' : ''))); }
-    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' ? 1 : 4) });
-    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' ? 1 : head ? 4 : 3));
+    for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' || id === 'slug' ? 1 : 4) });
+    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' || id === 'slug' ? 1 : head ? 4 : 3));
     if (spiders) out.push(...spiders.marks());
     if (beasts) out.push(...beasts.marks());
     return out;
@@ -132,8 +133,9 @@ export class Crossbow {
     if (this.wait > 0 && up && this.bolts) {
       const was = this.wait;
       this.wait -= dt;
-      if (was > BOW.reload * 0.62 && this.wait <= BOW.reload * 0.62) sfx('climb', 0.45);
-      if (this.wait <= 0) sfx('click', 1);
+      const at = (k) => was > BOW.reload * (1 - k) && this.wait <= BOW.reload * (1 - k);
+      if (at(LOAD.take)) sfx('climb', 0.45);              // тянет тетиву
+      if (at(LOAD.cocked) || at(LOAD.seat)) sfx('click', 1);   // тетива встала на замок, болт лёг
     }
     pl.bowK = this.charge;
     pl.bowLoaded = this.bolts > 0 && this.charge > 0.72;

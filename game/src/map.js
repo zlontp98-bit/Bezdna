@@ -85,6 +85,7 @@ export class GameMap {
     this.open = false; this.tab = 'surf'; this.zoom = 1; this.cx = 0.5; this.cy = 0.5; // центр вида (доля карты)
     this.sel = null;          // { mark? , x, z, y, lvl, c, ic, name }
     this.imgs = {};           // готовые картинки уровней
+    this.maps = {}; this.jobs = {};   // подробные карты поверхности и долины и те, что ещё рисуются
     this.imgDirty = { cave: true, vall: true };
     this.buildDom(hud);
   }
@@ -260,10 +261,12 @@ export class GameMap {
   // ---- картинки уровней ----
   // Рельеф с тенью от склонов (свет слева сверху) — как нарисованная карта
   surfImage() {
-    if (this.imgs.surf) return this.imgs.surf;
+    return this.maps.surf || (this.jobs.surf ||= this.surfJob()).c;
+  }
+  surfJob() {
     const L = LEVELS.surf;
     const hAt = (x, z) => { const r = Math.hypot(x, z); return r > 206 ? 22 + (r - 206) * 0.7 + fbm(x * 0.018, z * 0.018, 4) * 16 : heightAt(x, z); };
-    return (this.imgs.surf = relief(L, 400, hAt, (x, z, h, t) => {
+    return relief(L, 400, hAt, (x, z, h, t) => {
       const r = Math.hypot(x, z);
       if (r > 206) { const k = clamp01((h - 30) / 60); return [mix(150, 200, k), mix(140, 190, k), mix(118, 168, k)]; }
       if (r < 33 && h < -170) return [72, 132, 172, 1];
@@ -273,13 +276,17 @@ export class GameMap {
       const n = fbm(x * 0.02 + 7, z * 0.02 - 3, 3);
       if (h < 14) return [mix(110, 134, t) + n * 14, mix(156, 172, t) + n * 10, mix(82, 92, t)];
       return [164, 158, 122];
-    }, 10));
+    }, 10);
   }
   valleyImage() {
-    if (this.imgs.vall || !UW.ready) return this.imgs.vall || this.fogImage('vall');
+    if (this.maps.vall) return this.maps.vall;
+    if (UW.ready) this.jobs.vall ||= this.valleyJob();
+    return this.fogImage('vall');   // пока подробная карта рисуется — простая
+  }
+  valleyJob() {
     const L = LEVELS.vall;
     const hAt = (x, z) => uwGround(x, z) ?? UW.Y0 + 230 + fbm(x * 0.02, z * 0.02, 4) * 40;
-    return (this.imgs.vall = relief(L, 400, hAt, (x, z, h) => {
+    return relief(L, 400, hAt, (x, z, h) => {
       const ly = h - UW.Y0, d = Math.hypot(x - UW.CX, z - UW.CZ);
       if (d < 16) return [236, 226, 176, 1];
       if (h < lakeLevel(x, z)) return [72, 132, 172, 1];
@@ -287,7 +294,21 @@ export class GameMap {
       if (ly < 10) { const n = fbm(x * 0.02, z * 0.02 + 5, 3); return [104 + n * 14, 156 + n * 12, 92]; }
       if (ly < 45) { const k = (ly - 10) / 35; return [mix(126, 168, k), mix(156, 160, k), mix(100, 128, k)]; }
       const k = clamp01((ly - 45) / 150); return [mix(172, 214, k), mix(166, 208, k), mix(146, 192, k)];
-    }, 0));
+    }, 0);
+  }
+  // Подробная карта рисуется понемногу и заранее, пока герой на этом уровне: вся сразу она стоила рывка в полсекунды.
+  // Открыли раньше, чем готова, — дорисовываем на глазах, отдавая ей больше времени в кадре
+  prepare(ms) {
+    const p = this.player.pos, lvl = this.open ? this.tab : this.expedition?.inside ? '' : levelOf(p.x, p.y, p.z);
+    if (this.maps[lvl] || (lvl !== 'surf' && (lvl !== 'vall' || !UW.ready))) return;
+    const job = this.jobs[lvl] ||= lvl === 'surf' ? this.surfJob() : this.valleyJob();
+    const till = performance.now() + ms;
+    do {
+      if (!job.next().done) continue;
+      this.maps[lvl] = job.c; delete this.jobs[lvl];
+      this.drawT = 0;
+      return;
+    } while (performance.now() < till);
   }
   // Долина луча видна вся сразу: заполняем сетку по настоящей высоте пола, как только долина построена
   fillValley() {
@@ -445,6 +466,7 @@ export class GameMap {
     if (this.revT <= 0 && !this.expedition?.inside && lvl === 'cave') { this.revT = 0.35; this.reveal(lvl, p); }
     this.saveT -= dt;
     if (this.dirty && this.saveT <= 0) { this.saveT = 10; this.save(); }
+    this.prepare(this.open ? 8 : 1.5);
     if (this.open) { this.drawT = (this.drawT || 0) - dt; if (this.drawT <= 0) { this.drawT = 0.2; this.draw(); } }
     this.compass(yaw, show && !this.open);
   }
@@ -535,13 +557,20 @@ const STEP = `<span class="cStep">${STEP_ICON}</span>`;
 
 // Картинка уровня: высота → цвет (paint) и тень склонов. paint может вернуть [r,g,b,1] — тогда без тени (вода, свет).
 // contour — шаг горизонталей в метрах (0 — без них).
+// Считается по строкам: next() — ещё одна строка, c — холст, на котором они появляются полосами. N кратно 40
 function relief(L, N, hAt, paint, contour) {
   const c = document.createElement('canvas'); c.width = c.height = N;
+  return Object.assign(reliefRows(c, L, N, hAt, paint, contour), { c });
+}
+function* reliefRows(c, L, N, hAt, paint, contour) {
   const g = c.getContext('2d'), im = g.createImageData(N, N), H = new Float32Array(N * N), st = L.span / N;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = hAt(L.x0 + (i + 0.5) * st, L.z0 + (j + 0.5) * st);
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) H[j * N + i] = hAt(L.x0 + (i + 0.5) * st, L.z0 + (j + 0.5) * st);
+    yield;
+  }
   const lx = -0.55, ly = -0.6, lz = 0.58;                // свет слева сверху
   let lo = Infinity, hi = -Infinity; for (const h of H) { if (h < lo) lo = h; if (h > hi) hi = h; }
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) {
     const k = j * N + i, h = H[k], x = L.x0 + (i + 0.5) * st, z = L.z0 + (j + 0.5) * st;
     const hx = (H[j * N + Math.min(N - 1, i + 1)] - H[j * N + Math.max(0, i - 1)]) / (2 * st);
     const hz = (H[Math.min(N - 1, j + 1) * N + i] - H[Math.max(0, j - 1) * N + i]) / (2 * st);
@@ -554,8 +583,9 @@ function relief(L, N, hAt, paint, contour) {
     }
     im.data[k * 4] = Math.min(255, col[0] * sh); im.data[k * 4 + 1] = Math.min(255, col[1] * sh); im.data[k * 4 + 2] = Math.min(255, col[2] * sh); im.data[k * 4 + 3] = 255;
   }
-  g.putImageData(im, 0, 0);
-  return c;
+    if (j % 40 === 39) g.putImageData(im, 0, 0, 0, j - 39, N, 40);   // полосами: каждый перенос на холст стоит времени
+    yield;
+  }
 }
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }

@@ -24,6 +24,7 @@ const SIDES = join([cut(0), cut(24)]);                // четыре бока �
 
 export class Kit {
   constructor(P, seed) { this.P = P; this.seed = seed; this.out = []; this.n = 0; }
+  leaf(from) { for (let i = from; i < this.out.length; i++) this.out[i].leaf = true; }   // всё, что добавлено с from, — полотно двери или крышка люка
   rnd() { return hash(this.seed, this.n++); }
   c(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
   put(geo, color, m, o = {}) { this.out.push(part(geo, color, { m: this.P.clone().multiply(o.pre ? o.pre.clone().multiply(m) : m), stone: o.stone || 0, glow: o.glow || 0 })); }
@@ -151,7 +152,7 @@ function wall(k, p, g, all) {
   if (door) {
     for (const x of [-1, 1]) k.trim(tg, 0.14, gh, th + 0.1, x * (gw / 2 + 0.055), gh / 2, 0);
     k.trim(tg, gw + (arch ? 0.3 : 0.46), 0.17, th + 0.14, 0, gh + 0.07, 0);
-    if (arch) for (const x of [-1, 1]) k.stick(tg, [x * gw / 2, gh - 0.55, 0], [x * (gw / 2 - 0.55), gh, 0], 0.13, 0.13);
+    if (B.isGate(p)) gateFrame(k); else if (arch) for (const x of [-1, 1]) k.stick(tg, [x * gw / 2, gh - 0.55, 0], [x * (gw / 2 - 0.55), gh, 0], 0.13, 0.13);
   }
   if (p.t === 'window') {
     const y0 = B.WIN_Y0, y1 = B.WIN_Y1, w = B.WIN_W / 2;
@@ -168,6 +169,39 @@ function door(k, p) {
   if (d.lock) { k.box(0.15, 0.2, 0.17, IRON, w - 0.13, 1.32, 0, o); k.box(0.05, 0.07, 0.19, 0xd9b44a, w - 0.13, 1.31, 0, o); }
 }
 
+// ---------- железные ворота ----------
+// Рельсы по бокам и короб над проёмом: полотно уезжает вверх и сматывается в него
+const GATE = { n: 8, w: B.ARCH_W - 0.1, lift: B.ARCH_H - 0.2, box: [B.ARCH_H - 0.04, B.ARCH_H + 0.36] };
+function gateFrame(k) {
+  const [y0, y1] = GATE.box, d = B.WT + 0.24;
+  k.mat(3, B.ARCH_W + 0.34, y1 - y0, d, SHEET[1], 0, (y0 + y1) / 2, 0);
+  for (const x of [-1, 0, 1]) k.box(0.07, y1 - y0 + 0.03, d + 0.04, STEEL, x * (B.ARCH_W / 2 + 0.05), (y0 + y1) / 2, 0);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) k.box(0.09, B.ARCH_H, 0.05, STEEL, x * (B.ARCH_W / 2 - 0.05), B.ARCH_H / 2, z * 0.085);
+}
+// Само полотно, опущенное: восемь железных полос, внизу жёлтый брус с ручкой
+export function gateParts(p) {
+  const k = new Kit(mat4(p.x, p.y, p.z, p.r), 'gate' + p.id), h = B.ARCH_H / GATE.n, w = GATE.w;
+  for (let i = 0; i < GATE.n; i++) {
+    const y = i * h;
+    if (i) k.mat(3, w, h, 0.06, SHEET[i % 2], 0, y + h / 2, 0);
+    else k.box(w, h, 0.08, 0xc99a34, 0, h / 2, 0);
+    if (i) k.box(w - 0.02, 0.05, 0.1, STEEL, 0, y + h * 0.72, 0);
+  }
+  for (let i = 0; i < 6; i++) k.put(boxG, 0x2b2d31, mat4(-0.9 + i * 0.36, h / 2, 0, 0, 0, V(0.13, h - 0.05, 0.088)));
+  k.box(0.34, 0.06, 0.2, IRON, 0, h + 0.1, 0);
+  if (p.door.lock) { k.box(0.17, 0.2, 0.15, IRON, w / 2 - 0.2, h + 0.17, 0); k.box(0.06, 0.07, 0.17, 0xd9b44a, w / 2 - 0.2, h + 0.16, 0); }
+  const n = B.cracks(p, 'door');
+  if (n) cracks(k, n, w, 0, B.ARCH_H, 0.12);
+  return k.out;
+}
+// Полотно поднято на k (0 — закрыто, 1 — открыто). rest — высоты вершин опущенного полотна, y — низ ворот.
+// Что доехало до короба, складывается внутри него и не торчит над стеной
+export function liftGate(out, rest, y, k) {
+  const up = GATE.lift * k, top = y + (GATE.box[0] + GATE.box[1]) / 2;
+  for (let i = 1; i < rest.length; i += 3) out[i] = Math.min(top, rest[i] + up);
+  return out;
+}
+
 // ---------- пол и фундамент ----------
 function deck(k, g, th) {
   const s = B.S;
@@ -177,10 +211,16 @@ function deck(k, g, th) {
     for (const [a, b] of [[-s / 2, m - 0.006], [m + 0.006, s / 2]]) k.wood(0.285, th, b - a, k.c(WOOD), x, -th / 2, (a + b) / 2, { geo: LID, along: 2 });
   } else { const n = g === 2 ? 4 : 3, l = s / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) k.mat(g, l - 0.024, th, l - 0.024, k.c(SKIN[g]), (i + 0.5) * l - s / 2, -th / 2, (j + 0.5) * l - s / 2, { geo: LID }); }
 }
+// Только лицевые грани: сквозь щель светил бы освещённый верх нижней доски, яркий пунктир на тёмной стороне.
+// Торец оставлен лишь у крайнего камня: он виден на углу
+const FRONT = cut(24, 6), FRONT_L = join([FRONT, cut(6, 6)]), FRONT_R = join([FRONT, cut(0, 6)]);
 function skirt(k, g, depth, w, pre) {   // боковина фундамента: сторона w, лицом к +z
   for (let y = 0.13, r = 0; y < depth; y += g === 1 ? 0.3 : 0.4, r++) {
-    if (g === 1) k.wood(w, 0.282, 0.02, k.c(WOOD), 0, -y - 0.15, 0, { pre, along: 0 });
-    else for (let x = -w / 2 - (r % 2) * 0.35; x < w / 2; x += 0.7) { const a = Math.max(x, -w / 2), b = Math.min(x + 0.7, w / 2); if (b - a > 0.08) k.mat(g, b - a - 0.03, 0.37, 0.02, k.c(SKIN[g]), (a + b) / 2, -y - 0.2, 0, { pre }); }
+    if (g === 1) k.wood(w, 0.282, 0.02, k.c(WOOD), 0, -y - 0.15, 0, { pre, along: 0, geo: FRONT });
+    else for (let x = -w / 2 - (r % 2) * 0.35; x < w / 2; x += 0.7) {
+      const a = Math.max(x, -w / 2), b = Math.min(x + 0.7, w / 2), geo = a === -w / 2 ? FRONT_L : b === w / 2 ? FRONT_R : FRONT;
+      if (b - a > 0.08) k.mat(g, b - a - 0.03, 0.37, 0.02, k.c(SKIN[g]), (a + b) / 2, -y - 0.2, 0, { pre, geo });
+    }
   }
 }
 // ---------- треугольник: сторона 3 м, середина — центр, одно ребро со стороны −z ----------
@@ -282,8 +322,9 @@ function cracks(k, n, w, y0, h, th, x = 0) {
   }
 }
 
-// Все части одной детали (уже в мире). all — остальные детали: крыша смотрит, есть ли сосед
-export function pieceParts(p, ground, all = []) {
+// Все части одной детали (уже в мире). all — остальные детали: крыша смотрит, есть ли сосед.
+// moving: false — без полотна ворот: в игре оно отдельная сетка и ездит само (base.js)
+export function pieceParts(p, ground, all = [], moving = true) {
   const k = new Kit(mat4(p.x, p.y, p.z, p.r), String(p.id || 'g')), g = p.g, s = B.S;
   if (p.t === 'fnd' || p.t === 'tfnd') {
     const G = ground ? B.groundRange(p, ground) : { min: p.y - 2 }, depth = G.hang ? Math.min(1.2, p.y - G.min + 0.15) : p.y - G.min + 0.4;
@@ -298,7 +339,11 @@ export function pieceParts(p, ground, all = []) {
       deck(k, g, 0.12);
     } else {
       triDeck(k, g, 0.12);
-      for (const [x, z] of [[0, -TR], [B.S / 4, TR / 2], [-B.S / 4, TR / 2]]) if (open(x, z)) { const pre = mat4(x * 0.985, 0, z * 0.985, Math.atan2(x, z)); skirt(k, g, depth, s - 0.1, pre); }
+      for (const [x, z] of [[0, -TR], [B.S / 4, TR / 2], [-B.S / 4, TR / 2]]) if (open(x, z)) {
+        const pre = mat4(x * 0.985, 0, z * 0.985, Math.atan2(x, z)), y = -depth / 2 - 0.05;
+        k.gaps(g, boxG.clone(), pre.clone().multiply(mat4(0, y, -0.03, 0, 0, V(s - 0.1, depth, 0.02))), 1, -0.13, g === 1 ? 0.3 : 0.4, [0, y, 0], [s - 0.1, depth, 0.02]);   // без серединки щели были бы сквозными
+        skirt(k, g, depth, s - 0.1, pre);
+      }
       for (const [x, z] of TRI) k.trim(g, 0.26, depth, 0.26, x * 0.95, -depth / 2 - 0.045, z * 0.95, { geo: cylP });
     }
   } else if (p.t === 'floor') {
@@ -312,10 +357,12 @@ export function pieceParts(p, ground, all = []) {
   else if (p.t === 'spiral') spiral(k, g);
   else if (B.isWall(p.t)) {
     wall(k, p, g, all);
-    if (p.door) door(k, p);
+    const gate = B.isGate(p);
+    if (gate && moving) k.out.push(...gateParts(p).map((q) => { const a = q.attributes.position.array; liftGate(a, a.slice(), p.y, p.door.open ? 1 : 0); return q; }));
+    let n = k.out.length; if (p.door && !gate) { door(k, p); k.leaf(n); }
     const body = B.cracks(p, 'body');
     if (body) for (const [x0, x1, y0, y1] of wallRects(p.t)) if (y1 - y0 > 1) cracks(k, body, x1 - x0, y0, y1 - y0, B.WT + 0.03, (x0 + x1) / 2);
-    if (p.door && !p.door.open && B.cracks(p, 'door')) cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13);
+    if (p.door && !gate && !p.door.open && B.cracks(p, 'door')) { n = k.out.length; cracks(k, B.cracks(p, 'door'), B.DOOR_W, 0, B.DOOR_H, 0.13); k.leaf(n); }
     if (p.bars) { for (let i = 0; i < 5; i++) k.box(0.05, B.WIN_Y1 - B.WIN_Y0, 0.05, IRON, -0.4 + i * 0.2, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); k.box(B.WIN_W, 0.05, 0.065, IRON, 0, (B.WIN_Y0 + B.WIN_Y1) / 2, 0); }
   } else if (p.t === 'stairs') {
     for (let i = 0; i < 10; i++) {
@@ -352,6 +399,7 @@ function hatch(k, g, p) {
   }
   for (const z of [-1, 1]) k.trim(g, w + 0.16, th + 0.06, 0.08, mx, -th / 2 + 0.01, z * (h.z + 0.03));
   for (const x of [h.x0 - 0.03, h.x1 + 0.03]) k.trim(g, 0.08, th + 0.05, h.z * 2, x, -th / 2 + 0.01, 0, { along: 2 });
+  const n0 = k.out.length;
   if (p.door) {   // крышка на петлях у края x1
     const pre = mat4(h.x1, 0.045, 0).multiply(new THREE.Matrix4().makeRotationZ(p.door.open ? -1.5 : 0)), o = { pre };
     for (let i = 0; i < 4; i++) k.wood(w / 4 - 0.01, 0.05, h.z * 2 - 0.02, k.c(WOOD), -w + (i + 0.5) * w / 4, 0, 0, { ...o, along: 2 });
@@ -359,6 +407,7 @@ function hatch(k, g, p) {
     k.box(0.05, 0.12, 0.24, IRON, -w + 0.12, 0, 0, o);
     if (p.door.lock) { k.box(0.17, 0.16, 0.2, IRON, -w + 0.3, 0, 0, o); k.box(0.06, 0.18, 0.06, 0xd9b44a, -w + 0.3, 0, 0, o); }
   }
+  k.leaf(n0);
   for (const [y, z] of h.steps.slice(0, -1)) treads(k, g === 3 ? 3 : 1, w - 0.2, 0.26, mx, y, z);
   for (const x of [h.x0 + 0.08, h.x1 - 0.08]) k.stick(g === 3 ? 3 : 1, [x, -B.H + 0.1, -1.24], [x, -0.14, 1.12], 0.07, 0.2);
 }

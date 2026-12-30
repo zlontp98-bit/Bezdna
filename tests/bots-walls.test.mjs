@@ -106,7 +106,8 @@ test('Вдали от игрока бот тоже не проходит скв�
       clock.t += 1000 / 30; b.hp = 100; bots.budget = 1e9;
       bots.step(b);
       const w = wallBetween(x, y, z, p.x, p.y, p.z);
-      if (w?.base && Math.min(w.hx, w.hz) < 0.2 && w.top > y + 1.3) crossed++;
+      const step = Math.hypot(p.x - x, p.z - z) < 3;   // дальше — это выбрался к порогу, пока никто не видит (pry)
+      if (step && w?.base && Math.min(w.hx, w.hz) < 0.2 && w.top > y + 1.3) crossed++;
     }
     return { done, crossed };
   };
@@ -132,4 +133,41 @@ test('Скалолаз залезает к своему дому на ветке
     assert.ok(live(b, bots.inside(b, function* () { inside = bots.within(b); }), 60, at).done && inside && !bots.within(b), 'зашёл и вышел');
     assert.ok(live(b, bots.dismount(b), 120, at).done && b.av.pos.y < t.y + 3, 'слез');
   }
+});
+test('Ошибся деталью, а тут драка: лишняя стена не остаётся на месте двери', () => {
+  const b = bots.list.find((q) => !q.home.lane && bots.indoors(q).ok), H = b.home, door = H.entry.way.at(-1).door, had = bots.pieces().find((q) => q.t === 'doorway' && Math.hypot(q.x - door.x, q.z - door.z) < 0.3 && Math.abs(q.y - door.y) < 0.3);
+  const s = H.steps.find((q) => q.p?.t === 'doorway' && Math.hypot(q.p.x - had.x, q.p.z - had.z) < 0.3 && Math.abs(q.p.y - had.y) < 0.3), odd = () => bots.wrong(bots.pieces(), s.p);
+  bots.act(b, { type: 'bDemolish', id: had.id });
+  b.inv.log = 500;
+  const job = bots.blunder(b, s);
+  job.next();
+  assert.ok(odd(), 'поставил стену вместо двери');
+  assert.equal(bots.indoors(b).ok, false);
+  job.return();
+  assert.ok(!odd(), 'драка прервала стройку, но стену убрал');
+  // в старых сохранениях такая стена уже стоит: убирает перед тем, как поставить дверь
+  bots.act(b, { type: 'bPlace', p: { ...s.p, t: 'wall' } });
+  assert.ok(odd());
+  bots.place(b, ...bots.porch(b));
+  live(b, bots.craft(b, s), 60);
+  assert.ok(!odd() && bots.pieces().some((q) => q.t === 'doorway' && Math.hypot(q.x - had.x, q.z - had.z) < 0.3 && Math.abs(q.y - had.y) < 0.3), 'дверь на месте');
+});
+test('Оказался за глухой стеной дома: со второго раза выбирается к порогу', () => {
+  const b = bots.list.find((q) => q.home.lane), H = b.home, far = () => ({ x: UW.CX, y: UW.Y0 + 300, z: UW.CZ });
+  const at = [...bots.porch(b)];
+  b.jam = null; b.wallAt = { x: H.spot.x, z: H.spot.z, bottom: H.spot.y - 50 };
+  bots.place(b, H.spot.x + 1, H.spot.y, H.spot.z);
+  live(b, bots.unblock(b), 5, far);
+  assert.ok(b.jam, 'первый раз ищет обход сам');
+  live(b, bots.unblock(b), 5, far);
+  assert.ok(Math.hypot(b.av.pos.x - at[0], b.av.pos.z - at[2]) < 6 && !bots.within(b), 'у порога');
+});
+test('С любой горы, куда бот может залезть, есть дорога вниз', () => {
+  const N = bots.nav;
+  let low = 0;
+  for (let k = 0; k < 400; k++) {
+    const a = k * 2.4, r = 60 + (k * 37) % 300, c = N.cell(UW.CX + Math.cos(a) * r, UW.CZ + Math.sin(a) * r);
+    for (const d of [1, -1, 960, -960]) if (N.height(c) < 1e8 && N.height(c + d) < 1e8 && N.cost(c, d % 960, Math.trunc(d / 960)) < 1e9) { low++; assert.ok(N.cost(c + d, -(d % 960), -Math.trunc(d / 960)) < 1e9); }
+  }
+  assert.ok(low > 500);
 });
