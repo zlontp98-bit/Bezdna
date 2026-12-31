@@ -64,7 +64,7 @@ import { StrikeFx } from './strike-fx.js';
 import { wearCode } from './armor.js';
 import { GameMap, levelOf, LEVELS } from './map.js';
 import { Footsteps } from './footsteps.js';
-import { settleOnce } from './build/resettle.js';
+import { settleOnce, outOfRock } from './build/resettle.js';
 import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
 import { UpdateNotice } from './updated.js';
 import { LagLog, DRAW } from './lag-log.js';
@@ -1624,7 +1624,8 @@ async function openBots() {
   let at = null;
   try { at = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* начнём у луча */ }
   // после обновления скал на старом месте может оказаться камень
-  if (Array.isArray(at) && at[1] < -300 && uwSpace(at[0], at[2], at[1] + 0.5) === null) at[1] = (uwGround(at[0], at[2]) ?? at[1]) + 0.1;
+  const out = Array.isArray(at) && outOfRock(at[0], at[1], at[2]);
+  if (out) { at[0] = out[0]; at[1] = out[1] + 0.1; at[2] = out[2]; }
   if (Array.isArray(at) && at.every(Number.isFinite)) travel(at.slice(0, 3), at[3], 0.2);
   else { expedition.home(); serverKit(); }
   const low = (t) => t.y < -300;

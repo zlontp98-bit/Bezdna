@@ -10,7 +10,7 @@ const { UW, uwSpace, uwGround, buildUnderworld } = await import('../game/src/und
 const { setUwSpace } = await import('../game/src/terrain.js');
 const { groveLayout, registerGrove, branchPoint } = await import('../game/src/grove.js');
 const { canBuildAt } = await import('../game/src/build/zones.js');
-const { resettle, settleOnce } = await import('../game/src/build/resettle.js');
+const { resettle, settleOnce, outOfRock } = await import('../game/src/build/resettle.js');
 const { World } = await import('../game/src/world.js');
 const { Inventory } = await import('../game/src/inventory.js');
 
@@ -69,4 +69,18 @@ test('Сердце лагеря переезжает вместе с домом,
     if (shed.every((p) => Math.hypot(p.x - heart.x, p.z - heart.z) < B.HEART_R)) n++;
   }
   assert.ok(moved > 12 && n >= moved * 0.9, `в круге осталось ${n} из ${moved}`);
+});
+
+test('Щели у вершин закрылись: вещи и герой оттуда выходят на землю рядом, остальное не трогаем', () => {
+  for (const [x, y, z] of [[461, 146, 0], [-239, 135, 381], [-103, 126, -443]]) {
+    const p = outOfRock(UW.CX + x, UW.Y0 + y, UW.CZ + z);
+    assert.ok(p && Math.hypot(p[0] - UW.CX - x, p[2] - UW.CZ - z) < 60 && Math.abs(p[1] - UW.Y0 - y) < 15, `${x} ${z}: ${p && [p[0] - UW.CX, p[1] - UW.Y0, p[2] - UW.CZ].map(Math.round)}`);
+    assert.equal(outOfRock(...p), null);
+  }
+  const data = new Map([['bezdna.rocks', 2]]), store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }, world = new World(store, new Inventory({ get: (k, d) => d, set() {} }));
+  const [x, z] = spots[3], y = uwGround(x, z);
+  world.camp.objects.push({ id: 1, kind: 'bedroll', x: UW.CX + 461, y: UW.Y0 + 146, z: UW.CZ }, { id: 2, kind: 'stash', x, y, z });
+  settleOnce(world, store);
+  assert.ok(world.camp.objects[0].x < UW.CX + 450);
+  assert.deepEqual([world.camp.objects[1].x, world.camp.objects[1].y], [x, y]);
 });

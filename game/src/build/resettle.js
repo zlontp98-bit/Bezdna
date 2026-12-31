@@ -1,11 +1,11 @@
 // Обновление поменяло скалы у луча, а дом игрока в горах остался на старой высоте: висит в воздухе или сидит в камне.
 // Находим такие дома и переносим каждый целиком на ближайшее ровное место. Поляны и ветки деревьев не менялись.
-import { UW, uwGround } from '../underworld.js';
+import { UW, uwGround, uwSpace } from '../underworld.js';
 import { limbTop } from '../solids.js';
 import { canBuildAt } from './zones.js';
 import * as B from './engine.js';
 
-export const ROCKS = 2;   // номер раскладки скал: меняется вместе с формой гор
+export const ROCKS = 3;   // номер раскладки скал: меняется вместе с формой гор
 const top = (x, z) => uwGround(x, z) ?? 1e9;
 // Насколько дом не сходится с землёй: up — на сколько поднять, spread — перепад под полом
 function seat(floor, dx, dz) {
@@ -61,11 +61,25 @@ export function resettle(pieces) {
   }
   return moves;
 }
+// Точка оказалась внутри скалы: ближайшее место на земле примерно той же высоты. Свободную точку не трогает (null).
+export function outOfRock(x, y, z) {
+  if (!(y < -300) || uwSpace(x, z, y + 0.5) !== null) return null;
+  let best = null, cost = 1e9;
+  for (let r = 0; r <= 60 && r < cost; r += 2) for (let a = 0, n = r ? Math.ceil(r * 2) : 1; a < n; a++) {
+    const px = x + r * Math.cos(a / n * 2 * Math.PI), pz = z + r * Math.sin(a / n * 2 * Math.PI), g = uwGround(px, pz);
+    if (g === null || uwSpace(px, pz, g + 0.5) === null) continue;
+    const c = r + Math.abs(g - y) * 2;
+    if (c < cost) { cost = c; best = [px, g, pz]; }
+  }
+  return best;
+}
 // Один раз после обновления: переносит дома вместе с вещами внутри. Возвращает, сколько домов переехало.
 export function settleOnce(world, store) {
   if (world.shared || +store.get('bezdna.rocks', 0) >= ROCKS) return 0;   // у гостя домами ведает хозяин мира
+  // в третьей раскладке сами скалы те же, закрылись только щели в стене: дома стоят, а вещи из щелей надо достать
+  const same = +store.get('bezdna.rocks', 0) === 2;
   store.set('bezdna.rocks', ROCKS);
-  const moves = resettle(world.auth.base.pieces);
+  const moves = same ? [] : resettle(world.auth.base.pieces);
   let place = null;
   try { place = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* нет места */ }
   for (const { house, by: [dx, dy, dz] } of moves) {
@@ -74,7 +88,9 @@ export function settleOnce(world, store) {
     if (Array.isArray(place) && inside(...place)) store.set('bezdna.place', JSON.stringify([place[0] + dx, place[1] + dy + 0.1, place[2] + dz, place[3]]));
     for (const p of house) { p.x += dx; p.y += dy; p.z += dz; delete p.hang; }
   }
-  if (!moves.length) return 0;
+  let dug = 0;
+  for (const o of world.camp.objects) { const at = outOfRock(o.x, o.y, o.z); if (at) { [o.x, o.y, o.z] = at; dug++; } }
+  if (!moves.length && !dug) return 0;
   world.auth.save();
   for (const { house } of moves) for (const p of house) world.emit({ type: 'bChanged', piece: B.pack(p) });
   world.emit({ type: 'camp', op: 'moved' });
