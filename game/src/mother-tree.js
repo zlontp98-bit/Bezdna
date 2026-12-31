@@ -74,6 +74,11 @@ export function shapeTree(tree, ground, mother) {
     ]);
   }
   tree.height = mother ? SUMMIT : 66 + (tree.seed % 3) * 12;
+  // Ствол у края террасы нависает над склоном: продолжаем его вниз до самой земли.
+  const base = section(tree, 0);
+  let low = tree.y;
+  for (let i = 0; i < 24; i++) low = Math.min(low, ground(base.x + (base.r + 1.5) * cos(i * PI / 12), base.z + (base.r + 1.5) * sin(i * PI / 12)) ?? tree.y);
+  tree.sunk = Math.max(4, Math.min(17, tree.y - low + 1.5));   // глубже 18 м у ствола нет и опоры
   tree.roots = [];
   tree.forks = [];
   // Две цепочки развилок над старыми маршрутами. Основной путь идёт
@@ -149,10 +154,22 @@ export function shapeTree(tree, ground, mother) {
       ground,
       root: true,
     };
+    // Упёрся в скалу — уходит в её подножие, а не лезет по отвесу наверх.
+    for (let q = root.base, last = tree.y; q < length; q += 0.5) {
+      const y = ground(tree.x + q * cos(angle), tree.z + q * sin(angle)) ?? tree.y;
+      if (y > last + 2.5) {
+        root.length = Math.max(root.base + 6, q);
+        const foot = last + 0.8;
+        root.ground = (x, z) => Math.min(ground(x, z) ?? tree.y, Math.hypot(x - tree.x, z - tree.z) > q - 3 ? foot : 1e9);
+        break;
+      }
+      last = y;
+    }
     tree.roots.push(root);
   }
 }
 
+const ROOT_STEPS = 10;
 // Задаём естественную ширину, боковой изгиб, подъём и поперечный уклон.
 // Отметка под ногами вычисляется той же функцией, что и у видимой коры.
 export function limbPoint(b, t, s = 0, h = 0) {
@@ -174,10 +191,15 @@ export function limbPoint(b, t, s = 0, h = 0) {
   const z = b.z + r * sin(b.angle) + side * cos(b.angle);
   let y;
   if (b.root) {
-    const earth = b.ground(x, z) ?? b.y;
+    // Корень рисуется отрезками. У края террасы прямой отрезок срезал бы угол, и земля торчала бы сквозь корень:
+    // приподнимаем концы ровно настолько, чтобы весь отрезок лёг на землю.
+    const at = (d) => b.ground(x + d * cos(b.angle), z + d * sin(b.angle)) ?? b.y;
+    const here = at(0), d = span / ROOT_STEPS;
+    let earth = here;
+    for (const e of [d, -d]) { const far = at(e); for (const f of [0.25, 0.5, 0.75]) earth = Math.max(earth, here + at(e * f) - here - (far - here) * f); }
     y =
-      earth -
-      0.25 +
+      earth +
+      0.45 * Math.min(1, (1 - u) * 8) - 0.25 +   // в землю уходит только самый кончик
       (b.arch ? 18 : 13.2) * (1 - u) ** 3 +
       (b.arch ? 7.1 * sin(PI * u) ** 2 : 1.1 * (1 - u)) -
       s * s * (1 - u) * 1.3;
@@ -293,7 +315,7 @@ export function spreadForks(tree, id) {
 // Проходимые поверхности и рендер разделяют одну сетку. Низ ветки
 // повторяет её изгиб, поэтому под поднятым концом не висит невидимая стена.
 export function skin(b, emit) {
-  const steps = b.steep ? 36 : b.root ? 10 : 20;
+  const steps = b.steep ? 36 : b.root ? ROOT_STEPS : 20;
   const row = [
     [-1, 0],
     [-0.5, 0],

@@ -19,6 +19,7 @@ import { fbm as fbm2 } from './noise.js';
 import { rng } from './minegen/fused.js';
 import { mat, U, LITE, VALLEY_EXT } from './shaders.js';
 import { groveLayout, vineY } from './grove.js';
+import { limbPoint } from './mother-tree.js';
 import { alpBase, buildAlps, rockFaces, rockMesh, ROADS } from './valley-alps.js';
 
 const TAU = Math.PI * 2;
@@ -147,13 +148,20 @@ function smoothNormals(g) {
 const RC = 1, RN = Math.ceil(EXT * 2 / RC), GAP = 3.2;
 let RT = null, spans = null, SOLID = null;
 // Коридоры дорог: наименьшая и наибольшая высота дороги в клетке. Чужой камень не должен туда попадать.
-let lane = null, trunks = [];
+let lane = null, trunks = [], bark = null;
 function markRoads() {
   lane = { lo: new Float32Array(RN * RN).fill(1e9), hi: new Float32Array(RN * RN).fill(-1e9) };
   for (const { line, half, kind } of ROADS) for (const [x, y, z] of line) markLane(x, y, z, kind === 'trail' ? half + 0.4 : 3.4);
   // Над находками на ветвях дальних великанов и на пути лиан скал нет: иначе их накрыло бы камнем.
   const grove = groveLayout(0, 0, (u, v) => gridH(FL, u, v)), keep = grove.nodes.map((n) => n.pos);
   trunks = grove.trees.map((t) => [t.x, t.z]);
+  // Ствол и корни великанов: каменная кромка террасы и валуны их обходят, иначе корень торчит из камня кусками.
+  bark = new Uint8Array(RN * RN);
+  const round = (x, z, w) => { const n = Math.ceil(w); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (Math.hypot(i, j) <= w) bark[Math.floor(z + EXT + j) * RN + Math.floor(x + EXT + i)] = 1; };
+  for (const t of grove.trees) {
+    round(t.x, t.z, 11);
+    for (const b of t.roots) for (let q = 0; q <= 24; q++) { const [x, , z] = limbPoint(b, q / 24); round(x, z, 4.4 - 2 * q / 24); }
+  }
   for (const v of grove.vines) for (let t = 0; t <= 1; t += 0.04) keep.push([v.a[0] + (v.b[0] - v.a[0]) * t, vineY(v, t) - 2.5, v.a[2] + (v.b[2] - v.a[2]) * t]);
   for (const [x, y, z] of keep) if (Math.hypot(x, z) > 156) markLane(x, y, z, 2.6, true);
 }
@@ -173,7 +181,7 @@ function laneClear(x, y, z, w) {
 }
 // loose — камень брошен случайно: он обязан на что-то опираться и не загораживать дорогу.
 // Возвращает false, если камень не годится.
-function stampRock(pos, loose, id, share) {
+function stampRock(pos, loose, id, share, shy) {
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let i = 0; i < pos.length; i += 3) { x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); }
   const i0 = Math.max(0, Math.floor(x0 + EXT)), i1 = Math.min(RN - 1, Math.ceil(x1 + EXT)), j0 = Math.max(0, Math.floor(z0 + EXT)), j1 = Math.min(RN - 1, Math.ceil(z1 + EXT));
@@ -193,6 +201,7 @@ function stampRock(pos, loose, id, share) {
       if (y < lo[k]) lo[k] = y;
     }
   }
+  if (shy) for (let k = 0; k < lo.length; k++) if (hi[k] > lo[k] && bark[(j0 + Math.floor(k / w)) * RN + i0 + (k % w)] && hi[k] > gridH(FL, -EXT + i0 + (k % w) + 0.5, -EXT + j0 + Math.floor(k / w) + 0.5) + 0.2) return false;
   if (loose) {
     let all = 0, held = 0;
     for (let k = 0; k < lo.length; k++) {
@@ -329,11 +338,11 @@ function pileMountains(Rn) {
   const ground = (x, z) => gridH(FL, Math.max(-EXT + 4, Math.min(EXT - 4, x)), Math.max(-EXT + 4, Math.min(EXT - 4, z)));
   const top = (x, z) => { const i = gi(x, z); return Math.max(ground(x, z), i < 0 ? -1e9 : hp[i]); };
   // Сетка одинакова на телефоне и компьютере: по ней же построены столкновения.
-  const put = (faces, x, y, z, size, { foot = false, loose = false, held = 0.3, round = Math.min(8, size * 0.17) } = {}) => {
-    return lay(rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022), round), x, y, z, size, loose, held);
+  const put = (faces, x, y, z, size, { foot = false, loose = false, shy = false, held = 0.3, round = Math.min(8, size * 0.17) } = {}) => {
+    return lay(rockMesh(faces, x, y, z, foot ? ground : null, 9 + size * 0.2, Math.min(0.7, size * 0.022), round), x, y, z, size, loose, held, shy);
   };
-  const lay = (tris, x, y, z, size, loose, held) => {
-    if (!stampRock(tris, loose, rocks.length, held)) return false;
+  const lay = (tris, x, y, z, size, loose, held, shy) => {
+    if (!stampRock(tris, loose, rocks.length, held, shy)) return false;
     faceOut(tris);
     bodies.push(tris);
     const g = new THREE.BufferGeometry();
@@ -347,7 +356,7 @@ function pileMountains(Rn) {
   for (let th = CORN.th0; th <= CORN.th1; th += 0.02) { const y = cornY(th), r = cornR(th, y) - CORN.w / 2; cornice.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
   const alps = buildAlps(Rn, { ground, ring: ringL, wall: wallR, put, cornice, R, stand: (x, z) => Math.max(ground(x, z), rockTop(x, z)), keep: markLane, clear: laneClear, trunks, exits: EXITS.map((E) => [E.th, wallR(E.th), E.y]), face: (th, y) => { let r = wallR(th) + 6; while (r > 300 && ground(Math.cos(th) * r, Math.sin(th) * r) > y) r -= 1; return r; } });
   // валуны-ориентиры на лугу
-  const boulder = (x, z, s, y, flat) => put(rockFaces(Rn, { ex: s * 1.3, ey: s * flat, ez: s, tilt: 0.3, ry: Rn() * TAU }), x, y, z, s, { foot: true });
+  const boulder = (x, z, s, y, flat) => put(rockFaces(Rn, { ex: s * 1.3, ey: s * flat, ez: s, tilt: 0.3, ry: Rn() * TAU }), x, y, z, s, { foot: true, shy: true });
   // глыбы у входа теперь ставит пещера (finale.js); случайность тратим по-старому, чтобы валуны на лугу не сдвинулись
   for (const s of [2.6, 2.8, 2.4, 2.6, 2.6, 2.2]) rockFaces(Rn, { ex: s * 1.3, ey: s, ez: s, tilt: 0.3, ry: Rn() * TAU });
   for (let n = 0, t = 0; n < 60 && t < 4000; t++) {

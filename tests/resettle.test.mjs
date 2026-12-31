@@ -16,7 +16,8 @@ const { Inventory } = await import('../game/src/inventory.js');
 
 buildUnderworld(new T.Scene());
 setUwSpace(uwSpace);
-registerGrove(groveLayout(UW.CX, UW.CZ, uwGround));
+const grove = groveLayout(UW.CX, UW.CZ, uwGround);
+registerGrove(grove);
 // домик два на два с дверью, стоит на высоте y
 const home = (x, y, z, id) => [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]].map(([a, b], i) => ({ id: id + i, t: 'fnd', x: x + a, y, z: z + b, r: 0, g: 1, by: 'me' }))
   .concat({ id: id + 4, t: 'wall', x, y, z: z - 3, r: 0, g: 1, by: 'me' });
@@ -83,4 +84,18 @@ test('Щели у вершин закрылись: вещи и герой отт
   settleOnce(world, store);
   assert.ok(world.camp.objects[0].x < UW.CX + 450);
   assert.deepEqual([world.camp.objects[1].x, world.camp.objects[1].y], [x, y]);
+});
+
+test('Камни ушли из-под корней великанов: дом и вещи у дерева встают на землю, дальний дом не трогаем', () => {
+  const data = new Map([['bezdna.rocks', 3]]), store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) }, world = new World(store, new Inventory({ get: (k, d) => d, set() {} }));
+  const t = grove.trees[14], [x, z] = [t.x + 36, t.z], y = uwGround(x, z);   // у дальнего великана вокруг ровно
+  const away = spots.find(([u, v]) => grove.trees.every((q) => Math.hypot(q.x - u, q.z - v) > 60)), far = home(away[0], uwGround(...away) + 9, away[1], 50), was = JSON.stringify(far);
+  world.auth.base.pieces = [...home(x, y + 9, z, 1), ...far];
+  const bx = t.x, bz = t.z + 40;
+  world.camp.objects.push({ id: 1, kind: 'bedroll', x: bx, y: uwGround(bx, bz) + 5, z: bz });
+  assert.equal(settleOnce(world, store), 1);
+  const f = world.auth.base.pieces.slice(0, 4);
+  assert.ok(f.every((p) => p.y - uwGround(p.x, p.z) < 2.5), 'дом ещё висит');
+  assert.equal(JSON.stringify(world.auth.base.pieces.slice(5)), was);
+  assert.equal(world.camp.objects[0].y, uwGround(bx, bz));
 });
