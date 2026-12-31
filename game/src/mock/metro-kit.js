@@ -43,6 +43,28 @@ export class Kit {
     for (let i = 0; i < I.length; i += 3) this.idx.push(b + I[i], b + I[i + (flip ? 2 : 1)], b + I[i + (flip ? 1 : 2)]);
     this.m = old; return this;
   }
+  // гнутая поверхность f(u,v) → точка; нормали по соседям; tint(x,y,z,n) → [r,g,b]
+  surf(f, nu, nv, layer, tint, { su = 1, sv = 1, glow = 0, spec = 0, flip = false, holes = [] } = {}) {
+    // дыры: овалы в координатах u,v; вершины рядом с краем садятся точно на край
+    const W = (u, v) => { for (const h of holes) { const x = (u - h.u) / h.ru, y = (v - h.v) / h.rv, d = Math.hypot(x, y), e = 0.62 * Math.hypot(x / d / nu / h.ru, y / d / nv / h.rv); if (d && Math.abs(d - 1) < e) return [h.u + x / d * h.ru, h.v + y / d * h.rv]; } return [u, v]; };
+    const cut = (i, j) => holes.some((h) => Math.hypot(((i + 0.5) / nu - h.u) / h.ru, ((j + 0.5) / nv - h.v) / h.rv) < 1);
+    const P = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) P.push(f(...W(i / nu, j / nv)));
+    const at = (i, j) => P[Math.min(nv, Math.max(0, j)) * (nu + 1) + Math.min(nu, Math.max(0, i))], b = this.pos.length / 3, A = new THREE.Vector3(), B = new THREE.Vector3();
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const p = at(i, j), a = at(i - 1, j), c = at(i + 1, j), d = at(i, j - 1), e = at(i, j + 1);
+      A.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]); B.set(e[0] - d[0], e[1] - d[1], e[2] - d[2]); const n = A.cross(B).normalize(); if (flip) n.negate(); if (!(n.lengthSq() > 0)) n.set(0, 1, 0);
+      if (typeof tint === 'function') this._c.setRGB(...tint(p[0], p[1], p[2], n)); else this._c.set(tint);
+      this.vert(p, [n.x, n.y, n.z], (i / nu) * su, (j / nv) * sv, layer, typeof glow === 'function' ? glow(i / nu, j / nv) : glow, spec);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { if (holes.length && cut(i, j)) continue; const q = b + j * (nu + 1) + i, r = q + nu + 1; if (flip) this.idx.push(q, r + 1, q + 1, q, r, r + 1); else this.idx.push(q, q + 1, r + 1, q, r + 1, r); }
+    return this;
+  }
+  // живая ветвь: ось pts, толщина r(u), бугры и мох
+  limb(pts, r, layer, tint, { n = 0, rad = 9, bump = 0.12, seed = 1, su = 0, sv = 0, flat = 1, ...o } = {}) {
+    const c = new THREE.CatmullRomCurve3(pts.map(V)), len = c.getLength(), N = n || Math.max(4, Math.ceil(len / 0.8)), F = c.computeFrenetFrames(N, false), rr = typeof r === 'function' ? r : (u) => r[0] + (r[1] - r[0]) * u;
+    const C = Array.from({ length: N + 1 }, (_, i) => c.getPointAt(i / N));
+    return this.surf((u, v) => { const j = Math.round(v * N), a = u * Math.PI * 2, w = rr(v) * (1 + bump * (Math.sin(a * 3 + v * len * 0.7 + seed) * 0.6 + Math.sin(a * 2 - v * len * 1.3 + seed * 3) * 0.6)), q = C[j], x = Math.cos(a) * w * flat, y = Math.sin(a) * w; return [0, 1, 2].map((k) => q.getComponent(k) + F.normals[j].getComponent(k) * x + F.binormals[j].getComponent(k) * y); }, rad, N, layer, tint, { su: su || Math.max(1, Math.round(rr(0.3) * 2.2)), sv: sv || len / 2.6, ...o });
+  }
   tube(pts, r, layer, tint, { n = 0, rad = 8, curve = true, ...o } = {}) {
     const c = curve ? new THREE.CatmullRomCurve3(pts.map(V), false, 'catmullrom', 0.35) : new THREE.LineCurve3(V(pts[0]), V(pts.at(-1))), len = c.getLength();
     return this.geo(new THREE.TubeGeometry(c, n || Math.max(1, Math.ceil(len / 1.6)), r, rad), layer, tint, { su: len / 2.4, sv: Math.max(1, Math.round(r * 2.6)), ...o });
@@ -91,25 +113,25 @@ export class Kit {
     g.setIndex(this.idx); return new THREE.Mesh(g, mat);
   }
 }
-export function material(tex, { fog = [0.05, 0.07, 0.09], dens = 0.012, spec = [] } = {}) {
-  const u = { uTex: { value: tex }, uFog: { value: new THREE.Vector3(...fog) }, uDens: { value: dens }, uSp: { value: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(...(spec[i]?.p || [0, -999, 0]), spec[i]?.s || 0)) }, uSc: { value: Array.from({ length: 10 }, (_, i) => new THREE.Vector3(...(spec[i]?.c || [0, 0, 0]))) } };
+export function material(tex, { fog = [0.05, 0.07, 0.09], dens = 0.012, y0 = 0, spec = [] } = {}) {
+  const u = { uTex: { value: tex }, uFog: { value: new THREE.Vector3(...fog) }, uDens: { value: dens }, uY: { value: y0 }, uSp: { value: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(...(spec[i]?.p || [0, -999, 0]), spec[i]?.s || 0)) }, uSc: { value: Array.from({ length: 10 }, (_, i) => new THREE.Vector3(...(spec[i]?.c || [0, 0, 0]))) } };
   return new THREE.ShaderMaterial({ uniforms: u, vertexShader: `
     attribute vec3 aCol, aFx, aLit; varying vec3 vC, vL, vW, vN; varying vec2 vU; varying vec3 vF;
     void main(){ vec4 w = modelMatrix*vec4(position,1.); vW=w.xyz; vC=aCol; vL=aLit; vU=uv; vF=aFx; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*(viewMatrix*w); }`,
-  fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uTex; uniform vec3 uFog; uniform float uDens; uniform vec4 uSp[10]; uniform vec3 uSc[10];
+  fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uTex; uniform vec3 uFog; uniform float uDens, uY; uniform vec4 uSp[10]; uniform vec3 uSc[10];
     varying vec3 vC, vL, vW, vN; varying vec2 vU; varying vec3 vF;
     void main(){ vec3 t = texture(uTex, vec3(vU, floor(vF.x+.5))).rgb; t = pow(t, vec3(1.25))*1.22; vec3 a = t*vC; float lum = dot(t, vec3(.33));
       vec3 v = normalize(cameraPosition-vW), n = normalize(vN); vec3 c = a*vL;
       c += a*vL*pow(1.-max(dot(n,v),0.),3.)*.5;
       if (vF.z > 0.) { vec3 r = reflect(-v, n); for (int i=0;i<10;i++){ vec3 d = uSp[i].xyz-vW; float l=length(d); float s = pow(max(dot(r, d/l),0.), 26.)*exp(-l*.05); c += uSc[i]*s*uSp[i].w*vF.z*smoothstep(.34,.72,lum); } }
       c = mix(c, vC*1.35, vF.y); c = c/(1.+max(max(c.r,c.g),c.b)*.22)*1.08;
-      float f = 1.-exp(-distance(cameraPosition,vW)*uDens); c = mix(c, uFog, f*(1.-vF.y*.75)); gl_FragColor = vec4(c,1.); }` });
+      float f = 1.-exp(-distance(cameraPosition,vW)*uDens); c = mix(c, uFog*(1.+.55*smoothstep(-2.,14.,vW.y-uY)), f*(1.-vF.y*.75)); gl_FragColor = vec4(c,1.); }` });
 }
 // мягкое сияние ламп: плоские пятна лицом к камере
 export function halos(list) {
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
   g.setAttribute('aP', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => [...q.p, q.s])), 4)); g.setAttribute('aC', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => q.c.map((e) => e * (q.k ?? 1)))), 3)); g.instanceCount = list.length;
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: `attribute vec4 aP; attribute vec3 aC; varying vec2 vQ; varying vec3 vC; void main(){ vQ=position.xy; vC=aC; vec4 e = viewMatrix*modelMatrix*vec4(aP.xyz,1.); e.xy += position.xy*aP.w; e.z += .35; gl_Position = projectionMatrix*e; }`, fragmentShader: `varying vec2 vQ; varying vec3 vC; void main(){ float d=length(vQ); float a=pow(max(1.-d,0.),2.6)+.35*pow(max(1.-d*2.6,0.),2.); gl_FragColor=vec4(vC*a,1.); }` }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: `attribute vec4 aP; attribute vec3 aC; varying vec2 vQ; varying vec3 vC; void main(){ vQ=position.xy; vC=aC; vec4 e = viewMatrix*modelMatrix*vec4(aP.xyz,1.); e.xy += position.xy*aP.w; e.z += .35 + aP.w*.2; gl_Position = projectionMatrix*e; }`, fragmentShader: `varying vec2 vQ; varying vec3 vC; void main(){ float d=length(vQ); float a=pow(max(1.-d,0.),2.6)+.35*pow(max(1.-d*2.6,0.),2.); gl_FragColor=vec4(vC*a,1.); }` }));
   m.frustumCulled = false; m.renderOrder = 9; return m;
 }
 // луч фары или лампы: конус с тающим краем
