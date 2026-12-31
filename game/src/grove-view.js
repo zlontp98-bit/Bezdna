@@ -244,8 +244,14 @@ function treeMesh(batch, tree, rand) {
     const a = i * 2.4,
       r = 12 + rand() * 12;
     if (cos(a - tree.arms[0].angle + 0.5) > 0.988) continue;
-    const p = at(tree, a, r, 0);
-    p.y = uwGround(p.x, p.z) ?? bottom;
+    // На отвесе растение висело бы в воздухе: ищем рядом место поровнее.
+    const flat = [0, -3, 3, -6, 6].find((d) => {
+      const q = at(tree, a, r + d, 0), y = uwGround(q.x, q.z);
+      return r + d > 10.5 && y != null && [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].every(([u, v]) => Math.abs((uwGround(q.x + u, q.z + v) ?? 1e9) - y) < 0.6);
+    });
+    if (flat === undefined) continue;
+    const p = at(tree, a, r + flat, 0);
+    p.y = uwGround(p.x, p.z);
     batch.tuft(p, 0.58 + rand() * 1.7, a, i % 4 ? jade : mint);
     if (i % 3 === 0) {
       const end = at(p, a, 0.56, 1.5 * rand() + 0.48);
@@ -262,7 +268,7 @@ function treeMesh(batch, tree, rand) {
   const rows = tree.bole.length - 1;
   let prev;
   for (let i = -1; i <= rows; i++) {
-    const h = i < 0 ? -4 : (tree.height * i) / rows,
+    const h = i < 0 ? -tree.sunk : (tree.height * i) / rows,
       row = [];
     const c = section(tree, h);
     for (let j = 0; j <= n; j++) {
@@ -559,8 +565,8 @@ function distantTree(tree, material, ico, leaves) {
   const shape = new Batch(),
     axis = [],
     radii = [];
-  for (let i = 0; i <= 12; i++) {
-    const h = (tree.height * i) / 12;
+  for (let i = -1; i <= 12; i++) {
+    const h = i < 0 ? -tree.sunk : (tree.height * i) / 12;
     const c = section(tree, h);
     axis.push(new V(c.x, tree.y + h, c.z));
     radii.push(c.r);

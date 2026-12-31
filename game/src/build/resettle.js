@@ -2,10 +2,11 @@
 // Находим такие дома и переносим каждый целиком на ближайшее ровное место. Поляны и ветки деревьев не менялись.
 import { UW, uwGround, uwSpace } from '../underworld.js';
 import { limbTop } from '../solids.js';
+import { grove } from '../grove.js';
 import { canBuildAt } from './zones.js';
 import * as B from './engine.js';
 
-export const ROCKS = 3;   // номер раскладки скал: меняется вместе с формой гор
+export const ROCKS = 4;   // номер раскладки скал: меняется вместе с формой гор
 const top = (x, z) => uwGround(x, z) ?? 1e9;
 // Насколько дом не сходится с землёй: up — на сколько поднять, spread — перепад под полом
 function seat(floor, dx, dz) {
@@ -30,9 +31,10 @@ export function hillHouses(pieces) {
 const LOST = 40;   // дом без Сердца рушится (upkeep.js): уехать из его круга дороже любой ямы под полом
 const inRing = (h, p, dx = 0, dz = 0) => Math.hypot(h.x + dx - p.x, h.z + dz - p.z) < B.HEART_R - 1;
 // Возвращает переезды: [{ house, by: [dx, dy, dz] }]. Сами детали не трогает.
-export function resettle(pieces) {
+export function resettle(pieces, only = () => true) {
   const moves = [], went = new Map(), list = [], heartOf = (house) => house.filter((p) => p.t === 'heart');
   for (const house of hillHouses(pieces)) {
+    if (!only(house)) continue;
     const floor = house.filter((p) => B.isFnd(p.t));
     if (!floor.length || floor.some((p) => limbTop(p.x, p.z, p.y + 1.2, 7.2) !== null)) continue;
     const now = seat(floor, 0, 0);
@@ -76,10 +78,11 @@ export function outOfRock(x, y, z) {
 // Один раз после обновления: переносит дома вместе с вещами внутри. Возвращает, сколько домов переехало.
 export function settleOnce(world, store) {
   if (world.shared || +store.get('bezdna.rocks', 0) >= ROCKS) return 0;   // у гостя домами ведает хозяин мира
-  // в третьей раскладке сами скалы те же, закрылись только щели в стене: дома стоят, а вещи из щелей надо достать
-  const same = +store.get('bezdna.rocks', 0) === 2;
+  // после второй раскладки горы те же: закрылись щели в стене (3) и ушли камни из-под корней великанов (4).
+  // Поэтому проверяем только дома у великанов, остальные стоят как стояли.
+  const same = +store.get('bezdna.rocks', 0) >= 2, atTree = (o) => grove?.trees.some((t) => Math.hypot(t.x - o.x, t.z - o.z) < 45);
   store.set('bezdna.rocks', ROCKS);
-  const moves = same ? [] : resettle(world.auth.base.pieces);
+  const moves = resettle(world.auth.base.pieces, same ? (house) => house.some(atTree) : undefined);
   let place = null;
   try { place = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* нет места */ }
   for (const { house, by: [dx, dy, dz] } of moves) {
@@ -89,7 +92,13 @@ export function settleOnce(world, store) {
     for (const p of house) { p.x += dx; p.y += dy; p.z += dz; delete p.hang; }
   }
   let dug = 0;
-  for (const o of world.camp.objects) { const at = outOfRock(o.x, o.y, o.z); if (at) { [o.x, o.y, o.z] = at; dug++; } }
+  for (const o of world.camp.objects) {
+    const at = outOfRock(o.x, o.y, o.z);
+    if (at) { [o.x, o.y, o.z] = at; dug++; continue; }
+    // камень из-под вещи убрали: опускаем её на землю. Вещи в домах и на ветках не трогаем
+    const g = o.y < -300 && atTree(o) ? uwGround(o.x, o.z) : null;
+    if (g !== null && o.y > g + 1 && limbTop(o.x, o.z, o.y + 0.5, 2) === null && !world.auth.base.pieces.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < 4 && Math.abs(p.y - o.y) < 4.6)) { o.y = g; dug++; }
+  }
   if (!moves.length && !dug) return 0;
   world.auth.save();
   for (const { house } of moves) for (const p of house) world.emit({ type: 'bChanged', piece: B.pack(p) });

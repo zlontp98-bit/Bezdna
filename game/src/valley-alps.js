@@ -528,7 +528,7 @@ export function buildAlps(first, env) {
       const lo = at(-7), hi = at(6), L = rnd(8, 15), x = cos(th) * (r + 0.6), z = sin(th) * (r + 0.6);
       if (hi - lo > 8 && ground(x, z) < hi + 1.5 && freeAt(x, z, 6) > 0 && Rn() < 0.9 && trunkAt(x, z) > 11) {
         const top = hi + rnd(-2.2, 0.3), ey = (top - lo - 0.5) / 0.8;
-        put(rockFaces(Rn, { ex: L * 0.56, ey, ez: rnd(4, 5.2), up: [vary(0.1), 1, vary(0.1)], cap: 0.8, ry: th + PI / 2 + vary(0.2), n: 10, wall: true }), x, lo + 0.5, z, L, { foot: true, loose: true, held: 0 });   // низ уходит в землю: навес не давал бы вылезти
+        put(rockFaces(Rn, { ex: L * 0.56, ey, ez: rnd(4, 5.2), up: [vary(0.1), 1, vary(0.1)], cap: 0.8, ry: th + PI / 2 + vary(0.2), n: 10, wall: true }), x, lo + 0.5, z, L, { foot: true, loose: true, held: 0, shy: true });   // низ уходит в землю: навес не давал бы вылезти
       }
       step = max(step, L * 0.8 / r);
       r += 14;
