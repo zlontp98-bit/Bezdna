@@ -724,3 +724,17 @@ test('Сосед, который переезжает, забирает запа
   assert.ok(g.world.auth.base.pieces.every((p) => p.by !== h.by));
   assert.ok(s.inv.log >= 77);
 });
+
+test('Взорвали крышу бота сверху: дом поднимает тревогу, потом крышу ставят снова', () => {
+  const g = game(SERVERS[0].cast), bots = g.start();
+  const roofs = () => g.world.auth.base.pieces.filter((p) => (B.isRoof(p.t) || p.t === 'floor') && String(p.by).startsWith('bot:'));
+  for (let k = 0; k < 90 && !roofs().length; k++) g.live(bots, 60);
+  const top = roofs().sort((a, b) => b.y - a.y)[0], H = bots.bases.find((q) => q.id === top.by), same = () => g.world.auth.base.pieces.some((p) => p.t === top.t && Math.hypot(p.x - top.x, p.y - top.y, p.z - top.z) < 0.1);
+  let sieged = 0;
+  const siege = bots.siege; bots.siege = function (h, foe) { if (h === H) sieged++; return siege.call(this, h, foe); };
+  for (let k = 0; k < 4 && same(); k++) { g.world.send({ type: 'bomb', x: top.x, y: B.topAt(top, top.x, top.z), z: top.z }); g.clock.t += 6100; g.world.tickBombs(); }
+  assert.ok(!same(), 'крыша цела');
+  assert.ok(sieged > 0, 'тревоги нет');
+  for (let k = 0; k < 60 && !same(); k++) g.live(bots, 60);
+  assert.ok(same(), 'за час крышу не вернули');
+});
