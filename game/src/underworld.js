@@ -53,16 +53,16 @@ const ridged = (x, z) => { let v = 0, a = 0.55, f = 1; for (let i = 0; i < 3; i+
 // карниз: от балкона вниз по стене против часовой (угол растёт), до верхнего кольца террас
 const CORN = { th0: ENTRY_TH + 0.035, th1: ENTRY_TH + 0.75, y0: BAL_Y, y1: 46, w: 10 };
 const cornY = (th) => { const t = (angD(th, CORN.th0) + 0) / (CORN.th1 - CORN.th0); return t < 0 || t > 1 ? null : CORN.y0 + (CORN.y1 - CORN.y0) * t; };
-// подъёмы наверх (щели в стене у вершин гор) — высоту ставим после гор
+// где дороги на горы упираются в стену: от этих мест зависит раскладка скал. Щелей в стене там больше нет:
+// свод свисал в них занавесом, а за ним была пустота
 const EXITS = MTN.map((M) => ({ th: M.th + M.peaks[0][0], y: null }));
 
 function ceilL(x, z) {
   const r = Math.hypot(x, z);
   return CEIL + 30 * (1 - (r / R) ** 2) + 10 * f2(x * 0.01, z * 0.01 + 4) - 6 + 70 * (1 - sm(14, 70, r));
 }
-// низ щели (вход и подъёмы): [пол, свод] или null
+// вход в долину: [пол, свод] или null
 function slotAt(x, z) {
-  const r = Math.hypot(x, z), th = Math.atan2(z, x);
   // вход: вдоль оси на запад, от балкона до стыка с пещерой
   if (x < 0) {
     const u = -x, v = z, rw = wallR(ENTRY_TH);
@@ -70,15 +70,6 @@ function slotAt(x, z) {
     if (u > rw - 46 && u < rw + 2 && v > -24 - 3 * f2(u * 0.1, 5) && v < 11 + 3 * f2(u * 0.1, 3)) return [BAL_Y, 1e9];
     // ниша под каменную арку хода: её края закрыты глыбами арки, пол лежит под полом хода
     if (u >= rw + 2 && u < UW.CX - JX + 3 && Math.abs(v) < 10.5) return [BAL_Y - 4, BAL_Y + 19];
-  }
-  for (const E of EXITS) {
-    if (E.y === null) continue;
-    const d = angD(th, E.th), rw = wallR(E.th), v = d * r;
-    if (Math.abs(v) < 12 && r > rw - 12 && r < rw + 30) {
-      const fl = E.y + 0.06 * (r - rw), side = Math.abs(v) - 5 + (f2(r * 0.2, v * 0.2) - 0.5);
-      const end = sm(rw + 20, rw + 28, r) * 20;   // в конце — завал
-      return [fl + Math.max(0, side) * 3 + end, fl + 8];
-    }
   }
   return null;
 }
@@ -272,6 +263,20 @@ function rockSpans(x, z) {
   }
   return n;
 }
+// Точка внутри глыбы r, не ближе 10 см к её верху и низу. В клетке треугольники лежат по порядку глыб.
+function inBody(r, x, y, z) {
+  const { pos, id, head, tri } = SOLID, k = Math.floor((z + EXT) / SC) * SW + Math.floor((x + EXT) / SC), X = x * SQ, Z = z * SQ, end = head[k + 1];
+  let a = head[k], b = end, lo = 1e9, hi = -1e9;
+  while (a < b) { const m = (a + b) >> 1; if (id[tri[m]] < r) a = m + 1; else b = m; }
+  for (; a < end && id[tri[a]] === r; a++) {
+    const p = tri[a] * 9, ax = pos[p] - X, az = pos[p + 2] - Z, bx = pos[p + 3] - X, bz = pos[p + 5] - Z, cx = pos[p + 6] - X, cz = pos[p + 8] - Z;
+    const u = bx * cz - cx * bz, v = cx * az - ax * cz, w = ax * bz - bx * az, d = u + v + w;
+    if (d === 0 || ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0))) continue;
+    const h = (pos[p + 1] * u + pos[p + 4] * v + pos[p + 7] * w) / d / SQ;
+    lo = Math.min(lo, h); hi = Math.max(hi, h);
+  }
+  return y > lo + 0.1 && y < hi - 0.1;
+}
 // Поднять опору f до верха видимых камней, в которых стоят ноги (y) или тело выше них.
 function onRocks(x, z, y, f) {
   const n = rockSpans(x, z);
@@ -280,6 +285,42 @@ function onRocks(x, z, y, f) {
     for (let k = 0; k < n; k++) if (S[k * 2 + 1] > f && S[k * 2] < Math.max(y + 1.2, f + GAP)) { f = S[k * 2 + 1]; more = true; }
   }
   return f;
+}
+
+// После скругления у тонких глыб грань иногда выворачивается внутрь: её не рисуют, и камень виден насквозь.
+// Подозрительны грани, что смотрят к середине глыбы. Вывернута та, у которой за спиной воздух, а перед лицом — своя же глыба.
+function faceOut(t) {
+  let x = 0, y = 0, z = 0;
+  for (let i = 0; i < t.length; i += 3) { x += t[i]; y += t[i + 1]; z += t[i + 2]; }
+  x *= 3 / t.length; y *= 3 / t.length; z *= 3 / t.length;
+  const turn = [], n = [0, 0, 0], normal = (i) => {
+    const ux = t[i + 3] - t[i], uy = t[i + 4] - t[i + 1], uz = t[i + 5] - t[i + 2], vx = t[i + 6] - t[i], vy = t[i + 7] - t[i + 1], vz = t[i + 8] - t[i + 2];
+    n[0] = uy * vz - uz * vy; n[1] = uz * vx - ux * vz; n[2] = ux * vy - uy * vx;
+  };
+  // сколько своих граней пересекает луч из точки (ox, oy, oz) вдоль нормали грани i
+  const cross = (i, ox, oy, oz, k) => {
+    const dx = n[0] * k, dy = n[1] * k, dz = n[2] * k;
+    let c = 0;
+    for (let j = 0; j < t.length; j += 9) {
+      if (j === i) continue;
+      const ex = t[j + 3] - t[j], ey = t[j + 4] - t[j + 1], ez = t[j + 5] - t[j + 2], fx = t[j + 6] - t[j], fy = t[j + 7] - t[j + 1], fz = t[j + 8] - t[j + 2];
+      const px = dy * fz - dz * fy, py = dz * fx - dx * fz, pz = dx * fy - dy * fx, det = ex * px + ey * py + ez * pz;
+      if (Math.abs(det) < 1e-12) continue;
+      const sx = ox - t[j], sy = oy - t[j + 1], sz = oz - t[j + 2], u = (sx * px + sy * py + sz * pz) / det;
+      if (u < 0 || u > 1) continue;
+      const qx = sy * ez - sz * ey, qy = sz * ex - sx * ez, qz = sx * ey - sy * ex, v = (dx * qx + dy * qy + dz * qz) / det;
+      if (v >= 0 && u + v <= 1 && fx * qx + fy * qy + fz * qz > 0 === det > 0) c++;
+    }
+    return c;
+  };
+  for (let i = 0; i < t.length; i += 9) {
+    normal(i);
+    if (n[0] * (t[i] - x) + n[1] * (t[i + 1] - y) + n[2] * (t[i + 2] - z) >= 0) continue;
+    const ox = (t[i] + t[i + 3] + t[i + 6]) / 3, oy = (t[i + 1] + t[i + 4] + t[i + 7]) / 3, oz = (t[i + 2] + t[i + 5] + t[i + 8]) / 3;
+    if (!cross(i, ox, oy, oz, -1) && cross(i, ox, oy, oz, 1)) turn.push(i);
+  }
+  for (const i of turn) for (let k = 3; k < 6; k++) { const q = t[i + k]; t[i + k] = t[i + k + 3]; t[i + k + 3] = q; }
+  return turn.length;
 }
 
 function pileMountains(Rn) {
@@ -293,6 +334,7 @@ function pileMountains(Rn) {
   };
   const lay = (tris, x, y, z, size, loose, held) => {
     if (!stampRock(tris, loose, rocks.length, held)) return false;
+    faceOut(tris);
     bodies.push(tris);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tris), 3));
@@ -326,18 +368,28 @@ function pileMountains(Rn) {
 }
 // Больше половины поверхности глыб спрятано внутри соседей и под землёй: эти треугольники не рисуем.
 function dropBuried(g, id) {
-  const P = g.attributes.position.array, N = g.attributes.normal.array, S = g.userData.smooth, pos = [], nor = [], soft = [];
+  const P = g.attributes.position.array, N = g.attributes.normal.array, G = g.userData.smooth, pos = [], nor = [], soft = [];
+  // Точка внутри соседней глыбы: проверяем по самим глыбам. По карте с шагом 1 м пропадали видимые грани у щелей,
+  // и сквозь камень было видно пустоту.
   const buried = (x, y, z) => {
+    if (y < gridH(FL, x, z) - 1.5) return true;
+    // карта 1 м отсеивает открытые точки: точная проверка дорогая
     const i = Math.floor(x + EXT), j = Math.floor(z + EXT);
     if (i < 0 || j < 0 || i >= RN || j >= RN) return false;
-    if (y < gridH(FL, x, z) - 1.5) return true;
-    for (let k = spans.head[j * RN + i]; k >= 0; k = spans.next[k]) if (spans.id[k] !== id && y > spans.lo[k] + 1 && y < spans.hi[k] - 1) return true;
+    for (let k = spans.head[j * RN + i]; k >= 0; k = spans.next[k]) if (spans.id[k] !== id && y > spans.lo[k] - 0.5 && y < spans.hi[k] + 0.5 && inBody(spans.id[k], x, y, z)) return true;
     return false;
   };
-  const W = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3, 1 / 3, 1 / 3], [.66, .17, .17], [.17, .66, .17], [.17, .17, .66]];
+  const hidden = (t) => {
+    const e = (a, b) => Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]), m = Math.max(2, Math.min(6, Math.ceil(Math.max(e(t, t + 3), e(t + 3, t + 6), e(t, t + 6)) / 1.6)));
+    for (let i = 0; i <= m; i++) for (let j = 0; j <= m - i; j++) {
+      const a = i / m, b = j / m, c = 1 - a - b;
+      if (!buried(P[t] * a + P[t + 3] * b + P[t + 6] * c, P[t + 1] * a + P[t + 4] * b + P[t + 7] * c, P[t + 2] * a + P[t + 5] * b + P[t + 8] * c)) return false;
+    }
+    return true;
+  };
   for (let t = 0; t < P.length; t += 9) {
-    if (W.every(([a, b, c]) => buried(P[t] * a + P[t + 3] * b + P[t + 6] * c, P[t + 1] * a + P[t + 4] * b + P[t + 7] * c, P[t + 2] * a + P[t + 5] * b + P[t + 8] * c))) continue;
-    for (let k = t; k < t + 9; k++) { pos.push(P[k]); nor.push(N[k]); soft.push(S[k]); }
+    if (hidden(t)) continue;
+    for (let k = t; k < t + 9; k++) { pos.push(P[k]); nor.push(N[k]); soft.push(G[k]); }
   }
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
@@ -418,11 +470,12 @@ function uwMaterial(kind) {
   // Свод почти целиком растворён в дымке: ему хватает одной выборки, хотя он занимает полкадра.
   if (kind === 'ceil') return mat({
     vertexShader: /* glsl */ `
-      varying vec3 vW; varying vec3 vL;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = uwLight(normalize(normal), w.xyz, 0.6); gl_Position = projectionMatrix * (viewMatrix * w); }`,
+      varying vec3 vW; varying vec3 vL; varying vec3 vN;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vL = uwLight(normalize(normal), w.xyz, 0.6); gl_Position = projectionMatrix * (viewMatrix * w); }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uRockMtn; varying vec3 vW; varying vec3 vL;
-      void main(){ gl_FragColor = vec4(applyFog(texture2D(uRockMtn, vW.xz / 14.0).rgb * vec3(0.32,0.34,0.33) * vL, vW), 1.0); }`,
+      uniform sampler2D uRockMtn; varying vec3 vW; varying vec3 vL; varying vec3 vN;
+      void main(){ vec3 a = abs(vN); vec2 uv = a.y > 0.5 * max(a.x, a.z) ? vW.xz : a.x > a.z ? vW.zy : vW.xy;   // на отвесном крае рисунок не тянется
+        gl_FragColor = vec4(applyFog(texture2D(uRockMtn, uv / 14.0).rgb * vec3(0.32,0.34,0.33) * vL, vW), 1.0); }`,
   });
   return mat({
     side: leaf ? THREE.DoubleSide : THREE.FrontSide,
@@ -538,11 +591,6 @@ export function generateUnderworld(seed = 808) {
   const ends = ROADS.filter((r) => r.hill).map((r) => r.line.at(-1));
   for (const E of EXITS) E.y = 6 + Math.max(...ends.filter((q) => Math.abs(angD(Math.atan2(q[2], q[0]), E.th)) < 0.2).map((q) => q[1]));
   const P = pileMountains(Rn);
-  // Только окрестности трёх щелей изменились (30 м по радиусу и 12 м поперёк).
-  for (const e of EXITS) {
-    const r = wallR(e.th);
-    buildGrids(r * Math.cos(e.th), r * Math.sin(e.th), 36);
-  }
   const parts = [];
   function pack(kind, g) {
     g.computeBoundingSphere();
@@ -643,30 +691,18 @@ export function generateUnderworld(seed = 808) {
     for (let i = 1; i < up.length; i += 3) up[i] = 1;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L.col), 3));
     pack('leaf', toWorld(g)); }
-  // подъёмы: светящийся мох по краю щели (подсказка, как в пещере)
-  { const gs = [];
-    for (const E of EXITS) {
-      const rw = wallR(E.th), r0 = rw - 13, x = Math.cos(E.th) * r0, z = Math.sin(E.th) * r0;
-      const g = new THREE.TorusGeometry(7.5, 0.7, 6, 24, Math.PI); g.rotateY(-E.th + Math.PI / 2); g.translate(x, E.y, z); gs.push(g.toNonIndexed());
-    }
-    let m = 0; for (const g of gs) m += g.attributes.position.count;
-    const p3 = new Float32Array(m * 3); o = 0; for (const g of gs) { p3.set(g.attributes.position.array, o * 3); o += g.attributes.position.count; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p3, 3));
-    pack('moss', toWorld(g)); }
   UW.stats = { ms: Math.round(performance.now() - t0), rocks: P.rocks.length, tris: Math.round(n / 3), leaves: Math.round(lv.length / 9) };
-  return { parts, FL, CE, RT, SOLID, shade: bakeShade(), reach: floodReach(), alps: P.alps.filter((o) => o.kind === 'span' || o.kind === 'pillar'), hangs: P.alps.hangs, exits: EXITS.map(e => e.y), stats: UW.stats };
+  return { parts, FL, CE, RT, SOLID, shade: bakeShade(), reach: floodReach(), alps: P.alps.filter((o) => o.kind === 'span' || o.kind === 'pillar'), hangs: P.alps.hangs, stats: UW.stats };
 }
 
 // В основном потоке подключаем только готовые массивы и материалы сцены.
 export function buildUnderworld(scene, data = generateUnderworld()) {
   ({ FL, CE, RT, SOLID, reach } = data);
   setShade(data.shade);
-  EXITS.forEach((e,i) => { e.y = data.exits[i]; });
   group = new THREE.Group(); group.name = 'underworld';
   const materials = new Map();
   for (const {kind, attrs, index, center, radius} of data.parts) {
-    if (!materials.has(kind)) materials.set(kind, kind === 'moss'
-      ? new THREE.MeshBasicMaterial({ color: 0x7dffb0, fog: false }) : uwMaterial(kind));
+    if (!materials.has(kind)) materials.set(kind, uwMaterial(kind));
     const g = new THREE.BufferGeometry();
     for (const [k,a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, 3));
     if (index) g.setIndex(new THREE.BufferAttribute(index, 1));
@@ -681,7 +717,6 @@ export function buildUnderworld(scene, data = generateUnderworld()) {
   group.visible = false;
   scene.add(group);
   UW.ready = true;
-  UW.exits = EXITS.map((E) => { const rw = wallR(E.th); return [UW.CX + Math.cos(E.th) * (rw - 14), UW.Y0 + E.y, UW.CZ + Math.sin(E.th) * (rw - 14)]; });
   UW.balcony = [UW.CX - wallR(ENTRY_TH) + 36, UW.Y0 + BAL_Y, UW.CZ];
   UW.beam = [UW.CX, UW.Y0 + gridH(FL, 0, 0), UW.CZ];
   UW.stats = data.stats; UW.alps = data.alps; UW.hangs = data.hangs;
