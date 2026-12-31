@@ -103,11 +103,30 @@ export function cracks(p, part) {
   const k = partHp(p, part) / partMax(p, part);
   return k >= 1 ? 0 : k > 0.66 ? 1 : k > 0.33 ? 2 : 3;
 }
-// Взрыв в точке at: [{ p, part, dmg }]. Главный удар — в ближайшую стену, дверь или Сердце (под ними пол,
-// но дом взрывают не через пол), остальному рядом достаётся понемногу
+// Высота верха пола, люка или крыши в точке (x, z); null — точка мимо детали
+export function topAt(p, x, z) {
+  if (!isFloor(p.t) && !isRoof(p.t)) return null;
+  const e = 0.1, [lx, lz] = rot(x - p.x, z - p.z, -p.r);
+  if (isTri(p.t)) {
+    const k = Math.min(lz + TR, TR - lz / 2 - Math.abs(lx) * Math.sqrt(3) / 2);   // до ближайшего края
+    return k < -e ? null : p.t === 'tfloor' ? p.y : p.y + 0.12 + TH * Math.max(0, k) / TR;
+  }
+  if (Math.abs(lx) > S / 2 + e || Math.abs(lz) > S / 2 + e) return null;
+  return p.t === 'roof' ? p.y + 0.1 + RH * (lz / S + 0.5) : p.y;
+}
+// На чём лежит заряд, если под ним пол или крыша, а не фундамент и не земля
+function under(pieces, at) {
+  let best = null, bd = 0.45;
+  for (const p of pieces) { const y = topAt(p, at.x, at.z), d = y === null ? 9 : Math.abs(at.y - y); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+// Взрыв в точке at: [{ p, part, dmg }]. На земле и фундаменте главный удар — в ближайшую стену, дверь или Сердце.
+// На крыше и полу этажа — в то, на чём заряд лежит, если он не приставлен вплотную к стене на том же этаже.
+// Остальному рядом достаётся понемногу
 export function blast(pieces, at, { main, near, r }) {
   const list = pieces.map((p) => ({ p, d: distTo(p, at.x, at.y + 0.3, at.z) })).filter((q) => q.d < r).sort((a, b) => a.d - b.d);
-  const top = list.find((q) => q.d < 1.6 && (isWall(q.p.t) || q.p.t === 'heart')) || list.find((q) => q.d < 1.6);
+  const bed = under(pieces, at), wall = (q) => (isWall(q.p.t) || q.p.t === 'heart') && (bed ? q.d < 0.7 && q.p.y + (q.p.t === 'heart' ? 1.6 : heightOf(q.p.t)) > at.y + 0.5 : q.d < 1.6);
+  const top = list.find(wall) || list.find((q) => (bed ? q.p === bed : q.d < 1.6));
   return list.map((q) => ({ p: q.p, part: weakPart(q.p), dmg: q === top ? main : near * (1 - q.d / r) }));
 }
 // Чинить — половина цены за потерянную долю прочности, не меньше одной штуки
