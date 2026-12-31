@@ -123,9 +123,11 @@ function mouthFloor(T, t, w, f) {
 const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в стену чуть раньше, чем видна скала (стены неровные, выступы до 1.2 м)
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
 export function terrainAt(x, z, y) {
-  if (liftSpace && x > 125 && x < 174 && z > -205 && z < -6) {
+  builtFloor = false;
+  // станция с туннелями лежит в тонком слое у −240 м, выше и ниже — только ствол подъёмника
+  if (liftSpace && (y < -216 && y > -257 ? x > -36 && x < 197 && z > -240 && z < 40 : x > 148 && x < 178 && z > -31 && z < -1)) {
     const height = liftSpace(x, z, y);
-    if (height !== undefined) return height;
+    if (height !== undefined) { builtFloor = height < 50; return height; }
   }
   if (sideFloor && y < -415) {
     const height = sideFloor(x, z, y);
@@ -163,6 +165,8 @@ export function terrainAt(x, z, y) {
   if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
   return h;
 }
+// Последняя точка — рукотворный пол станции или вагона: его ступени герой перешагивает, как постройки
+export let builtFloor = false;
 let mineSpace = null, uwSpace = null, liftSpace = null;
 let sideFloor, sideWater, valleyWater;
 export function setSideCave(floor, water) { sideFloor=floor; sideWater=water; }

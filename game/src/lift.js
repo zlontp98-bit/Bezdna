@@ -1,16 +1,18 @@
+import * as THREE from '../vendor/three.min.js';
 import * as P from './lift-plan.js';
 import * as View from './lift-view.js';
 import { setLiftSpace } from './terrain.js';
 import { addBox, addCyl } from './solids.js';
 import { UW, uwGround } from './underworld.js';
-import { caveBounds, caveSolid } from './cave.js';
+import { Station } from './station.js';
+import { LOOT, JARS } from './station-plan.js';
 import { SWING } from './player.js';
 import { ITEMS, BAG } from './inventory.js';
 import { sfx } from './sound.js';
-import { Miners } from './lift-miners.js';
 
 // «Подъёмник»: клеть между лугом, станцией и Долиной луча. Поездка стоит Глуб,
 // позвать клеть можно бесплатно, лестницы нигде нет. Первый раз лебёдку чинят в долине.
+// Залы станции, поезд и ворота — в station.js, здесь ещё сундуки и кувшины станции.
 // Состояние лежит в записи экспедиции (state.lift) и стирается вместе с ней.
 export const STOPS = [
   { id: 0, name: 'Луг у лагеря', go: 'Наверх, к лагерю' },
@@ -20,10 +22,11 @@ export const STOPS = [
 const { hypot, sin, cos, atan2, min, max, abs, PI } = Math;
 const CRATE_MS = 15 * 60000, CASK_MS = 8 * 60000;
 const EXTRA = [{ gear: 1 }, { ration: 2 }, { log: 20 }, { stone: 20 }, { dust: 4 }];
-export function crateLoot(rnd = Math.random) {
-  return { glub: 8 + Math.floor(rnd() * 7), metal: 5 + Math.floor(rnd() * 5), ...EXTRA[Math.floor(rnd() * EXTRA.length)] };
+// Сундуков на станции много, поэтому в каждом поменьше; в кладовке (rich) — погуще
+export function crateLoot(rnd = Math.random, rich = false) {
+  return { glub: (rich ? 9 : 4) + Math.floor(rnd() * (rich ? 7 : 5)), metal: (rich ? 6 : 2) + Math.floor(rnd() * 4), ...EXTRA[Math.floor(rnd() * EXTRA.length)] };
 }
-export const caskLoot = (rnd = Math.random) => ({ glub: 4 + Math.floor(rnd() * 4), metal: 2 + Math.floor(rnd() * 2), ...(rnd() < 0.5 ? { berry: 3 } : {}) });
+export const caskLoot = (rnd = Math.random) => ({ glub: 2 + Math.floor(rnd() * 3), metal: 1 + Math.floor(rnd() * 2), ...(rnd() < 0.4 ? { berry: 3 } : {}) });
 // Разгон, ровный ход и мягкая остановка точно на месте.
 export function glide(pos, speed, goal, dt, top, acc) {
   const left = abs(goal - pos);
@@ -33,45 +36,48 @@ export function glide(pos, speed, goal, dt, top, acc) {
 }
 
 const CARGO = 'cargo';
-const CART_STOPS = [24, P.RAIL.length - 4.2]; // станция и пещера, метры пути
 
 export class Lift {
   constructor({ scene, player, inv, world, survival, campView, expedition, vitals, deep, toast }) {
     Object.assign(this, { scene, player, inv, world, survival, campView, expedition, toast });
     const s = (expedition.state.lift ??= {});
-    s.fixed ??= false; s.stop ??= 2; s.cart ??= 0; s.loot ??= {};
+    s.fixed ??= false; s.stop ??= 2; s.loot ??= {};
     this.state = s;
     this.bot = P.BOT;
     this.y = this.stopY(s.stop);
     this.speed = 0; this.goal = -1; this.riding = false;
-    this.cartS = CART_STOPS[s.cart]; this.cartGoal = -1; this.cartV = 0; this.inCart = false;
     this.cd = 0; this.t = 0; this.tick = 0;
+    this.rescue();
+    this.station = new Station({ scene, player, deep, state: s }); this.station.save = () => this.save();
     setLiftSpace((x, z, y) => this.space(x, z, y));
     this.solids();
 
     this.top = View.buildTop(); this.cage = View.buildCage(); this.rope = View.rope();
-    this.shaft = View.buildShaft(); this.station = View.buildStation(); this.cart = View.buildCart();
+    this.shaft = View.buildShaft(); this.grate = View.buildGrate(); this.grate.position.set(P.X, P.ST + 0.02, P.Z);
     for (const o of [this.cage, this.rope, this.shaft]) o.traverse((q) => { q.layers.enable(4); q.layers.enable(5); });
-    scene.add(this.top.root, this.cage, this.rope, this.shaft, this.station.root, this.cart);
-    this.boxes = View.CRATES.map(([x, z, a], i) => {
-      const m = View.lootBox(); m.root.position.set(x, P.ST, z); m.root.rotation.y = a + (x < P.X ? PI / 2 : -PI / 2);
-      scene.add(m.root); this.wall(x, z, 0.62, P.ST);
-      return { key: 'c' + i, x, z, crate: true, ...m };
+    scene.add(this.top.root, this.cage, this.rope, this.shaft, this.grate);
+    this.boxes = [...LOOT, ...JARS].map((q) => {
+      const [x, y, z, a, k] = q.at, b = { ...q, x, y, z, a, k, hp: 3, shake: 0, root: new THREE.Group(), lid: new THREE.Group() }, r = (q.crate ? 0.6 : 0.42) * k;
+      b.root.position.set(x, y, z); b.root.rotation.y = q.crate ? a : x * 3; b.root.scale.setScalar(k); b.root.add(b.lid); b.lid.position.set(0, 0.55, -0.45);
+      b.col = { x, z, r, y0: y - 0.3, y1: y + (q.crate ? 0.95 : 1.05) * k }; player.addCollider(b.col); b.r = r;
+      this.station.root.add(b.root); return b;
     });
-    View.CASKS.forEach(([x, z], i) => {
-      const root = View.cask(); root.position.set(x, P.ST, z); scene.add(root);
-      this.boxes.push({ key: 'b' + i, x, z, root, hp: 3, shake: 0, col: this.wall(x, z, 0.46, P.ST) });
-    });
-    for (const [x, z, r] of View.BLOCKS) this.wall(x, z, r, P.ST);
-    this.miners = new Miners({ scene, player, inv, toast, vitals });
+    this.station.onPart = (id) => this.dress(id);
     this.boxes.forEach((b) => this.showBox(b));
-    // свет станции и штольни; фонарь клети едет вместе с ней
-    const warm = [1, 0.62, 0.3];
-    const lights = [...View.LAMPS.map((p) => [...p, 11, 1.2]), ...View.TUNNEL_LAMPS.map((p) => [...p, 7.5, 1.15]),
-      [P.X, P.ST + 6, P.Z, 9, 0.6], [171, P.ST, -24, 5, 0.6, [0.25, 0.85, 0.85]], [171, P.ST, -47, 5, 0.6, [0.25, 0.85, 0.85]]];
+    // фонари ствола; огни станции добавляет station.js
+    const warm = [1, 0.62, 0.3], lights = [];
     for (let y = -10.4; y > P.VAULT; y -= 24) lights.push([P.X, y, P.Z, 7, 0.8]);
     deep.extraLights.push(...lights.map(([x, y, z, r, k, col = warm]) => ({ x, y, z, r, k, col })));
     this.deep = deep;
+  }
+  // Прежний зал станции был длиннее: что игрок в нём оставил (спальник, сундук, рюкзак), переносим к подъёмнику
+  rescue() {
+    let n = 0;
+    if (this.world.shared) return;   // в чужом мире вещи двигает хозяин
+    for (const o of this.world.camp.objects) if (o.y < P.ST + 5 && o.y > P.ST - 3 && o.x > 155 && o.x < 172.5 && o.z > -66 && o.z < -7 && P.stationFloor(o.x, o.z, P.ST + 0.3) === undefined) {
+      o.x = P.X - 4.6 + (n % 4) * 1.3; o.z = P.Z + 4.4 + ((n >> 2) % 2) * 1.2; o.y = P.ST; n++;
+    }
+    if (n) { this.survival.saveAll(); this.campView.sync(); }
   }
   save() { this.expedition.save(); }
   stopY(i) { return [P.TOP, P.ST, this.bot][i]; }
@@ -79,14 +85,10 @@ export class Lift {
   get fixed() { return this.state.fixed; }
 
   // ---------- опоры ----------
-  wall(x, z, r, y) { const c = { x, z, r, y0: y - 0.3, y1: y + 1.4 }; this.player.addCollider(c); return c; }
   solids() {
-    const { X, Z, TOP, ST } = P, H = P.HALL;
+    const { X, Z, TOP } = P;
     this.caps = [addCyl(X, Z, P.RP, TOP, TOP - 1.6)];
     addBox(X - 6.35, Z, 0.4, 1.7, 0, TOP - 0.31, TOP - 2); addBox(X - 6.97, Z, 0.4, 1.95, 0, TOP - 0.62, TOP - 2);
-    // платформа станции — плита над ложем пути, у концов по две ступени
-    addBox((H.x0 + H.edge) / 2, (H.z0 + H.z1) / 2, (H.edge - H.x0) / 2, (H.z1 - H.z0) / 2, 0, ST, ST - 1.3);
-    for (const z of [-10.2, -64.6]) for (let i = 0; i < 2; i++) addBox(H.edge + 0.28 + i * 0.55, z, 0.28, 0.75, 0, ST - 0.3 - i * 0.35, ST - 1.3);
     for (const a of [-1, 1]) for (const b of [-1, 1]) this.player.addCollider({ x: X + a * 3.8, z: Z + b * 3.8, r: 0.62, y0: TOP - 1, y1: TOP + 9 });
     for (const s of [-1, 1]) this.player.addCollider({ x: X - 6.7, z: Z + s * 2.45, r: 0.36, y0: TOP - 2, y1: TOP + 3 });
     for (const z of [-1, 1]) this.player.addCollider({ x: X + 7.4, z: Z + z, r: 1.35, y0: TOP - 2, y1: TOP + 2 });
@@ -129,12 +131,8 @@ export class Lift {
       // в пути камера остаётся внутри клети: стойки и крепь не мелькают перед глазами
       if (r < 14 && Math.abs(y - this.y) < 9) return 60;
     }
-    if (this.inCart) {
-      const { p } = this.cartAt;
-      if (hypot(x - p[0], z - p[2]) < 0.8 && abs(y - p[1]) < 2) return p[1] + 0.5;
-    }
     if (y > P.TOP - 1.5 && y < 40 && r < P.RS) return P.TOP - 0.2;
-    return P.stationFloor(x, z, y);
+    return this.station.space(x, z, y);
   }
 
   // ---------- движение: до шага героя ----------
@@ -155,24 +153,11 @@ export class Lift {
       }
       if (this.y === goalY) this.arrive();
     }
-    if (this.cartGoal >= 0) {
-      [this.cartS, this.cartV] = glide(this.cartS, this.cartV, CART_STOPS[this.cartGoal], dt, this.inCart ? 12 : 26, this.inCart ? 3 : 8);
-      const at = this.cartAt = P.railAt(this.cartS);
-      if (this.inCart) {
-        const f = this.cartGoal ? 1 : -1;
-        p.set(at.p[0], at.p[1] + 0.5, at.p[2]);
-        this.player.vel.set(0, 0, 0); this.player.fallTop = p.y;
-        this.player.facing = atan2(at.d[0] * f, at.d[2] * f);
-        inp.mx = inp.my = 0; inp.jump = inp.grab = inp.chop = false;
-        if ((this.tick += this.cartV * dt) > 4.5) { this.tick = 0; sfx('barrel', 0.13); }
-      }
-      if (this.cartS === CART_STOPS[this.cartGoal]) this.cartArrive();
-    } else this.cartAt ||= P.railAt(this.cartS);
+    this.station.before(dt, inp); this.carry();
   }
   // Место возврата после срыва не должно остаться посреди ствола.
   after() {
     if (this.riding) this.player.safe.set(P.X, this.stopY(this.goal), P.Z);
-    else if (this.inCart) this.player.safe.copy(this.cartExit(this.cartGoal));
   }
   send(goal, ride) {
     if (this.moving || goal === this.state.stop) return;
@@ -191,24 +176,21 @@ export class Lift {
     sfx('doorOpen', ride ? 0.9 : 0.5);
     if (!ride) this.toast('Клеть здесь');
   }
-  cartExit(end) {
-    const at = P.railAt(CART_STOPS[end]);
-    return end ? this.player.safe.clone().set(at.p[0] + at.d[0] * 2, at.p[1] + 0.1, at.p[2] + at.d[2] * 2)
-      : this.player.safe.clone().set(P.HALL.edge - 1, P.ST, at.p[2]);
+  // Сундуки и кувшины грузового вагона едут вместе с ним
+  carry() {
+    const tr = this.station.train, c = tr.cars[1]; if (this.carS === tr.s) return; this.carS = tr.s;
+    for (const b of this.boxes) if (b.car) { const q = tr.world(c, b.at[0], b.at[1], b.at[2]); b.x = b.col.x = q[0]; b.y = q[1]; b.z = b.col.z = q[2]; b.col.y0 = b.y - 0.3; b.col.y1 = b.y + 0.95 * b.k; b.root.position.set(...q); b.root.rotation.set(c.tilt, c.yaw + (b.crate ? b.a : 0), 0, 'YXZ'); }
   }
-  cartArrive() {
-    const end = this.cartGoal;
-    if (this.inCart) {
-      const q = this.cartExit(end);
-      this.inCart = false; this.player.pos.copy(q); this.player.safe.copy(q); this.player.fallTop = q.y;
-    } else this.toast('Вагонетка здесь');
-    this.cartGoal = -1; this.cartV = 0; this.state.cart = end; this.save();
-    sfx('doorClose', 0.8);
+  // Модели сундука и кувшина приходят из воркера: одеваем в них все места сразу
+  dress(id) {
+    const m = /^(chestBody|chestLid|jarOne)(\d)$/.exec(id); if (!m) return;
+    const g = this.station.parts.get(id); this.station.root.remove(g); g.visible = true;
+    for (const b of this.boxes) if (b.tint === +m[2] && !!b.crate === (m[1] !== 'jarOne')) { const q = g.clone(); if (m[1] === 'chestLid') { q.position.set(0, -0.55, 0.45); b.lid.add(q); } else b.root.add(q); }
   }
-  // Герой погиб или вернулся в лагерь по пути: клеть и вагонетка доезжают без него.
+  // Герой погиб или вернулся в лагерь по пути: клеть доезжает без него, поезд — до остановки.
   leave() {
     if (this.riding) { this.riding = false; for (const c of this.caps) c.off = false; }
-    this.inCart = false;
+    if (this.station.driving) this.station.leaveCab();
   }
 
   // ---------- что рядом ----------
@@ -221,13 +203,13 @@ export class Lift {
   find() {
     const p = this.player.pos;
     this.at = -1;
-    if (this.riding || this.inCart || !this.player.grounded) return null;
-    const foe = this.miners.find();
-    if (foe) return { type: 'foe', foe, icon: this.player.held === 'spear' ? '🗡️' : '👊', hint: '' };
-    if (abs(p.y - P.ST) < 1.6) for (const b of this.boxes) {
-      if (b.gone || hypot(b.x - p.x, b.z - p.z) > (b.crate ? 1.75 : 1.6)) continue;
-      return { type: 'box', box: b, icon: b.crate || b.hp <= 0 ? '🎒' : '🪓', hint: b.crate ? 'Открыть ящик' : b.hp <= 0 ? 'Подобрать добычу' : `Бочка · удерживай · ${b.hp}/3` };
+    if (this.riding || !(this.player.grounded || this.station.driving)) return null;
+    if (this.station.driving) return this.station.find();
+    for (const b of this.boxes) {
+      if (b.gone || abs(p.y - b.y) > 1.3 || hypot(b.x - p.x, b.z - p.z) > (b.crate ? 1.8 : 1.6)) continue;
+      return { type: 'box', box: b, icon: b.crate || b.hp <= 0 ? '🎒' : '🪓', hint: b.crate ? 'Открыть сундук' : b.hp <= 0 ? 'Подобрать добычу' : `Кувшин · удерживай · ${b.hp}/3` };
     }
+    const own = this.station.find(); if (own) return own;
     const at = this.at = this.here();
     if (at >= 0) {
       if (!this.fixed) return { type: 'repair', icon: '⚙️', hint: at === 2 ? 'Починить лебёдку' : 'Подъёмник сломан' };
@@ -235,11 +217,6 @@ export class Lift {
       if (this.state.stop !== at) return { type: 'call', icon: '🔔', hint: 'Позвать клеть' };
       const r = hypot(p.x - P.X, p.z - P.Z);
       if (r < 2.3 && hypot(p.x - this.trunk.x, p.z - this.trunk.z) > 1.25) return { type: 'ride', icon: '⚙️', hint: 'Поехать · 5 Глуб' };
-    }
-    if (this.cartGoal < 0) for (const end of [0, 1]) {
-      const q = P.railAt(CART_STOPS[end]).p;
-      if (hypot(q[0] - p.x, q[2] - p.z) > (end ? 4.5 : 3.6) || abs(q[1] - p.y) > 2) continue;
-      return this.state.cart === end ? { type: 'cart', icon: '🛤️', hint: end ? 'Ехать на станцию' : 'Ехать к пещерам' } : { type: 'callCart', icon: '🔔', hint: 'Позвать вагонетку' };
     }
     return null;
   }
@@ -252,9 +229,11 @@ export class Lift {
       if (this.at === 2) return true;
       this.toast('Лебёдка сломана. Чинить её внизу, в Долине луча');
     } else if (g.type === 'call') this.send(this.at, false);
-    else if (g.type === 'callCart') { this.cartGoal = 1 - this.state.cart; sfx('barrel', 0.4); }
-    else if (g.type === 'cart') { this.cartGoal = 1 - this.state.cart; this.inCart = true; this.tick = 0; sfx('doorClose', 0.8); }
     else if (g.type === 'box' && (g.box.crate || g.box.hp <= 0)) this.take(g.box);
+    else if (g.type !== 'box') {
+      this.station.act(g);
+      if (g.type === 'leaveCab' && this.station.train.goal !== null) this.toast('Поезд сам доедет до остановки');
+    }
     return false;
   }
   dialog() {
@@ -292,11 +271,11 @@ export class Lift {
     const gone = s?.until > now;
     b.gone = gone && !s.left;
     if (b.crate) b.lid.rotation.x = b.gone ? -1.9 : 0;
-    else { b.root.visible = !gone; b.col.r = gone ? -10 : 0.46; b.hp = gone ? 0 : 3; }
+    else { b.root.visible = !gone; b.col.r = gone ? -10 : b.r; b.hp = gone ? 0 : 3; }
   }
   take(b) {
     const s = this.state.loot[b.key], now = this.world.now(), old = s?.until > now ? s.left : null;
-    const { got, left } = this.inv.collect(old || (b.crate ? crateLoot() : caskLoot()));
+    const { got, left } = this.inv.collect(old || (b.crate ? crateLoot(Math.random, b.rich) : caskLoot()));
     const names = Object.entries(got).map(([id, n]) => '+' + n + ' ' + ITEMS[id].icon).join('  ');
     const rest = Object.keys(left).length ? left : null;
     this.state.loot[b.key] = { until: old ? s.until : now + (b.crate ? CRATE_MS : CASK_MS), ...(rest && { left: rest }) };
@@ -311,8 +290,8 @@ export class Lift {
     this.state.loot[key] = { until: now + (b.crate ? CRATE_MS : CASK_MS) };
     this.save(); this.showBox(b);
     const p = this.player.pos;
-    if (hypot(p.x - b.x, p.y - P.ST, p.z - b.z) < 30) sfx(b.crate ? 'chest' : 'barrelBreak', 0.7);
-    return b.crate ? crateLoot() : caskLoot();
+    if (hypot(p.x - b.x, p.y - b.y, p.z - b.z) < 30) sfx(b.crate ? 'chest' : 'barrelBreak', 0.7);
+    return b.crate ? crateLoot(Math.random, b.rich) : caskLoot();
   }
   hitCask(b) {
     if (this.cd > 0) return;
@@ -327,41 +306,33 @@ export class Lift {
     this.t += dt; this.cd -= dt;
     this.target = this.find();
     const g = this.target;
-    if (held && g?.type === 'foe') this.miners.swing(g.foe);
     if (held && g?.type === 'box' && !g.box.crate && g.box.hp > 0) this.hitCask(g.box);
     if ((this.check = (this.check || 0) - dt) < 0) {
       this.check = 2;
-      const far = hypot(this.player.pos.x - 163, this.player.pos.z + 36) > 40 || abs(this.player.pos.y - P.ST) > 12;
-      for (const b of this.boxes) if (far && this.state.loot[b.key] && this.state.loot[b.key].until <= this.world.now()) { delete this.state.loot[b.key]; this.showBox(b); }
+      const p = this.player.pos;   // пустое наполняется, только когда героя рядом нет
+      for (const b of this.boxes) if (hypot(p.x - b.x, p.y - b.y, p.z - b.z) > 40 && this.state.loot[b.key] && this.state.loot[b.key].until <= this.world.now()) { delete this.state.loot[b.key]; this.showBox(b); }
     }
     this.draw(dt, camera.position);
   }
   draw(dt, c) {
-    if (!this.mouth && caveBounds()) this.station.root.add(this.mouth = View.buildMouth(caveSolid));
+    this.station.draw(dt, c);
     const dx = c.x - P.X, dz = c.z - P.Z, r = hypot(dx, dz), y = this.y;
     const deepCam = c.y < P.VAULT + 3 && c.y > UW.Y0 - 60;
-    const inHall = P.stationFloor(c.x, c.z, c.y) !== undefined;
-    const e = P.RAIL.pts.at(-1), byMouth = hypot(c.x - e[0], c.y - e[1], c.z - e[2]) < 70;
     const inWell = r < P.RS + 1 && c.y < P.TOP + 3;
     this.top.root.visible = c.y > -70;
-    this.shaft.visible = (inWell && c.y > P.VAULT - 25) || (inHall && r < 45) || (deepCam && r < 40);
-    this.station.root.visible = inHall || (byMouth && !deepCam) || (inWell && abs(c.y - P.ST) < 90);
+    this.shaft.visible = (inWell && c.y > P.VAULT - 25) || (abs(c.y - P.ST) < 12 && r < 9.5) || (deepCam && r < 40);
     if (this.tower) this.tower.root.visible = deepCam || (inWell && c.y < P.VAULT + 90);
-    const st = this.station.root.visible;
-    this.cart.visible = st; for (const b of this.boxes) if (b.crate || b.hp > 0) b.root.visible = st;
+    if (inWell && abs(c.y - P.ST) < 60) { const d = this.station.parts.get('depot'); if (d) d.visible = true; }
+    const cars = this.station.cars[1]?.visible;
+    for (const b of this.boxes) b.root.visible = (b.crate || b.hp > 0) && (b.car ? !!cars : this.station.rooms && hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 60);
     this.cage.position.y = y; this.cage.visible = abs(c.y - y) < 260;
     // решётки закрыты, пока клеть не на месте; под самой клетью их не видно
     const open = (at) => abs(y - at) < 4 || (this.riding && abs(c.y - at) < 14);
-    this.top.grate.visible = !open(P.TOP); this.station.grate.visible = !open(P.ST);
+    this.top.grate.visible = !open(P.TOP); this.grate.visible = !open(P.ST) && ((this.station.rooms && r < 40) || inWell);
     const head = P.TOP + 13.4; this.rope.position.y = y + 5; this.rope.scale.y = max(0.1, head - y - 5);
     this.rope.visible = this.cage.visible || this.shaft.visible;
     if (this.moving) this.top.wheels.rotation.z += dt * this.speed * (this.goal ? 0.55 : -0.55);
     for (const q of [...this.bars, this.trunk]) { q.y0 = y - 0.3; q.y1 = y + 1.7; }
-    if (this.cartAt) {
-      const { p, d } = this.cartAt;
-      this.cart.position.set(p[0], p[1] + 0.12 + (this.cartV ? sin(this.t * 31) * 0.012 : 0), p[2]);
-      this.cart.rotation.set(0, atan2(d[0], d[2]), 0);
-    }
     for (const b of this.boxes) if (b.shake > 0) { b.shake -= dt; b.root.rotation.z = b.shake > 0 ? sin(b.shake * 50) * b.shake * 0.25 : 0; }
     if (this.fixed && !this.cargo) this.addCargo();
     if (this.cargo) {
@@ -371,6 +342,5 @@ export class Lift {
     // фонарь клети: одна запись в общем списке огней, едет вместе с ней
     if (!this.light && this.deep._gl?.length) this.deep._gl.push((this.light = { o: { x: P.X, z: P.Z, state: 'idle' }, y, r: 6, k: 0.6, ph: 1, col: [1, 0.68, 0.36] }));
     if (this.light) this.light.y = y + 2.4;
-    this.miners.update(dt, st);
   }
 }

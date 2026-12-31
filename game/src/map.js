@@ -4,6 +4,7 @@
 import * as LIFT from './lift-plan.js';
 import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
+import { stationFloor, HALL, GATES } from './station-plan.js';
 import { UW, JX, uwGround, uwInside, lakeLevel } from './underworld.js';
 import { LAKE } from './valley-plan.js';
 import { onTap, withIcons, iconSrc } from './inventory.js';
@@ -25,7 +26,7 @@ const LETTERS = 'ABCDEFGHIJKL';
 const PAD = 18;                                          // поля карты: буквы сверху, цифры слева
 
 // Границы уровней. Карты квадратные: так клетки сетки тоже квадратные.
-const CB = { x: [-262, 150], z: [-332, 40] };            // пещеры (на случай, если они ещё не достроились)
+const CB = { x: [-262, 198], z: [-332, 40] };            // пещеры и станция с путями
 const VR = 470;                                          // радиус Долины луча
 export const LEVELS = {
   surf: { name: 'Поверхность', sub: 'луг, лагерь, шахта', x0: -250, z0: -250, span: 500, grid: 6 },
@@ -72,6 +73,13 @@ function unrle(str, n) {
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 
+// До станции с поездом карта пещер была меньше: 143 × 143 клетки, на 8 строк ниже. Открытое игроком переносим
+export function moveFog(old, n) {
+  const a = new Uint8Array(n * n);
+  for (let j = 0; j < 143; j++) a.set(old.subarray(j * 143, j * 143 + 143), (j + 8) * n);
+  return a;
+}
+
 export class GameMap {
   constructor({ store, player, base, survival, hud, toast, expedition }) {
     Object.assign(this, { store, player, base, survival, toast, expedition });
@@ -81,6 +89,7 @@ export class GameMap {
     this.next = d.next || 1;
     this.fog = {};
     for (const k of ['cave', 'vall']) this.fog[k] = d.fog && d.fog[k] ? unrle(d.fog[k], LEVELS[k].n * LEVELS[k].n) : new Uint8Array(LEVELS[k].n * LEVELS[k].n);
+    if (d.v === 1 && d.fog?.cave) this.fog.cave = moveFog(unrle(d.fog.cave, 143 * 143), LEVELS.cave.n);
     this.dirty = false; this.saveT = 0; this.revT = 0;
     this.open = false; this.tab = 'surf'; this.zoom = 1; this.cx = 0.5; this.cy = 0.5; // центр вида (доля карты)
     this.sel = null;          // { mark? , x, z, y, lvl, c, ic, name }
@@ -92,7 +101,7 @@ export class GameMap {
 
   save() {
     const fog = {}; for (const k in this.fog) if (k !== 'vall') fog[k] = rle(this.fog[k]); // долина открыта сразу — её не храним
-    this.store.set(KEY, JSON.stringify({ v: 1, next: this.next, marks: this.marks, fog }));
+    this.store.set(KEY, JSON.stringify({ v: 2, next: this.next, marks: this.marks, fog }));
     this.dirty = false;
   }
 
@@ -375,6 +384,11 @@ export class GameMap {
   places(lvl) {
     if (lvl === 'surf') return [[0, 0, 'Шахта · озеро'], [W.CRAG.x, W.CRAG.z + 10, 'Утёс'], ...SOURCES.map((s) => [s.x, s.z, 'Исток ручья'])];
     if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч'], [UW.CX + LAKE.x, UW.CZ + LAKE.z, 'Озеро']];
+    // станцию и ворота подписываем, когда игрок сам их нашёл
+    if (lvl === 'cave') {
+      const L = LEVELS.cave, seen = (x, z) => this.fog.cave[Math.floor((z - L.z0) / L.cell) * L.n + Math.floor((x - L.x0) / L.cell)] > 2;
+      return [[HALL.x + 6, HALL.z, 'Станция'], ...GATES.map((g) => [g.x + 9, g.z, 'Ворота'])].filter(([x, z]) => seen(x, z));
+    }
     return [];
   }
 
@@ -476,13 +490,14 @@ export class GameMap {
     const j0 = Math.floor((p.z - R - L.z0) / L.cell), j1 = Math.floor((p.z + R - L.z0) / L.cell);
     let changed = false;
     for (let j = Math.max(0, j0); j <= Math.min(n - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) {
-      const k = j * n + i; if (F[k]) continue;
-      const x = L.x0 + (i + 0.5) * L.cell, z = L.z0 + (j + 0.5) * L.cell;
+      const k = j * n + i, x = L.x0 + (i + 0.5) * L.cell, z = L.z0 + (j + 0.5) * L.cell;
+      const own = lvl === 'cave' ? stationFloor(x, z, p.y + 1) : undefined;
+      if (F[k] > (own === undefined ? 0 : 1)) continue;
       if (Math.hypot(x - p.x, z - p.z) > R) continue;
       let f;
       if (lvl === 'cave') {
         if (!caveBounds()) return;
-        f = mineFloor(x, z, p.y + 1);
+        f = own ?? mineFloor(x, z, p.y + 1);
         if (f == null) f = null; else if (f < p.y - 14) f = -1e9;
       } else {
         if (!UW.ready) return;

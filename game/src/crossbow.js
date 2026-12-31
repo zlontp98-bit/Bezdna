@@ -2,7 +2,6 @@ import * as T from '../vendor/three.min.js';
 import { groundAt, solidAt } from './solids.js';
 import { heldGeometry } from './held-items.js';
 import { weapon } from './bots/fight.js';
-import * as P from './lift-plan.js';
 import { sfx } from './sound.js';
 import { LOAD } from './act-pose.js';
 
@@ -39,7 +38,7 @@ const UP = new T.Vector3(0, 1, 0), _d = new T.Vector3(), _a = new T.Vector3();
 const TRAIL = 3.5;
 
 export class Crossbow {
-  // targets — { bots(), rivals(), jelly, miners, spiders, beasts }, send(o, v, hot) — показать выстрел друзьям,
+  // targets — { bots(), rivals(), jelly, spiders, beasts }, send(o, v, hot) — показать выстрел друзьям,
   // flare(точка) — огонёк на летящем горящем болте, ignite(точка) — поджечь, куда он попал
   constructor({ scene, player, inv, toast, mark, targets, send, flare, ignite }) {
     Object.assign(this, { scene, player, inv, toast, mark, targets, send, flare, ignite, pick: 'bolt', wait: 0, aimT: 0, live: [], lying: [] });
@@ -65,14 +64,13 @@ export class Crossbow {
 
   list() {
     const out = [], man = (x, y, z, hit) => out.push({ x, y, z, ...MAN, hit });
-    const { bots, rivals, jelly, miners, spiders, beasts } = this.targets, B = bots(), R = rivals();
+    const { bots, rivals, jelly, spiders, beasts } = this.targets, B = bots(), R = rivals();
     if (B) for (const b of B.list) if (b.hp > 0 && !b.gone && !b.hidden) {
       const p = b.av.pos;
       man(p.x, p.y, p.z, (head, id = 'bolt') => { const W = weapon(id + (head ? 'Head' : '')); B.wound(b, W.dmg, B.hero, id === 'flame', W.push); });
     }
     if (R) for (const b of R.list) { const p = b.av.pos; man(p.x, p.y, p.z, (head, id = 'bolt') => R.wound(b, 0, null, id + (head ? 'Head' : ''))); }
     for (const j of jelly.list) if (j.state === 'alive') out.push({ x: j.x, y: j.y, z: j.z, y0: -0.3, y1: 0.2, r: 0.6, head: 9, hit: (head, id) => jelly.strike(j, id === 'flame' || id === 'slug' ? 1 : 4) });
-    if (Math.abs(this.player.pos.y - P.ST) < 12) for (const f of miners.list) if (f.hp > 0) man(f.x, P.ST, f.z, (head, id) => miners.hit(f, id === 'flame' || id === 'slug' ? 1 : head ? 4 : 3));
     if (spiders) out.push(...spiders.marks());
     if (beasts) out.push(...beasts.marks());
     return out;

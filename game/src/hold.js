@@ -33,7 +33,7 @@ export function openable(act, { chest, starter, campView, survival, lift, expedi
   }
   if (act === 'lift') {
     const b = lift.target?.box;
-    return b?.crate ? { id: 'lift' + b.key, x: b.x, z: b.z, s: OPEN_S.box } : null;
+    return b?.crate ? { id: 'lift' + b.key, x: b.x, y: b.y + 1, z: b.z, s: OPEN_S.box } : null;
   }
   if (act === 'expedition' && !expedition.vine) {
     const t = expedition.temple?.target;

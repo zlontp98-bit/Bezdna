@@ -1,6 +1,8 @@
-import * as THREE from '../../vendor/three.min.js';
-import { mulberry32 } from '../noise.js';
-// Рисованные текстуры станции: каждая — слой одного массива, все бесшовные.
+// Художник текстур станции: рисует 12 бесшовных картинок 512 × 512 на холсте браузера.
+// В игру не входит: готовый лист лежит в game/assets/station.webp (3 колонки × 4 ряда, порядок — L).
+// Чтобы перерисовать: открыть в браузере страницу с этим модулем, вызвать textures(), разложить слои на холст 1536 × 2048 и сохранить в webp.
+import * as THREE from '../game/vendor/three.min.js';
+import { mulberry32 } from '../game/src/noise.js';
 export const L = { rock: 0, flag: 1, bark: 2, wood: 3, bone: 4, gold: 5, scale: 6, moss: 7, cloth: 8, clay: 9, rug: 10, iron: 11 };
 const S = 512;
 export async function textures() {

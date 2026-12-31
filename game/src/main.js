@@ -417,7 +417,7 @@ async function build() {
   // арбалет: прицел на экране, болты летят вместе с подвижными объектами (crossbow.js)
   const crossEl = $('cross');
   bow = new Crossbow({
-    scene: travelers, player, inv, toast, targets: { bots: () => bots, rivals: () => rivals, jelly, miners: lift.miners, spiders, beasts },
+    scene: travelers, player, inv, toast, targets: { bots: () => bots, rivals: () => rivals, jelly, spiders, beasts },
     mark: (head) => { crossEl.classList.remove('hit', 'head'); void crossEl.offsetWidth; crossEl.classList.add('hit'); crossEl.classList.toggle('head', !!head); },
     send: (o, v, hot) => coop.shot([o.x, o.y, o.z, v.x, v.y, v.z], hot ? 'fire' : ''),
     flare: (o) => fires.flare(o), ignite: (o) => world.send({ type: 'fire', kind: 'bolt', ...o }),
@@ -492,7 +492,7 @@ function updateHud(dt) {
   const broken = inv.held?.id === 'pickaxe' && !durability(inv.held);
   // с заряженным арбалетом в руках стреляем, а не бьём и не собираем; без болтов — всё как с пустыми руками
   const gun = arms.up ? arms : zapper.up ? zapper : bow, shoot = gun.ready && !creative.on;
-  act = player.web ? 'web' : player.gliding ? '' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target && !(shoot && lift.target.type === 'foe') ? 'lift' : lift.riding || lift.inCart ? '' :
+  act = player.web ? 'web' : player.gliding ? '' : scope.on ? 'look' : fishing.state && !creative.on ? 'fish' : player.ride || expedition.vine ? 'expedition' : base.act === 'build' ? 'build' : lift.target ? 'lift' : lift.riding ? '' :
     shover?.target && !creative.on ? 'push' : duel?.close && !creative.on && !shoot ? 'fight' : spiders.target && !creative.on && !shoot ? 'spider' : beasts.target && !creative.on && !shoot ? 'beast' : bombs.spot && !creative.on ? 'bomb' : base.act === 'door' && base.exit && !campView.spot && campView.target?.kind !== 'lostpack' ? 'door' : raidFirst(base.raid, campView.target, campView.spot, player.pos, yaw) ? 'raid' : campView.target ? 'camp' : broken && (mine.target || deep.target && deep.need(deep.target)==='pickaxe') ? 'repair' : town.near ? 'talk' : base.act ? base.act : town.nearBoard ? 'board' : town.station ? 'workshop' : salvage.target ? 'salvage' : starter.remTarget ? 'remains' : expedition.icon ? 'expedition' : craft.heldBlueprint() ? 'learn' : chest.target ? 'chest' : shoot ? 'shoot' : fishing.can && !creative.on ? 'fish' : player.drawn === 'spyglass' && player.drawK > 0.9 && !creative.on ? 'look' : jelly.target ? 'hunt' : picks.target ? 'pick' : berries.target ? 'berry' : cotton.some((c) => c.target) ? 'cotton' : spiders.clumps?.target ? 'silk' : wood.target ? 'chop' : base.raid ? 'raid' : mine.target ? 'mine' : deep.target ? 'deep' : starter.useIcon ? 'use' : inv.held && FOOD[inv.held.id] ? 'eat' : duel?.target && !creative.on ? 'fight' : gun.up && !creative.on ? 'shoot' : '';
   setCls('cross', 'on', gun.up && !creative.on && !falling);
   setCls('ammo', 'show', bow.up && bow.both && !creative.on);
@@ -653,7 +653,7 @@ function restSpot() {
 }
 // Выбросить вещь из рюкзака: ложится на землю перед героем
 function tossItem(item) {
-  if (vitals.dead || falling || player.ride || lift.riding || lift.inCart) { toast('Сейчас не выбросить'); return false; }
+  if (vitals.dead || falling || player.ride || lift.riding || lift.station.driving) { toast('Сейчас не выбросить'); return false; }
   const p = player.pos;
   let at = restSpot();
   if (player.grounded) for (const far of [1.6, 1.1, 0.5]) {
@@ -759,6 +759,7 @@ function pressScope() {
   sfx('equip', 0.5);
 }
 function lowerScope() { firstPerson = scopeBack; camSmDt = -1; }
+let inCab = false, cabBack = false;
 let glideCam = 0;   // планер раскрыт: камера дальше и выше, чтобы крыло не закрывало дорогу
 let shoulder = 0, canopyLift = 0, climbFraming = 0, dropFraming = 0, placeFraming = 0;
 
@@ -825,6 +826,11 @@ function firstPersonMotion(dt, lookX) {
 
 function updateCamera(dt, inp) {
   useScope(dt);
+  // У пульта поезда смотрим глазами машиниста: со спины герой закрывал окно
+  if (!!lift?.station.driving !== inCab) {
+    inCab = !inCab; camSmDt = -1;
+    if (inCab) { cabBack = firstPerson; firstPerson = true; yaw = lift.station.train.cars[0].yaw; pitch = 0.04; } else firstPerson = cabBack;
+  }
   player.firstPerson = firstPerson;
   hands.hide();
   yaw -= inp.lookX; pitch += inp.lookY;
@@ -934,7 +940,7 @@ function updateCamera(dt, inp) {
     const roll = eyeRoll + eyeLean + (player.downRoll || 0) * dk + (sk > 0.05 ? Math.sin(performance.now() * 0.045) * 0.012 * sk : 0);
     if (roll) camera.rotateZ(roll);
     hands.update(dt, camera, player);
-    if (scope.inside || player.web) hands.hide();
+    if (scope.inside || player.web || inCab) hands.hide();
     // Скалу рисуем с обеих сторон только когда глаза у самого камня (лезем, протиснулись в щель). Раньше от первого
     // лица это было включено всегда, и земля у подножия утёса (задние грани рельефа) выходила чёрной.
     setNear(0.05); setRockSides(player.climbing || !found || camBlocked(camSm.x, camSm.y, camSm.z, 0.7));
@@ -1290,13 +1296,22 @@ $('benchClose').addEventListener('click', () => $('benchDialog').close());
 addEventListener('visibilitychange', () => { if (document.hidden) stopBench('Замер прерван: игру свернули'); });
 // Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
 let packs = null;
+// Со станции остального мира не видно: кругом скала. Пещеру рисуем, только когда рядом ворота
+const FAR_PARTS = new Set(['горы и провал', 'лес и камни', 'лагерь', 'вода и небо', 'трава', 'украшения', 'деревья и камни долины', 'звери и пауки']), hid = [];
 function drawScene() {
+  const st = lift?.station;
+  if (st?.rooms) for (const o of scene.children) {
+    const part = o.userData.part;
+    if (o.visible && (FAR_PARTS.has(part) || (part === 'пещера' && !st.byGate))) { o.visible = false; hid.push(o); }
+  }
   (packs ||= new InstanceCull(scene)).before(camera);
   renderer.render(scene, camera);
   packs.after();
+  for (const o of hid) o.visible = true;
+  hid.length = 0;
 }
 
-let titleStage, waitingForCave = false;
+let titleStage, waitingForCave = false, waitingForHall = false;
 let ready = false; // мир построен
 // что ещё меняет картинку на экране: по этим пометкам журнал лагов объясняет рывки вне кода игры
 let bagWas = false, mapWas = false, panelWas = false;
@@ -1376,13 +1391,15 @@ function frame(now) {
     const [along, side] = tunLocal(t,p.x,p.z);
     return along > 1 && along < 12 && Math.abs(side) < t.hw * 1.6;
   });
-  if (wait !== waitingForCave) {
-    waitingForCave = wait;
-    $('loading').classList.toggle('hide', !wait);
-    if (wait) $('loadText').textContent = 'Готовим проход…';
+  const hall = !wait && !creative.on && !lift.station.done && lift.station.here;   // вошли туда, где станция ещё не вылеплена
+  if (hall) lift.station.start();
+  if (hall !== waitingForHall || wait !== waitingForCave) {
+    waitingForCave = wait; waitingForHall = hall;
+    $('loading').classList.toggle('hide', !wait && !hall);
+    if (wait || hall) $('loadText').textContent = hall ? 'Готовим станцию…' : 'Готовим проход…';
   }
-  if (wait) {
-    const pct = Math.floor(caveProgress()*100)+'%';
+  if (wait || hall) {
+    const pct = Math.floor((hall ? lift.station.progress : caveProgress())*100)+'%';
     setText('loadPct',pct); setCss('loadFill','width',pct);
     return lag.skip();
   }
@@ -1397,6 +1414,7 @@ function frame(now) {
   else if (!falling) {
     if (expedition.tryVineGrab(dt, inp.grab)) inp.grab = false;
     lift.before(dt, inp);
+    yaw += lift.station.turn;   // поезд поворачивает — взгляд вместе с ним
     spiders.before(dt, inp);
     lag.mark('действия');
     player.update(dt, inp, yaw);
@@ -1645,6 +1663,7 @@ async function openBots() {
   botsView = new RemotePlayers(travelers, $('peerNames'), strikes);
   addEventListener('visibilitychange', () => { if (document.hidden) bots?.save(); }, true);   // раньше, чем store пишет на диск
   addEventListener('pagehide', () => bots?.save(), true);
+  lift.station.crowd = () => bots.list.map((b) => b.av);
   window.__game.bots = bots; window.__game.duel = duel;
 }
 const serverList = new ServerList($('serverDialog'), {
