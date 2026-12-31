@@ -407,6 +407,7 @@ export function buildHands() {
 
   return {
     hide() { on = false; },
+    warm(draw) { draw(hs); },   // под экраном загрузки: собрать и один раз нарисовать шейдеры рук и вещей в них
     // где в мире точка p инструмента (кончик удочки): считаем по свежей камере, чтобы леска не отставала. null — рук не видно
     point(id, p, camera, out) {
       const g = tools[id];

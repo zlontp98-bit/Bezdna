@@ -69,9 +69,9 @@ export function bindDrag({ areas, host, cells, item, can = () => true, drop, zon
     if (!d.ghost) { d = null; return; }
     e.stopPropagation(); // иначе ячейка примет это за нажатие
     ended = performance.now();
-    place(e);
-    const { cell, id, to, out } = d;
-    end();
+    const g = d;
+    try { place(e); } finally { end(); }   // что бы ни случилось, палец свободен: иначе вещи больше не потащить
+    const { cell, id, to, out } = g;
     if (item(cell)?.id !== id) return; // пока тащили, предмет исчез или окно закрылось
     if (to) drop(cell, to);
     else if (out) toss(cell);

@@ -12,6 +12,7 @@ import { buildStacks, STACKS } from './stacks.js';
 import { buildWater, planWater, prepareWallWaterfall } from './waterfall.js';
 import { Player, SKIN_COLORS, CATCH } from './player.js';
 import { buildHands } from './fphands.js';
+import { firstDraw } from './first-draw.js';
 import { Input } from './input.js';
 import { Inventory, bindInventoryUI, HOT, durability, withIcons, ITEMS, onTap } from './inventory.js';
 import { clearWay, groundAt, solidAt } from './solids.js';
@@ -1211,7 +1212,7 @@ function showPerf(on) {
 $('showperf').addEventListener('click', () => showPerf(!perf.on));
 try { if (localStorage.getItem('bezdna.perf')) showPerf(true); } catch (_) { /* без панели */ }
 
-let bench = null, benchCode = 0, benchQ = null;
+let bench = null, benchCode = 0, benchQ = null, benchHid = [];
 const benchBook = new BenchBook(localStorage);
 function startBench() {
   if (bench || probing || !running || lost || falling || vitals.dead) return;
@@ -1224,13 +1225,15 @@ function startBench() {
   benchQ = [Q.scale, Q.density];
   Q.scale = 1; Q.density = Q.mode === 'low' ? 0.45 : 1; grass.setDensity(Q.density); applyRes();
   camera.fov = baseFov; camera.updateProjectionMatrix();
-  bench = new Bench(at); benchCode = 0; weighT = 0;
+  bench = new Bench(at); benchCode = 0; weighT = 0; benchHid = beastMeshes().filter((m) => m.visible);
   document.body.classList.add('benching');
 }
 function stopBench(why) {
   const b = bench;
   if (!b) return;
   bench = null; weighed = null;
+  for (const m of benchHid) m.visible = true;   // в творческом режиме звери стоят и сами не покажутся
+  benchHid = [];
   document.body.classList.remove('benching');
   [Q.scale, Q.density] = benchQ; grass.setDensity(Q.density); applyRes(); calmQuality();
   input.release(); input.poll(); lag.after('сразу после замера');
@@ -1548,6 +1551,9 @@ async function warmUp(pct, text) {
   deep.cull(camera.position);
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
   else renderer.compile(scene, camera);
+  await loadStep(pct, text);
+  firstDraw(renderer, scene, camera);
+  hands.warm((s) => { renderer.compile(s, camera); firstDraw(renderer, s, camera); });
   await loadStep(pct, text);
   // кадр в 6 сторон с широким углом: всё вокруг героя один раз отрисовано
   const fov = camera.fov, q = camera.quaternion.clone(), pos = camera.position.clone();

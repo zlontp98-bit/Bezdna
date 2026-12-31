@@ -62,7 +62,7 @@ export class InstanceCull {
         if (S.ids[k] !== i) { S.ids[k] = i; same = false; }
         k++;
       }
-      if (k === S.n) continue;   // видно всё
+      if (k === S.n) { S.shown = -1; continue; }   // видно всё: S.ids уже новый, а таблица в видеопамяти прежняя, поэтому потом соберём её заново
       if (!same || k > S.shown) {
         for (let j = 0; j < k; j++) { const a = S.ids[j] * 16; for (let e = 0; e < 16; e++) S.vis.array[j * 16 + e] = src.array[a + e]; }
         S.vis.clearUpdateRanges(); S.vis.addUpdateRange(0, k * 16); if (k) S.vis.needsUpdate = true;

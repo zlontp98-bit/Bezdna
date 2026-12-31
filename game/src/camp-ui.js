@@ -5,7 +5,7 @@ import { CATS } from './craft.js';
 import { RULES } from './world.js';
 import { DEPLOY, remaining } from './survival.js';
 import { SWING } from './player.js';
-import { FIRE, holds } from './storage.js';
+import { FIRE, holds, jammed } from './storage.js';
 import { UW } from './underworld.js';
 
 const label = { lostpack: 'Твой рюкзак', stash: 'Сундук', bedroll: 'Спальник', cargo: 'Грузовой ящик', bench: 'Верстак', furnace: 'Печь', campfire: 'Костёр' };
@@ -320,7 +320,7 @@ export class CampUI {
       </footer>`
     );
     d.querySelector('.note').textContent =
-      message || (fire ? (fire.smelt ? 'Одно бревно плавит одну руду в металл и оставляет уголь. Готовое забирай справа.' : 'На одном бревне жарится одна рыба или кусок мяса, 6 секунд. Готовое забирай справа.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
+      message || (fire ? (!obj.lit && jammed(obj) ? 'Огонь не горит: готовому нет места. Забери что-нибудь справа.' : fire.smelt ? 'Бревно плавит одну руду и даёт уголь. Готовое — справа.' : 'На бревно — одна рыба или кусок мяса, 6 с. Готовое — справа.') : pack ? 'Перетащи вещь к себе или забери всё сразу.' : 'Перетащи предмет или коснись его, чтобы переложить.');
     const transfer = (i, put) => {
       if (!this.survival.transfer(obj, i, put)) {
         d.querySelector('.note').textContent = put ? (fire && !holds(obj.kind, this.inv.slots[i]?.id) ? (fire.smelt ? 'Сюда кладут дерево и руду' : 'Сюда кладут дерево, сырую рыбу и мясо') : 'Здесь нет места') : 'Освободи место в рюкзаке';
