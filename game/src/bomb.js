@@ -86,7 +86,9 @@ export class Bombs {
     if (this.inv.held?.id !== 'charge' || !pl.grounded || pl.climbing || pl.swimming || pl.ride || pl.down) return;
     const dx = -Math.sin(yaw), dz = -Math.cos(yaw);
     let s = 0;
-    while (s < 1.9 && !solidAt(p.x + dx * (s + 0.3), p.y + 0.6, p.z + dz * (s + 0.3))) s += 0.1;
+    const low = (k) => Math.abs(groundAt(p.x + dx * k, p.z + dz * k, p.y + 0.5) - p.y) >= 1.2;
+    // впереди край крыши или обрыв — кладём у самого края, а не отказываем
+    while (s < 1.9 && !solidAt(p.x + dx * (s + 0.3), p.y + 0.6, p.z + dz * (s + 0.3))) { if (low(s + 0.3)) break; s += 0.1; }
     const x = p.x + dx * s, z = p.z + dz * s, y = groundAt(x, z, p.y + 0.5);
     if (Math.abs(y - p.y) < 1.2) this.spot = { x, y, z };
   }
