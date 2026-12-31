@@ -34,6 +34,11 @@ const server = http.createServer((q, r) => {
           places.push({ id: L.id, max: PLACES[L.id], ...top });
         }
       }
+      const { STATION } = await import('./src/limits.js'), { caveBounds } = await import('./src/cave.js'), st = g.lift.station;
+      g.player.pos.set(121, -240, -30); g.player.fallTop = -240;
+      for (let i = 0; i < 400 && !(st.done && caveBounds()); i++) await new Promise((r) => setTimeout(r, 250));
+      if (!st.done) throw new Error('станция не построилась');
+      for (const [id, { p, l, max }] of Object.entries(STATION)) { g.weighAt({ p, l }); places.push({ id, max, ...g.weighAt({ p, l }) }); }
       const huge = [], seen = new Set();
       g.scene.traverse((m) => {
         if (!m.geometry || seen.has(m.geometry)) return;

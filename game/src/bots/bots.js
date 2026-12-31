@@ -1139,14 +1139,17 @@ export class Bots {
   // Станция: ящики и бочки
   *lootStation(b) {
     const now = this.world.now();
-    for (const t of this.lift?.boxes || []) {
+    // за один заход — до пяти мест: остальное достанется игроку и другим. Вагон не трогает: он может уехать
+    const all = (this.lift?.boxes || []).filter((t) => !t.car).map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 5).map((q) => q[1]);
+    for (const t of all.sort((p, q) => p.y - q.y)) {
       if (b.hp <= 0) return;
-      const spot = { x: t.x, y: -240, z: t.z };
-      if (this.lift.state.loot[t.key]?.until > now || this.taken.has(t.key) || (dist(t, this.player.pos) < POLITE && Math.abs(this.player.pos.y + 240) < 6)) continue;
+      const spot = { x: t.x, y: t.y, z: t.z };
+      if (this.lift.state.loot[t.key]?.until > now || this.taken.has(t.key) || (dist(t, this.player.pos) < POLITE && Math.abs(this.player.pos.y - t.y) < 6)) continue;
       this.taken.set(t.key, b.id);
       try {
-        b.doing = t.crate ? 'открывает ящик' : 'ломает бочку';
-        if (!(yield* this.deepGo(b, [t.x + (t.x < 161 ? 1.3 : -1.3), -240, t.z], 1.2))) continue;
+        b.doing = t.crate ? 'открывает сундук' : 'разбивает кувшин';
+        const f = t.crate ? 1.3 : 0;   // к сундуку подходит спереди
+        if (!(yield* this.deepGo(b, [t.x + Math.sin(t.a) * f, t.y, t.z + Math.cos(t.a) * f], t.crate ? 1.2 : 1.9))) continue;
         if (t.crate) { this.face(b, spot); yield* this.wait(1.5); } else yield* this.swing(b, 'axe', spot, 3);
         const got = this.lift.raid(t.key);
         for (const id in got || {}) b.inv[id] = (b.inv[id] || 0) + got[id];

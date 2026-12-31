@@ -4,8 +4,9 @@ import { star, lantern } from './lodge.js';
 import { caveRock } from './cave.js';
 import { mulberry32, fbm } from './noise.js';
 import * as P from './lift-plan.js';
+import { LIFT_ROOM } from './station-plan.js';
 
-// Рисунок «Подъёмника»: копёр на лугу, клеть, ствол, станция, штольня и башня в долине.
+// Рисунок «Подъёмника»: копёр на лугу, клеть, ствол и башня в долине. Станцию рисует station-view.js.
 // Зелёная медь, морёный дуб и тёплые фонари те же, что у дома следопытов (lodge.js).
 const { sin, cos, PI, hypot } = Math, TAU = PI * 2;
 const oak = 0x7a4c33, dark = 0x4a2e26, pale = 0x9a6a43, copper = 0xd78142, brass = 0xffc963, iron = 0x3f4c57;
@@ -271,7 +272,7 @@ function shaft() {
     }
     g.add(rockGrid(rows, undefined, true));
   };
-  const roof = P.hallRoof(P.X);
+  const roof = P.ST + LIFT_ROOM.h;
   tube(P.TOP - 1.5, -120); tube(-120, roof - 0.7); tube(P.ST - 0.9, P.VAULT - 3.5);
   // крепь, направляющие и фонари — кусками, чтобы невидимые отсекались
   for (let top = -4; top > P.VAULT; top -= 60) {
@@ -293,194 +294,6 @@ function shaft() {
     const m = k.mesh(P.X, 0, P.Z); g.add(m);
   }
   return g;
-}
-
-// ---------- станция ----------
-const { x0, x1, z0, z1, edge, rail } = P.HALL, HX = (x0 + x1) / 2, HW = (x1 - x0) / 2, ST = P.ST;
-// контур зала: от подножия западной стены через свод к восточной; s — 0..1
-function profile(s, out = 0) {
-  if (s < 0.22) return [x0 - out, ST - 1.2 + (P.HALL.side + 1.2) * (s / 0.22)];
-  if (s > 0.78) return [x1 + out, ST - 1.2 + (P.HALL.side + 1.2) * ((1 - s) / 0.22)];
-  const a = PI * (1 - (s - 0.22) / 0.56);
-  return [HX + cos(a) * (HW + out), ST + P.HALL.side + sin(a) * (P.HALL.rise + out)];
-}
-export const LAMPS = [-17, -25, -33, -41, -49, -57].map((z) => [HX - 0.6, ST + 6.4, z]);
-export const CRATES = [[157.2, -27.5, 0.2], [157, -44, -0.3], [165, -52.5, 0.5], [158.2, -63, 0.15]];
-export const CASKS = [[157, -36.4], [165.4, -62.8]];
-const PILES = [[157.1, -52.8, 1.3], [156.6, -11.5, 1.2]];
-export const BLOCKS = [...PILES.map(([x, z, r]) => [x, z, r]), [156.6, -21.5, 0.55], [156.6, -23, 0.55], [156.6, -31.2, 0.55], [156.6, -32.7, 0.55],
-  [156.6, -57.2, 0.55], [156.6, -58.7, 0.55]];
-function station() {
-  const g = new THREE.Group();
-  const rows = [], NU = 26;
-  for (let z = z1; z >= z0 - 0.01; z -= 2) {
-    const row = [];
-    for (let j = 0; j <= NU; j++) { const s = j / NU, [px, py] = profile(s), o = rough(px * 1.7, py, z, 0.7); const q = profile(s, o); row.push([q[0], q[1], z]); }
-    rows.push(row);
-  }
-  g.add(rockGrid(rows, (a, b) => !(a[1] > ST + 7 && hypot((a[0] + b[0]) / 2 - P.X, (a[2] + b[2]) / 2 - P.Z) < P.RS + 0.4), true));
-  // торцы: веер от пола к своду; в северном — проём штольни
-  for (const [z, open] of [[z1, false], [z0, true]]) {
-    const wall = [];
-    for (let i = 0; i <= 9; i++) {
-      const row = [];
-      for (let j = 0; j <= 30; j++) {
-        const x = x0 - 0.8 + (HW * 2 + 1.6) * (j / 30), h = P.hallRoof(Math.max(x0, Math.min(x1, x))) + 0.9, y = ST - 1.3 + (h - ST + 1.3) * (i / 9);
-        const near = open && Math.abs(x - rail) < 3.4 && y < ST + 4;
-        row.push([x, y, z + (open ? -1 : 1) * (near ? 0 : rough(x, y, z, 0.8))]);
-      }
-      wall.push(row);
-    }
-    g.add(rockGrid(wall, (a, b) => !(open && Math.abs((a[0] + b[0]) / 2 - rail) < P.TW - 0.1 && (a[1] + b[1]) / 2 < ST - 1 + P.TH - 0.4), !open));
-  }
-  // ложе пути
-  const bed = [];
-  for (let z = z1 + 0.5; z >= z0 - 0.5; z -= 3) bed.push([edge - 0.4, (edge + x1) / 2, x1 + 0.6].map((x) => [x, ST - 1.02, z]));
-  g.add(rockGrid(bed));
-
-  const k = kit();
-  // платформа: плиты, кант у путей, кольцо вокруг ствола
-  const nx = 6, w = (edge - 0.35 - x0) / nx, nz = 30, d = (z1 - z0) / nz;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-    const x = x0 + (i + 0.5) * w, z = z0 + (j + 0.5) * d;
-    if (hypot(Math.max(Math.abs(x - P.X) - w / 2, 0), Math.max(Math.abs(z - P.Z) - d / 2, 0)) < P.RS + 0.05) continue;
-    const u = (i * 7 + j * 5) % 4;
-    k.box(w - 0.05, 0.2, d - 0.05, [0x8f8b84, 0x9b968c, 0x827f7b, 0xa39c8f][u], x, -0.1 + ((i * 13 + j * 7) % 5) * 0.006, z, 0, 0, { stone: 1 });
-  }
-  k.box(edge - x0, 0.5, z1 - z0, 0x1d2022, (x0 + edge) / 2, -0.47, (z0 + z1) / 2 - 0);
-  k.box(0.36, 1.1, z1 - z0, stone, edge - 0.18, -0.53, (z0 + z1) / 2, 0, 0, { stone: 1 });
-  k.box(0.2, 0.05, z1 - z0, brass, edge - 0.18, 0.035, (z0 + z1) / 2);
-  for (let z = z0 + 2; z < z1; z += 4) k.box(0.14, 0.07, 0.9, amber, edge - 0.55, 0.0, z, 0, 0, { glow: 0.55 });
-  k.sub(new THREE.Matrix4().makeTranslation(P.X, 0, P.Z), (s) => {
-    s.disc(P.RS, 5.1, 0.035, 0x77736f, 40, { stone: 1 }); s.ring(P.RS + 0.08, 0.12, brass, 0.03, 36); s.ring(5.05, 0.06, copper, 0.02, 40);
-    s.add(new THREE.TorusGeometry(P.RS + 0.35, 0.34, 6, 28).rotateX(PI / 2), copper, T(0, P.hallRoof(P.X) - ST - 0.15, 0));
-    for (const [r, h, c] of [[P.RS + 0.75, 0.5, oak], [P.RS + 0.4, 1.0, dark]]) for (let i = 0; i < 12; i++) {
-      const a = (i * TAU) / 12, b = ((i + 1) * TAU) / 12, y = P.hallRoof(P.X) - ST - h;
-      s.beam([cos(a) * r, y, sin(a) * r], [cos(b) * r, y, sin(b) * r], 0.24, c);
-    }
-  });
-  for (const z of [-10.2, -64.6]) for (let i = 0; i < 2; i++) k.box(0.55, 0.35 * (2 - i), 1.5, stone, edge + 0.28 + i * 0.55, -1 + 0.175 * (2 - i), z, 0, 0, { stone: 1 });
-  // арки крепи с фонарями
-  for (let z = -21; z >= z0 + 1; z -= 8) {
-    const pts = []; for (let i = 0; i <= 16; i++) { const q = profile(0.05 + 0.9 * (i / 16), -0.12); pts.push([q[0], Math.max(q[1] - ST, -1), z]); }
-    for (let i = 0; i < 16; i++) k.beam(pts[i], pts[i + 1], 0.46, i % 2 ? oak : dark, undefined, 0.5);
-    for (const i of [2, 5, 11, 14]) k.box(0.62, 0.3, 0.64, copper, ...pts[i]);
-    k.box(0.9, 0.9, 0.9, stone, x0 + 0.35, 0.3, z, 0, 0, { stone: 1 }); k.box(0.72, 0.14, 0.72, copper, x0 + 0.35, 0.8, z);
-    k.sub(turn(HX, 8.55, z + 0.32, 0), (s) => star(s.parts, 0, 0, 0, 0.42));
-    lantern(k.parts, x0 + 0.75, 2.7, z + 0.42, 1.2); k.beam([x0 + 0.2, 3.1, z + 0.42], [x0 + 0.75, 3.06, z + 0.42], 0.06, iron);
-  }
-  for (const [x, , z] of LAMPS) {
-    k.box(0.04, 2.6, 0.04, iron, x, 7.7, z); lantern(k.parts, x, 6.1, z, 2.2);
-    k.sub(new THREE.Matrix4().makeTranslation(x, 6.02, z), (s) => { s.ring(0.72, 0.05, brass, 0, 16); for (let i = 0; i < 6; i++) { const a = (i * TAU) / 6; s.gems(cos(a) * 0.72, -0.12, sin(a) * 0.72, 0.22, 1, 40 + i, -1); } });
-  }
-  // скамьи, завалы, кристаллы, стяги
-  for (const z of [-22.2, -32, -58]) k.sub(turn(156.6, 0, z, PI / 2), (s) => {
-    for (const x of [-0.9, 0.9]) s.box(0.12, 0.5, 0.55, copper, x, 0.25, 0);
-    for (const q of [-0.17, 0.03, 0.23]) s.box(2.3, 0.07, 0.17, pale, 0, 0.52, q); for (const h of [0.75, 0.98]) s.box(2.3, 0.17, 0.07, pale, 0, h, -0.33);
-    for (const x of [-0.9, 0.9]) s.box(0.1, 0.7, 0.08, copper, x, 0.75, -0.36);
-  });
-  const R = mulberry32(240);
-  for (const [x, z, s] of PILES) {
-    for (let i = 0; i < 9; i++) { const a = R() * TAU, r = R() * s, q = 0.35 + R() * 0.45; k.add(new THREE.DodecahedronGeometry(1), 0x8a8682, T(x + cos(a) * r, q * 0.4, z + sin(a) * r, q * 1.1, q * 0.8, q, R() * 6, R()), { stone: 1 }); }
-    k.beam([x - 0.9, 0.2, z + 0.9], [x + 0.6, 2.1, z - 0.6], 0.24, oak); k.gems(x + 0.4, 0.5, z + 0.5, 0.9, 5, 61);
-  }
-  k.gems(171.4, -0.9, -24, 1.3, 7, 71); k.gems(171.5, -0.9, -47, 1.0, 6, 72); k.gems(155.9, 3.6, -48.6, 0.8, 5, 73); k.gems(165.9, 0.02, -64.9, 0.7, 5, 74);
-  // портал штольни
-  portal(k, rail, -1, z0 + 0.25, 0, 1); k.box(3.4, 0.5, 0.3, stone, rail, -0.8, -9.3, 0, 0, { stone: 1 });
-  for (const s of [-0.65, 0.65]) k.box(0.3, 0.7, 0.8, iron, rail + s, -0.45, -9.9);
-  k.box(1.9, 0.36, 0.22, copper, rail, -0.3, -10.35); // упор в тупике
-  const m = k.mesh(0, ST, 0); m.frustumCulled = false; g.add(m);
-  const name = sign('СТАНЦИЯ  −240', 6.4, 1.15); name.position.set(x0 + 0.32, ST + 3.75, -41); name.rotation.y = PI / 2; g.add(name);
-  const f = kit(); f.box(0.12, 1.4, 6.7, copper, x0 + 0.22, 3.75, -41); g.add(f.mesh(0, ST, 0));
-  const n2 = sign('К ПЕЩЕРАМ', 3.4, 0.62); n2.position.set(rail - 0.0, ST + 3.75, z0 + 0.75); g.add(n2);
-  const grate = grating(); grate.position.set(P.X, ST + 0.02, P.Z); g.add(grate);
-  g.add(track(), ...tunnel());
-  return { root: g, grate };
-}
-function portal(k, x, y, z, ry, s) {
-  k.sub(turn(x, y, z, ry), (p) => {
-    for (const a of [-1, 1]) { p.box(0.5, 2.7, 0.55, oak, a * (P.TW + 0.12), 1.3, 0); p.box(0.7, 0.4, 0.75, copper, a * (P.TW + 0.12), 0.2, 0); p.beam([a * (P.TW + 0.1), 2.5, 0], [a * 1.1, 3.75, 0], 0.42, dark); }
-    p.beam([-1.5, 3.72, 0], [1.5, 3.72, 0], 0.46, oak); p.gems(0, 3.6, 0.3 * s, 0.5, 3, 81, -1);
-    lantern(p.parts, -P.TW + 0.35, 2.3, 0.35 * s, 1); lantern(p.parts, P.TW - 0.35, 2.3, 0.35 * s, 1);
-  });
-}
-// ---------- штольня ----------
-function tunnel() {
-  const rows = [], bed = [], SEG = 12, L = P.RAIL.length, k = kit(), out = [];
-  const s0 = P.nearRail(rail, z0 + 0.2).s;
-  for (let s = s0; s < P.MOUTH + 1; s += 2) {
-    const { p, d } = P.railAt(s), h = hypot(d[0], d[2]), sx = -d[2] / h, sz = d[0] / h, row = [];
-    const end = s < s0 + 1 || s + 2 >= P.MOUTH + 1;
-    for (let j = 0; j <= SEG; j++) {
-      const a = PI * (j / SEG), o = end ? 0.12 : 0.1 + rough(p[0] + cos(a) * 6, a * 3, p[2], 0.55), w = cos(a) * (P.TW + o), y = j === 0 || j === SEG ? -0.15 : 0.9 + sin(a) ** 0.7 * (P.TH - 0.9 + o);
-      row.push([p[0] + sx * w, p[1] + y, p[2] + sz * w]);
-    }
-    rows.push(row);
-    bed.push([1, 0, -1].map((q) => [p[0] + sx * q * (P.TW + 0.5), p[1] - 0.02, p[2] + sz * q * (P.TW + 0.5)]));
-  }
-  for (let s = P.MOUTH + 1; s < P.MOUTH + 5; s += 1) {
-    const { p, d } = P.railAt(s), h = hypot(d[0], d[2]);
-    bed.push([1, 0, -1].map((q) => [p[0] - d[2] / h * q * (P.TW + 0.5), p[1] - 0.02 - (s - P.MOUTH) * 0.05, p[2] + d[0] / h * q * (P.TW + 0.5)]));
-  }
-  out.push(rockGrid(rows), rockGrid(bed, undefined, true));
-  for (let s = s0 + 7, i = 0; s < P.MOUTH - 4; s += 7, i++) {
-    const { p, d } = P.railAt(s);
-    k.sub(turn(p[0], p[1], p[2], Math.atan2(d[0], d[2])), (t) => {
-      for (const a of [-1, 1]) t.box(0.26, 2.7, 0.3, oak, a * (P.TW - 0.02), 1.3, 0), t.beam([a * P.TW, 2.4, 0], [a * 1.3, 3.5, 0], 0.24, dark);
-      t.beam([-1.5, 3.5, 0], [1.5, 3.5, 0], 0.28, oak);
-      if (i % 2 === 0) lantern(t.parts, i % 4 ? 1.95 : -1.95, 2.15, 0.3, 1.05); else if (i % 3 === 0) t.gems(2.1, 0.1, 1.5, 0.8, 5, 300 + i);
-    });
-  }
-  const e = P.railAt(P.MOUTH); portal(k, e.p[0], e.p[1], e.p[2], Math.atan2(e.d[0], e.d[2]), 1);
-  out.push(k.mesh(0, 0, 0));
-  return out;
-}
-// Воротник устья: порода от крепи до настоящей стенки пещеры. solid(x, y, z) — камень ли в точке.
-export function buildMouth(solid) {
-  const { p, d } = P.railAt(P.MOUTH), h = hypot(d[0], d[2]), ux = d[0] / h, uz = d[2] / h, rows = [];
-  for (let i = 0; i <= 7; i++) {
-    const row = [], o = i ? -0.1 + (i - 1) * 0.6 : -0.1;
-    for (let j = 0; j <= 26; j++) {
-      const a = -0.25 + (PI + 0.5) * (j / 26), w = cos(a) * (P.TW + 0.1 + o), y = p[1] + 0.8 + sin(a) * (P.TH - 0.7 + o);
-      const at = (t) => [p[0] - uz * w + ux * t, y, p[2] + ux * w + uz * t];
-      let t = 5;
-      if (i) { while (t > -3 && !solid(...at(t))) t -= 0.2; for (let k = 0, q = 0.1; k < 5; k++, q /= 2) t += solid(...at(t)) ? q : -q; }
-      row.push(at(i ? Math.min(3.5, t + 0.07) : -0.6));
-    }
-    rows.push(row);
-  }
-  return rockGrid(rows);
-}
-export const TUNNEL_LAMPS = (() => {
-  const out = [], s0 = P.nearRail(rail, z0 + 0.2).s;
-  for (let s = s0 + 7; s < P.MOUTH - 4; s += 14) { const { p } = P.railAt(s); out.push([p[0], p[1] + 2.4, p[2]]); }
-  const e = P.railAt(P.MOUTH + 1).p; out.push([e[0], e[1] + 2.6, e[2]]);
-  return out;
-})();
-function track() {
-  const k = kit(), L = P.RAIL.length;
-  let prev = null;
-  for (let s = 0.6; s < L - 0.6; s += 1.6) {
-    const { p, d } = P.railAt(s), h = hypot(d[0], d[2]), sx = -d[2] / h, sz = d[0] / h;
-    const cur = [-0.55, 0.55].map((q) => [p[0] + sx * q, p[1] + 0.13, p[2] + sz * q]);
-    if (prev) for (const i of [0, 1]) k.beam(prev[i], cur[i], 0.1, 0x46505a);
-    k.box(1.75, 0.1, 0.28, dark, p[0], p[1] + 0.03, p[2], Math.atan2(d[0], d[2]));
-    prev = cur;
-  }
-  const { p, d } = P.railAt(L - 0.8); k.box(1.9, 0.5, 0.35, oak, p[0], p[1] + 0.3, p[2], Math.atan2(d[0], d[2]));
-  const m = k.mesh(0, 0, 0); return m;
-}
-function cart() {
-  const k = kit();
-  const tub = new THREE.CylinderGeometry(1.12, 0.86, 0.85, 4, 1).rotateY(PI / 4); tub.scale(0.9, 1, 1.32);
-  k.add(tub, deepTeal, T(0, 0.78, 0)); k.box(1.2, 0.05, 1.8, 0x241a18, 0, 1.21, 0);
-  for (const s of [-1, 1]) {
-    k.box(0.12, 0.13, 2.2, copper, s * 0.73, 1.23, 0); k.box(1.56, 0.13, 0.12, copper, 0, 1.23, s * 1.06);
-    for (const z of [-0.62, 0.62]) k.add(new THREE.CylinderGeometry(0.27, 0.27, 0.12, 12).rotateZ(PI / 2), brass, T(s * 0.55, 0.38, z));
-    k.box(0.14, 0.14, 2.0, iron, s * 0.36, 0.4, 0);
-  }
-  lantern(k.parts, 0, 1.45, 1.12, 1.1); k.gems(-0.5, 1.2, 0.6, 0.45, 4, 91); k.sub(turn(0, 0.8, 1.02, 0), (s) => star(s.parts, 0, 0, 0, 0.26));
-  return k.mesh(0, 0, 0);
 }
 
 // ---------- долина ----------
@@ -567,50 +380,5 @@ function tower(bot) {
   return { root: g, fixed, broken };
 }
 
-// ---------- фонарщик ----------
-// Потерянные рудокопы станции: каска, красный фонарь и кирка.
-export function miner() {
-  const g = new THREE.Group(), cloth = 0x3a4650, skin = 0x9aa79a;
-  const body = kit();
-  body.add(new THREE.CylinderGeometry(0.2, 0.3, 0.72, 8), cloth, T(0, 0.96, 0)); body.add(new THREE.CylinderGeometry(0.31, 0.37, 0.24, 8), 0x2c353d, T(0, 0.6, 0));
-  body.box(0.64, 0.07, 0.46, 0x7a4f30, 0, 0.8, 0); body.box(0.12, 0.12, 0.06, brass, 0, 0.8, 0.24);
-  body.add(new THREE.IcosahedronGeometry(0.24, 1), skin, T(0, 1.5, 0.03, 1, 1.05, 1));
-  body.add(new THREE.SphereGeometry(0.29, 10, 5, 0, TAU, 0, PI / 2), copper, T(0, 1.55, 0)); body.cyl(0.36, 0.36, 0.035, 12, copper, 0, 1.56, 0.03);
-  body.add(GEM, 0xff5a3c, T(0, 1.68, 0.27, 0.09), { glow: 0.9 });
-  for (const s of [-1, 1]) body.add(GEM, 0xffd27a, T(s * 0.09, 1.48, 0.245, 0.04), { glow: 1 });
-  body.add(new THREE.ConeGeometry(0.17, 0.34, 6), 0x5a5148, T(0, 1.27, 0.14, 1, 1, 0.8, 0, PI)); // борода
-  body.box(0.42, 0.5, 0.22, 0x6a4a33, 0, 1.0, -0.3); body.cyl(0.11, 0.11, 0.5, 8, 0x8a3b32, 0, 1.33, -0.3);
-  const limb = (fn, x, y) => { const k = kit(); fn(k); const m = k.mesh(x, y, 0); g.add(m); return m; };
-  const b = body.mesh(0, 0, 0); g.add(b);
-  const leg = (k) => { k.box(0.17, 0.42, 0.19, 0x2c353d, 0, -0.2, 0); k.box(0.19, 0.17, 0.32, 0x4a3125, 0, -0.45, 0.05); };
-  const legs = [limb(leg, -0.13, 0.54), limb(leg, 0.13, 0.54)];
-  const pick = limb((k) => {
-    k.box(0.14, 0.5, 0.15, cloth, 0, -0.2, 0); k.box(0.13, 0.13, 0.14, skin, 0, -0.5, 0);
-    k.beam([0, -0.52, -0.3], [0, -0.52, 0.72], 0.06, pale); k.beam([0, -0.2, 0.62], [0, -0.52, 0.74], 0.09, iron); k.beam([0, -0.84, 0.6], [0, -0.52, 0.74], 0.09, iron);
-  }, 0.33, 1.27);
-  const lamp = limb((k) => {
-    k.box(0.14, 0.5, 0.15, cloth, 0, -0.2, 0); k.box(0.13, 0.13, 0.14, skin, 0, -0.5, 0);
-    k.cyl(0.02, 0.02, 0.2, 5, iron, 0, -0.65, 0.05); k.cyl(0.12, 0.12, 0.26, 7, 0xff4a32, 0, -0.86, 0.05, { glow: 1 }); k.cyl(0.05, 0.17, 0.1, 7, iron, 0, -0.7, 0.05); k.cyl(0.15, 0.13, 0.06, 7, iron, 0, -1.0, 0.05);
-  }, -0.33, 1.27);
-  g.scale.setScalar(1.06);
-  return { root: g, body: b, legs, pick, lamp };
-}
-export function lootBox() {
-  const b = kit(), l = kit();
-  b.box(1.25, 0.62, 0.85, oak, 0, 0.32, 0); b.box(1.05, 0.04, 0.65, 0x1b1210, 0, 0.645, 0);
-  for (const x of [-0.5, 0.5]) b.box(0.13, 0.66, 0.91, copper, x, 0.33, 0);
-  b.box(1.3, 0.09, 0.9, dark, 0, 0.05, 0);
-  l.box(1.29, 0.2, 0.89, pale, 0, 0.1, 0.44); for (const x of [-0.5, 0.5]) l.box(0.14, 0.24, 0.94, copper, x, 0.11, 0.44);
-  l.box(0.24, 0.26, 0.07, brass, 0, 0.02, 0.91); l.add(GEM, gem, T(0, 0.03, 0.95, 0.08), { glow: 0.7 });
-  const g = new THREE.Group(), lid = l.mesh(0, 0.65, -0.44); g.add(b.mesh(0, 0, 0), lid);
-  return { root: g, lid };
-}
-export function cask() {
-  const k = kit();
-  k.add(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 12), deepTeal, T(0, 0.53, 0)); k.cyl(0.44, 0.44, 0.4, 12, teal, 0, 0.53, 0);
-  for (const y of [0.1, 0.36, 0.7, 0.97]) k.ring(y > 0.2 && y < 0.9 ? 0.44 : 0.38, 0.045, copper, y, 12);
-  k.cyl(0.33, 0.33, 0.04, 12, dark, 0, 1.06, 0); k.add(GEM, amber, T(0, 0.53, 0.45, 0.1, 0.14, 0.05), { glow: 0.5 });
-  return k.mesh(0, 0, 0);
-}
 export const rope = () => { const k = kit(); k.cyl(0.05, 0.05, 1, 6, 0x8a7a63, 0, 0.5, 0); const m = k.mesh(P.X, 0, P.Z); m.frustumCulled = false; return m; };
-export const buildTop = headframe, buildCage = cage, buildShaft = shaft, buildStation = station, buildTower = tower, buildCart = cart;
+export const buildTop = headframe, buildCage = cage, buildShaft = shaft, buildTower = tower, buildGrate = grating;

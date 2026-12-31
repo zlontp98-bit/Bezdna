@@ -1,6 +1,6 @@
 import { RIDE_LIFT, rideStep, nearbyFork, forkGuide } from './grove.js';
 import * as THREE from '../vendor/three.min.js';
-import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt, inValley } from './terrain.js';
+import { heightAt, terrainAt, normalAt, shadowAtCPU, waterAt, inValley, builtFloor } from './terrain.js';
 import { groundAt, hitSolid, ceiling, solidNormal, solidSloped, lastSolid, climbRockAt as rockAt, climbTop as fieldTop, rockFace as rockFace0, rockNormal as rockNormal0, boxNormal, stackTop, wallBetween, solidObjectAt } from './solids.js';
 // лазание: и по глыбам, и по стенам шахт
 const rockFace = (x, z, y, dx, dz, out) => rockFace0(x, z, y, dx, dz, out, rockAt, fieldTop);
@@ -487,7 +487,7 @@ export class Player {
       const h = this.G(x, z);
       // допуск — доли миллиметра: раньше 1.5 см на каждый микрошаг давали на малой скорости
       // вползать на склоны под 60° и тут же съезжать обратно
-      if (this.grounded) return h - p.y <= Math.hypot(x - p.x, z - p.z) * MAX_SLOPE + 0.0005 || (hitSolid && h - p.y <= STEP)
+      if (this.grounded) return h - p.y <= Math.hypot(x - p.x, z - p.z) * MAX_SLOPE + 0.0005 || ((hitSolid || builtFloor) && h - p.y <= STEP)
         // у луча опора точно по камням: ребро в несколько сантиметров — не стена, если дальше полого
         || (h - p.y <= 0.3 && inValley(p.x, p.z, p.y) && this.G(x + (dx / step) * 0.35, z + (dz / step) * 0.35) - p.y <= 0.35);
       return h <= p.y + 0.5; // в прыжке край чуть выше ног — запрыгиваем (приземление поднимет плавно), а не цепляемся
