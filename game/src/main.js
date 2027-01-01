@@ -413,6 +413,7 @@ async function build() {
   tag('вещи');
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
   lift = new Lift({ scene, player, inv, world, survival, campView, expedition, vitals, deep, toast });
+  gameMap.train = lift.station.train;
   tag('подъёмник');
   // арбалет: прицел на экране, болты летят вместе с подвижными объектами (crossbow.js)
   const crossEl = $('cross');
@@ -1296,11 +1297,11 @@ $('benchClose').addEventListener('click', () => $('benchDialog').close());
 addEventListener('visibilitychange', () => { if (document.hidden) stopBench('Замер прерван: игру свернули'); });
 // Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
 let packs = null;
-// Со станции остального мира не видно: кругом скала. Пещеру рисуем, только когда рядом ворота
+// Из метро и из пещер у его ворот мира наверху не видно: кругом скала. Пещеру рисуем, только когда рядом ворота
 const FAR_PARTS = new Set(['горы и провал', 'лес и камни', 'лагерь', 'вода и небо', 'трава', 'украшения', 'деревья и камни долины', 'звери и пауки']), hid = [];
 function drawScene() {
   const st = lift?.station;
-  if (st?.rooms) for (const o of scene.children) {
+  if (st?.rooms || (st?.byGate && camera.position.y < -200)) for (const o of scene.children) {
     const part = o.userData.part;
     if (o.visible && (FAR_PARTS.has(part) || (part === 'пещера' && !st.byGate))) { o.visible = false; hid.push(o); }
   }

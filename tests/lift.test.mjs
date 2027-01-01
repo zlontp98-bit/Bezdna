@@ -4,31 +4,36 @@ import * as L from '../game/src/lift-plan.js';
 import * as P from '../game/src/station-plan.js';
 import { Train, carFloor, RUN } from '../game/src/train.js';
 
-const side = (s, w) => { const { p, d } = P.railAt(s), l = Math.hypot(d[0], d[2]); return [p[0] - d[2] / l * w, p[1], p[2] + d[0] / l * w]; };
-
-test('Путь поезда ровный, без обрывов и крутых мест, пол туннеля лежит под рельсами', () => {
+test('Кольцо замкнуто, поезд едет ровно, под рельсами и на тропах есть пол', () => {
+  assert.ok(Math.hypot(P.RING.end[0] - P.HALL.x, P.RING.end[1] - P.HALL.z - P.HALL.half) < 0.1, 'концы кольца сошлись');
   let prev = null;
-  for (let s = 0; s <= P.LINE.length; s += 0.5) {
-    const { p, d } = P.railAt(s);
-    assert.ok(Math.abs(d[1]) < 0.1, 'уклон на ' + s);
-    if (prev) assert.ok(Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) < 0.6);
+  for (let s = 0; s <= P.RING.total; s += 0.5) {
+    const { p } = P.railAt(s), [cx, , cz] = P.ringAt(s, 2), { u, lz, lx, s: at } = P.nearRing(cx, cz);
+    assert.ok(Math.abs(lx - 2) < 0.01 && Math.abs(P.wrap(at - s + 9) - 9) < 0.02, 'место на кольце ' + s);
+    if (prev) assert.ok(Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) < 0.75, 'рывок на ' + s);
     prev = p;
-    if (s < P.GATE_W.s + 4 || s > P.GATE_E.s - 4) continue;   // в самом проёме уже
-    for (const w of [0, -2.9, 2.9]) {
-      const q = side(s, w), inHall = Math.abs(q[2] - P.HALL.z) < P.HALL.half + 0.2 && q[0] > 105;
-      if (w === 2.9 && inHall) continue;   // тут уже платформа
-      const f = P.stationFloor(q[0], q[2], q[1] + 0.3);
-      assert.ok(f !== undefined && f < p[1] + 0.2 && f > p[1] - 0.45, `пол на ${s}, вбок ${w}: ${f}`);
-    }
+    const f = P.stationFloor(p[0], p[2], p[1] + 0.3);
+    assert.ok(f !== undefined && f < p[1] + 0.1 && f > p[1] - 0.45, `пол под рельсами на ${s}: ${f}`);
+    if (u.type !== 'hall') for (const e of [-1, 1]) { const q = P.ringAt(s, e * (5.4 + P.flare(u, lz))); assert.equal(P.stationFloor(q[0], q[2], P.RAIL_Y + 0.9), P.RAIL_Y + 0.62, `тропа на ${s}`); }
+  }
+});
+
+test('По каждому ходу можно пройти от ворот до кольца: ступени не выше шага', () => {
+  for (const A of P.ADITS) {
+    const q = P.STOPS[A.stop], pts = []; let y = P.GATES.find((g) => g.id === A.id).y;
+    for (let s = 1; s < A.length; s += 0.25) { const p = P.aditAt(A, s).p; pts.push([p[0], p[2]]); }
+    for (let lx = 10.6; lx > 5; lx -= 0.2) { const p = P.ringAt(q.door, lx); pts.push([p[0], p[2]]); }
+    for (const [x, z] of pts) { const f = P.stationFloor(x, z, y + 0.3); assert.ok(f !== undefined && Math.abs(f - y) < 0.45, `${A.id} ${x} ${z}: ${f} после ${y}`); y = f; }
+    assert.equal(y, P.RAIL_Y + 0.62);
   }
 });
 
 test('Залы закрыты породой, ходы между ними открыты, ступени не выше шага', () => {
   const H = P.HALL, room = P.LIFT_ROOM;
   assert.equal(P.stationFloor(L.X, L.Z, L.ST), L.ST);
-  for (const [x, z] of [[room.x + room.r + 0.5, room.z], [room.x, room.z - room.r - 0.5], [H.x + 12, -60], [H.x - 14, -40], [P.SHAFT.x, P.SHAFT.z + 9.2]]) assert.equal(P.stationFloor(x, z, L.ST), undefined, `${x} ${z}`);
+  for (const [x, z] of [[room.x + room.r + 0.5, room.z], [room.x, room.z - room.r - 0.5], [H.x + 15, -60], [H.x - 15, -40], [P.SHAFT.x, P.SHAFT.z + 9.2]]) assert.equal(P.stationFloor(x, z, L.ST), undefined, `${x} ${z}`);
   assert.equal(P.stationFloor(L.X, L.Z, -100), undefined);
-  for (let x = 121; x < 160; x += 0.25) if (Math.abs(x - P.SHAFT.x) > 6) assert.equal(P.stationFloor(x, P.SHAFT.z, L.ST), P.Y0, 'ход на ' + x);
+  for (let x = 123; x < 160; x += 0.25) if (Math.abs(x - P.SHAFT.x) > 6) assert.equal(P.stationFloor(x, P.SHAFT.z, L.ST), P.Y0, 'ход на ' + x);
   // лестница-спираль: снизу доверху на жилой этаж
   let y = P.Y0;
   for (let i = 0; i <= 200; i++) {
@@ -38,32 +43,28 @@ test('Залы закрыты породой, ходы между ними от�
   assert.ok(Math.abs(y - P.YUP) < 0.01);
   assert.equal(P.stationFloor(P.LIVE.x, P.LIVE.z, P.YUP + 0.1), P.YUP);
   // ступени с платформы к рельсам на обоих концах
-  for (const e of [-1, 1]) for (let q = 35, h = P.Y0; q < 39.4; q += 0.1) { const f = P.stationFloor(H.x + 0.9, H.z - e * q, h + 0.1); assert.ok(h - f < 0.3 && h - f > -0.01, 'сход ' + q); h = f; }
+  for (const e of [-1, 1]) for (let q = 35, h = P.Y0; q < 41; q += 0.1) { const f = P.stationFloor(H.x + 0.5, H.z - e * q, h + 0.1); assert.ok(h - f < 0.3 && h - f > -0.01, 'сход ' + q); h = f; }
+  // лестница с кромки на галерею и шляпки вокруг столба на мост
+  for (const e of [-1, 1]) { let h = P.Y0; for (let z = P.FLIGHT.z0 - 0.5; z < P.FLIGHT.z1 + 0.6; z += 0.1) { const f = P.stationFloor(H.x + e * 13, H.z - z, h + 0.1); assert.ok(f !== undefined && Math.abs(f - h) < 0.3, `лестница ${e} ${z}`); h = f; } assert.equal(h, P.Y0 + H.up); }
+  for (const q of P.SPIRAL) { let h = P.Y0; for (let i = 0; i < 27; i++) { const a = -q.d * Math.PI / 2 - (1 - (i + 1) / 27) * Math.PI * 2 * 0.985, f = P.stationFloor(H.x - Math.cos(a) * 1.95, H.z - q.z - Math.sin(a) * 1.95, h + 0.1); assert.ok(f !== undefined && Math.abs(f - h) < 0.5, `столб ${q.z} ${i}: ${f}`); h = f; } assert.ok(Math.abs(h - P.Y0 - H.up) < 0.01); }
 });
 
 test('Пещеру режем только в проёмах ворот', () => {
-  for (const g of P.GATES) {
-    assert.ok(L.inLiftMouth(g.x - 1, g.y + 1.5, g.z));
-    assert.ok(!L.inLiftMouth(g.x - 1, g.y - 0.2, g.z));
-    assert.ok(!L.inLiftMouth(g.x - 1, g.y + 9, g.z));
-    assert.ok(!L.inLiftMouth(g.x - 1, g.y + 1.5, g.z + 6));
-    assert.ok(!L.inLiftMouth(g.x - 9, g.y + 1.5, g.z));
-  }
+  for (const g of P.GATES) for (const [u, w, h, yes] of [[1, 0, 1.5, 1], [1, 0, -0.2, 0], [1, 0, 9, 0], [1, 6, 1.5, 0], [9, 0, 1.5, 0]]) { const [x, z] = P.gateOut(g, u, w); assert.equal(L.inLiftMouth(x, g.y + h, z), !!yes, `${g.id} ${u} ${w} ${h}`); }
 });
 
-test('Поезд едет вперёд и назад, сам тормозит у концов пути и по звонку приходит точно на место', () => {
-  const t = new Train(), dt = 1 / 60, run = (sec, stick) => { for (let i = 0; i < sec * 60; i++) t.step(dt, stick, true); };
-  assert.equal(t.s, P.TRAIN.stop);
-  t.driving = true;
-  run(5, 1); assert.ok(t.v > 6 && t.v <= RUN.top);
-  run(3, 0); assert.ok(t.v > 6, 'без стика катится');
-  run(60, 1); assert.ok(Math.abs(t.s - P.TRAIN.max) < 0.1 && Math.abs(t.v) < 0.3);
-  run(4, -1); assert.ok(t.v < -3 && t.v >= -RUN.back, 'назад');
-  run(130, -1); assert.ok(Math.abs(t.s - P.TRAIN.min) < 0.1);
-  t.driving = false; t.call(P.TRAIN.stop); run(90, 0);
-  assert.equal(t.s, P.TRAIN.stop); assert.equal(t.v, 0); assert.equal(t.goal, null);
-  // весь состав на рельсах и внутри туннеля даже у концов
-  for (const s of [P.TRAIN.min, P.TRAIN.max]) { t.s = s; t.pose(); for (const c of t.cars) { const n = P.nearLine(c.x, c.z); assert.ok(Math.abs(n.w) < 0.8 && n.s - c.half > P.GATE_W.s && n.s + c.half < P.GATE_E.s); } }
+test('Поезд сам ходит по кругу со всеми остановками, его можно вести и позвать', () => {
+  const t = new Train(), dt = 1 / 60, run = (sec, stick = 0) => { for (let i = 0; i < sec * 60; i++) t.step(dt, stick); };
+  const arrive = () => { let n = 0; while (t.goal !== null && n++ < 1e5) t.step(dt, 0); return P.STOPS.findIndex((q) => Math.abs(q.s - t.s) < 1e-6); };
+  assert.equal(t.s, P.STOPS[0].s);
+  const seen = []; for (let i = 0; i < 7; i++) { run(RUN.wait + 1); seen.push(arrive()); }
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 0, 1]);
+  t.driving = true; run(6, 1); assert.ok(t.v > 6 && t.v <= RUN.top);
+  run(3); assert.ok(t.v > 6, 'без стика катится');
+  run(200, 1); assert.equal(t.v, RUN.top, 'кольцо без тупиков');
+  run(12, -1); assert.ok(t.v < -3 && t.v >= -RUN.back, 'назад');
+  t.driving = false; const [to, left] = t.next(-1); assert.ok(left < 0); t.call(to, -1); assert.equal(arrive(), to); assert.equal(t.v, 0);
+  for (const q of P.STOPS) { t.call(q.i); assert.equal(arrive(), q.i, q.id); for (const c of t.cars) { const n = P.nearRing(c.x, c.z); assert.ok(n && Math.abs(n.lx - P.INNER - P.flare(n.u, n.lz)) < 1.3, `${q.id} ${c.id}`); } }
 });
 
 test('В вагоны заходят через двери, сквозь стены нельзя, с дороги поезд сдвигает', () => {
@@ -88,15 +89,15 @@ test('герой не выходит за своды станции: ни по �
   const v = (x, y, z) => ({ x, y, z, set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; }, copy(q) { return this.set(q.x, q.y, q.z); } });
   const pl = { pos: v(0, 0, 0), vel: v(0, 0, 0), viewPos: v(0, 0, 0), safe: v(0, 0, 0), free: v(0, 0, 0) };
   const st = { player: pl, was: null, free: Station.prototype.free, keep: Station.prototype.keep };
-  for (const s of [90, 250, 520, 640]) {
+  for (const s of [120, 250, 520, 940, 1300]) {
     const q = P.railAt(s).p; st.was = null;
     pl.pos.set(q[0], q[1] + 0.2, q[2]); st.keep();
     assert.equal(st.free(pl.pos.x, pl.pos.y, pl.pos.z), 2, `путь на ${s} м свободен`);
     for (let i = 0; i < 400; i++) { pl.pos.y += 0.05; st.keep(); }                // лезет вверх
-    assert.ok(pl.pos.y < q[1] + 4.4, `на ${s} м вылез на ${pl.pos.y - q[1]}`);
+    assert.ok(pl.pos.y < q[1] + 7, `на ${s} м вылез на ${pl.pos.y - q[1]}`);
     pl.pos.y = 0.75; st.keep();                                                   // выкинуло на поверхность
-    assert.ok(pl.pos.y < q[1] + 4.4);
-    st.was = null; pl.pos.set(q[0], Math.min(-216.5, q[1] + 9), q[2]); st.keep();                     // вошёл в игру уже снаружи
+    assert.ok(pl.pos.y < q[1] + 7);
+    st.was = null; pl.pos.set(q[0], q[1] + 12, q[2]); st.keep();                     // вошёл в игру уже снаружи
     assert.equal(st.free(pl.pos.x, pl.pos.y, pl.pos.z), 2);
   }
 });

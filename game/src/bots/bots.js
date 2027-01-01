@@ -1139,8 +1139,8 @@ export class Bots {
   // Станция: ящики и бочки
   *lootStation(b) {
     const now = this.world.now();
-    // за один заход — до пяти мест: остальное достанется игроку и другим. Вагон не трогает: он может уехать
-    const all = (this.lift?.boxes || []).filter((t) => !t.car).map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 5).map((q) => q[1]);
+    // за один заход — до пяти мест в залах у подъёмника: остальное достанется игроку и другим. Вагон не трогает: он может уехать
+    const all = (this.lift?.boxes || []).filter((t) => !t.car && Math.hypot(t.x - LIFT.X, t.z - LIFT.Z) < 85).map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 5).map((q) => q[1]);
     for (const t of all.sort((p, q) => p.y - q.y)) {
       if (b.hp <= 0) return;
       const spot = { x: t.x, y: t.y, z: t.z };

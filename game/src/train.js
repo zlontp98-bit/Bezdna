@@ -1,7 +1,7 @@
-// Поезд «Глубинник»: едет по линии станции, внутри можно стоять, ходить и вести его с пульта.
+// Поезд «Глубинник»: сам ходит по кольцу от остановки к остановке, внутри можно стоять, ходить и вести его с пульта.
 import * as P from './station-plan.js';
 const { sin, cos, abs, min, max, hypot, atan2, asin, sqrt, sign, tan } = Math;
-export const RUN = { top: 14, back: 7, acc: 1.9, brake: 4.2, stop: 3, call: 24 };
+export const RUN = { top: 14, back: 7, acc: 1.9, brake: 4.2, stop: 3, call: 24, auto: 12, wait: 14 };
 const near = (v, list, r) => list.some((q) => abs(v - q) < r);
 const RIBS = Array.from({ length: 9 }, (_, i) => -7.3 + i * 1.825), SEATS = Array.from({ length: 5 }, (_, i) => -4.7 + i * 2.35);
 const STEP = [[2.2, 1.0], [2.5, 0.55], [2.85, 0.12]];
@@ -26,8 +26,9 @@ export function carFloor(c, x, z, h) {
 }
 
 export class Train {
-  constructor(s = P.TRAIN.stop) {
-    this.s = P.clamp(s, P.TRAIN.min, P.TRAIN.max); this.v = 0; this.goal = null; this.driving = false; this.aboard = null;
+  constructor(s = P.STOPS[0].s) {
+    // goal — номер остановки, куда едет сам; left — сколько метров до неё (минус — назад); wait — сколько ещё стоять
+    this.s = P.wrap(s); this.v = 0; this.goal = null; this.left = 0; this.wait = RUN.wait; this.driving = false; this.aboard = null;
     this.cars = P.CARS.map((c) => ({ ...c, x: 0, y: 0, z: 0, yaw: 0, tilt: 0, c: 1, k: 0, t: 0 }));
     this.pose();
   }
@@ -61,29 +62,35 @@ export class Train {
     }
     return null;
   }
-  get atHall() { return this.s > P.HALL_S.a - 20 && this.s - 45 < P.HALL_S.b; }
-  // Сколько можно ехать в сторону dir и где ближайшая остановка
-  next(dir) { const T = P.TRAIN, l = [T.min, T.stop, T.max].filter((q) => (q - this.s) * dir > 0.5); return dir > 0 ? l[0] ?? T.max : l.at(-1) ?? T.min; }
-  call(s) { this.goal = P.clamp(s, P.TRAIN.min, P.TRAIN.max); }
+  get atHall() { return P.wrap(this.s + 11) < P.HALL.half * 2 + 56; }
+  // Ближайшая остановка в сторону dir, до которой успеет затормозить: [номер, метры]
+  next(dir) {
+    const near = this.v * this.v / (2 * RUN.stop) + 1;
+    return P.STOPS.map((q) => { const d = dir > 0 ? P.ahead(this.s, q.s) : P.ahead(q.s, this.s); return [q.i, (d < near ? d + P.RING.total : d) * dir]; }).sort((a, b) => abs(a[1]) - abs(b[1]))[0];
+  }
+  // Ехать к остановке: по кругу вперёд (или назад, если его так оставили)
+  call(stop, dir = 1) {
+    const q = P.STOPS[stop], near = this.v * this.v / (2 * RUN.stop); let d = dir > 0 ? P.ahead(this.s, q.s) : P.ahead(q.s, this.s);
+    if (d > P.RING.total - 0.05) d = 0; if (d < near) d += P.RING.total;
+    this.goal = stop; this.left = d * dir;
+  }
   // stick — стик у пульта: вперёд и назад, −1…1
-  step(dt, stick, nearHero) {
-    const T = P.TRAIN, was = this.s;
+  step(dt, stick) {
+    let go = 0;
     if (this.driving) {
-      this.goal = null;
+      this.goal = null; this.wait = RUN.wait / 2;
       if (stick > 0.2) this.v += (this.v < 0 ? RUN.brake : RUN.acc) * stick * dt;
       else if (stick < -0.2) this.v += (this.v > 0 ? RUN.brake : RUN.acc) * stick * dt;
       if (abs(this.v) < 0.25 && abs(stick) < 0.2) this.v = 0;
-      this.v = P.clamp(this.v, -RUN.back, RUN.top);
+      this.v = P.clamp(this.v, -RUN.back, RUN.top); go = this.v * dt;
     } else if (this.goal !== null) {
-      const left = this.goal - this.s, d = sign(left), top = this.quiet ? RUN.call : nearHero ? 7 : 10;
-      this.v = d * min(max(0, this.v * d) + (this.quiet ? 6 : RUN.acc) * dt, top, sqrt(2 * RUN.stop * abs(left)) + 0.05);
-      if (abs(left) < max(0.02, abs(this.v) * dt)) { this.s = this.goal; this.v = 0; this.goal = null; this.pose(); return this.s - was; }
-    } else this.v = abs(this.v) < RUN.stop * dt ? 0 : this.v - sign(this.v) * RUN.stop * dt;
-    // к тупикам поезд притормаживает сам
-    const room = this.v > 0 ? T.max - this.s : this.s - T.min, cap = sqrt(2 * RUN.stop * max(0, room)); if (abs(this.v) > cap) this.v = sign(this.v) * cap;
-    if (this.v && room < 0.03) this.v = 0;
-    if (this.v) { this.s = P.clamp(this.s + this.v * dt, T.min, T.max); this.pose(); }
-    return this.s - was;
+      const d = sign(this.left), top = this.quiet ? RUN.call : d < 0 ? RUN.back : RUN.auto;
+      this.v = d * min(max(0, this.v * d) + (this.quiet ? 6 : RUN.acc) * dt, max(top, this.v * d - RUN.stop * dt), sqrt(2 * RUN.stop * abs(this.left)) + 0.05);
+      if (abs(this.left) < max(0.02, abs(this.v) * dt)) { go = this.left; this.v = 0; this.goal = null; this.wait = this.called ? RUN.wait * 1.6 : RUN.wait; this.called = false; } else { go = this.v * dt; this.left -= go; }
+    } else if (this.v) { this.v = abs(this.v) < RUN.stop * dt ? 0 : this.v - sign(this.v) * RUN.stop * dt; go = this.v * dt; }
+    else if ((this.wait -= dt) <= 0) this.call(this.next(1)[0]);                   // постоял — и дальше по кругу
+    if (go) { this.s = P.wrap(this.s + go); this.pose(); }
+    return go;
   }
   // Кто стоит на дороге — отодвигаем вбок, к стене. Возвращает true, если пришлось
   shove(p, r = 0.35) {
@@ -91,7 +98,7 @@ export class Train {
       const dx = p.x - c.x, dz = p.z - c.z; if (dx * dx + dz * dz > 170) continue;
       const [x, z] = this.local(c, p.x, p.z), h = p.y - (c.y - z * c.t), side = 1.9 + r;
       if (abs(x) > side || abs(z) > c.half + (c.id === 'loco' && z < 0 ? 1.9 : 0.3) || h > 1.0 || h < -2) continue;
-      const q = this.world(c, (this.atHall && c.z > P.HALL.z - 40 ? -1 : sign(x) || 1) * (side + 0.02), h, z); p.x = q[0]; p.z = q[2]; return true;
+      const q = this.world(c, (this.atHall && abs(c.z - P.HALL.z) < P.HALL.half + 8 ? -1 : sign(x) || 1) * (side + 0.02), h, z); p.x = q[0]; p.z = q[2]; return true;
     }
     return false;
   }

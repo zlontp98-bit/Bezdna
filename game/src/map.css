@@ -44,6 +44,7 @@
   overflow:auto; align-self:flex-start; max-height:100%; margin-right:52px; }
 #mapView .mapSide h3 { margin:0 0 8px; font-size:15px; }
 #mapView .mapSide p { margin:6px 0; font-size:12px; line-height:1.35; }
+#mapView .mapLayers { margin:8px 0; } #mapView .mapLayers button.on { border-color:#ffd36b; color:#ffd36b; }
 #mapView .mapSide .dim { opacity:.75; }
 #mapView .mapSide .bad { color:#ff9a8a; font-weight:700; }
 #mapView .mRow { display:flex; gap:6px; margin:8px 0; flex-wrap:wrap; }
