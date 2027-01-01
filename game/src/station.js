@@ -56,7 +56,7 @@ export class Station {
       const u = P.RING[i], back = u.type === 'throatB', a = u.a + (back ? PI : 0), g = new THREE.Group();
       const lamps = part.lamps.map((q) => ({ ...q, p: [u.x + q.p[0] * cos(a) + q.p[2] * sin(a), P.RAIL_Y + q.p[1], u.z + q.p[2] * cos(a) - q.p[0] * sin(a)] }));
       const mat = paint({ ...part.look, spec: lamps.filter((q) => q.k > 1).slice(0, 6) });
-      for (const m of model.children) { const q = m.clone(); if (m.material === model.userData.mat) q.material = mat; g.add(q); }
+      for (const m of model.children) { const q = m.clone(); if (m.material === model.paint) q.material = mat; g.add(q); }
       g.position.set(u.x, P.RAIL_Y, u.z); g.rotation.y = a; g.scale.z = u.len / P.UNIT; g.visible = false;
       this.parts.set('u' + i, g); this.root.add(g); this.shine(lamps, 1.45);
     }

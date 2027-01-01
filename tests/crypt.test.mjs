@@ -32,3 +32,12 @@ test('Сундуки и кувшины стоят на полу, ключи не
   // к сундуку можно подойти спереди
   for (const q of P.LOOT) assert.equal(P.cryptFloor(q.at[0] + sin(q.at[3]) * 1.3, q.at[2] + cos(q.at[3]) * 1.3, q.at[1] + 0.3), q.at[1], q.key + ' спереди');
 });
+
+test('Копии сундуков и кусков станции ставятся сразу: в userData нет картинок и красок', async () => {
+  globalThis.Image ??= class {};
+  const { piece } = await import('../game/src/station-mesh.js'), { build } = await import('../game/src/crypt-build.js');
+  for (const part of build()) {
+    const g = piece({ ...part, lamps: part.lamps || [] });
+    g.traverse((o) => assert.ok(!Object.values(o.userData).some((v) => v?.isMaterial || v?.isTexture || v?.isObject3D || v?.isBufferGeometry), part.id));
+  }
+});

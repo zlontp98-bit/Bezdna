@@ -78,7 +78,7 @@ export function piece(part) {
   const g = new THREE.Group(), spec = part.lamps.filter((q) => q.k > 1).slice(0, 6), mat = paint({ ...part.look, spec });
   for (const m of part.meshes) g.add(new THREE.Mesh(geometry(m), mat));
   if (part.glows.length) g.add(halos(part.glows));
-  g.userData.mat = mat; return g;
+  g.paint = mat; return g;   // не в userData: clone() гонит userData через JSON вместе с текстурой, это секунды на каждую копию
 }
 // Крошечные образцы каждого шейдера: стоят спрятанными, чтобы первый рисунок прошёл под экраном загрузки (first-draw.js)
 export function samples() {
