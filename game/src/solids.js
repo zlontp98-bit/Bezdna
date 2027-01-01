@@ -87,6 +87,7 @@ export function addMeshTop(tris, cell = 0.25, { soft = false, hang = false, slop
   if (full) rasterTris(full, f, bf, x0, z0, nx, nz, cell);
   const cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2;
   const s = { x: cxm, z: czm, field: f, bf, x0, z0, nx, nz, cell, top: -1e9, bottom: under !== undefined ? under : hang || full ? y0 : -1e9, soft, off: false, slope, climb, roof, easy };   // easy — лиана: держаться легче, чем за камень
+  s.peak = f.reduce((m, v) => (v > m ? v : m), -1e9);   // выше этой точки тела нет
   insert(s, Math.hypot(x1 - x0, z1 - z0) / 2 + cell);
   return s; // off = true — объекта сейчас нет (разбитый валун)
 }
@@ -377,6 +378,7 @@ export function solidObjectAt(x, y, z, pad = 0, soft = false, accept = null) {
       continue;
     }
     let top = s.top;
+    if (!s.bf && y < s.bottom - pad || y > (s.field ? s.peak : top) + pad) continue;   // выше или ниже: форму не считаем
     const dx = x - s.x, dz = z - s.z;
     if (s.field) { top = fieldAt(s, x, z); if (top < -1e8) continue; }
     else if (s.box) { if (Math.abs(dx * s.c - dz * s.s) > s.hx || Math.abs(dx * s.s + dz * s.c) > s.hz) continue; }
