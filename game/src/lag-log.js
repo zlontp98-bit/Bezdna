@@ -98,7 +98,9 @@ export class LagLog {
     // кадр держал код — виновата самая долгая часть; код уложился быстро — значит, видеокарта или телефон
     const cause = code > gap * 0.5 && top.length ? top[0][0] : OUT;
     const news = [['шейдеров', g.programs - was.programs], ['моделей', g.geometries - was.geometries], ['текстур', g.textures - was.textures]].filter(([, n]) => n > 0).map(([k, n]) => `новых ${k} ${n}`);
-    const more = [...top.map(([k, v]) => `${k} ${Math.round(v)} мс`), ...news].join(', ');
+    // зависание на полсекунды и дольше: что было на экране и сколько памяти занято — по рывку этого не понять
+    const big = gap > 500 ? [g.calls && `вызовов ${g.calls}`, g.tris && `${g.tris}k△`, g.heap && `память игры ${g.heap} МБ`].filter(Boolean) : [];
+    const more = [...top.map(([k, v]) => `${k} ${Math.round(v)} мс`), ...news, ...big].join(', ');
     const e = this.at(this.hitches, [cause, at.zone, this.why], at, (o) => o.ms);
     e.n = (e.n || 0) + 1; e.ms = (e.ms || 0) + gap;
     if (!(e.max >= gap)) Object.assign(e, { max: Math.round(gap), cause, more, doing: at.doing, why: this.why });

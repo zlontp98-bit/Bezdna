@@ -4,6 +4,17 @@
 // и кадр в это время стоит. Огонь, вещи в руках и прочее спрятанное впервые рисовалось уже посреди игры.
 // Здесь от каждого шейдера, который ещё не рисовал, один раз рисуем по одному треугольнику.
 
+import * as THREE from '../vendor/three.min.js';
+
+// Образец для материала, предметы из которого появятся в мире позже: спрятан и нужен только первому рисунку.
+// packed — пачка одинаковых предметов с цветами: шейдер у неё другой
+export function sample(material, packed = false) {
+  const g = new THREE.BufferGeometry(), v = (n) => new THREE.BufferAttribute(new Float32Array(3 * n), n);
+  for (const [k, n] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['aW', 2]]) g.setAttribute(k, v(n));
+  if (!packed) return new THREE.Mesh(g, material);
+  const m = new THREE.InstancedMesh(g, material, 1); m.setColorAt(0, new THREE.Color(1, 1, 1)); return m;
+}
+
 // Кого рисовать: по одному предмету на шейдер. seen — шейдеры, которые уже нарисованы
 export function pick(scene, programOf, seen) {
   const out = [];

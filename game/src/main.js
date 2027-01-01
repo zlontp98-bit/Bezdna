@@ -12,7 +12,8 @@ import { buildStacks, STACKS } from './stacks.js';
 import { buildWater, planWater, prepareWallWaterfall } from './waterfall.js';
 import { Player, SKIN_COLORS, CATCH } from './player.js';
 import { buildHands } from './fphands.js';
-import { firstDraw } from './first-draw.js';
+import { firstDraw, sample } from './first-draw.js';
+import { webMaterial } from './spider-view.js';
 import { Input } from './input.js';
 import { Inventory, bindInventoryUI, HOT, durability, withIcons, ITEMS, onTap } from './inventory.js';
 import { clearWay, groundAt, solidAt } from './solids.js';
@@ -1124,7 +1125,7 @@ function lagSpot() {
 }
 function lagGpu() {
   const { render, memory, programs } = renderer.info;
-  return { calls: render.calls, tris: Math.round(render.triangles / 1000), programs: programs?.length || 0, geometries: memory.geometries, textures: memory.textures, sharp: Math.round(Q.scale * 100) };
+  return { calls: render.calls, tris: Math.round(render.triangles / 1000), programs: programs?.length || 0, geometries: memory.geometries, textures: memory.textures, heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), sharp: Math.round(Q.scale * 100) };
 }
 lag = new LagLog(localStorage, { version: (window.BezdnaApp?.version() || 'браузер').slice(0, 7), spot: lagSpot, gpu: lagGpu });
 addEventListener('visibilitychange', () => { lag.skip(); if (document.hidden) lag.save(); else lag.after('после сворачивания'); });
@@ -1320,6 +1321,8 @@ function lagNotes() {
   if (gameMap.open !== mapWas) { mapWas = gameMap.open; lag.note(mapWas ? 'открыл карту' : 'закрыл карту'); }
   if ($('panel').hidden === panelWas) { panelWas = !panelWas; lag.note(panelWas ? 'открыл настройки' : 'закрыл настройки'); }
   if (document.getElementsByClassName('dragItem').length) lag.note('тащил вещь');
+  if (lift.station.begun && !lift.station.done) lag.note('строилась станция');
+  if (caveProgress() < 1) lag.note('строилась пещера');
   if (fires.mesh.visible) lag.note('рядом огонь');
   if (vitals.flash > 0) lag.note('красная вспышка от удара');
 }
@@ -1562,6 +1565,8 @@ let starting = false, warmed = false, hidden = 0;   // hidden — сколько
 // Прогрев: собираем шейдеры и один раз рисуем всё вокруг, чтобы видеокарта получила мир сразу, а не кусками на ходу
 async function warmUp(pct, text) {
   hands.hide();
+  // паутина и ящик клети появляются позже, а их шейдеры нужны сразу
+  if (!scene.getObjectByName('образцы')) { const g = new THREE.Group(); g.name = 'образцы'; g.visible = false; g.add(sample(webMaterial()), sample(webMaterial(), true), sample(campView.mat)); scene.add(g); }
   // звери: фигуры лепим сейчас, а не когда зверь впервые покажется
   for (const kind of beasts.kinds) { beasts.warm(kind); await loadStep(pct, text); }
   // собираем всё, включая шахты, — без лагов на спуске

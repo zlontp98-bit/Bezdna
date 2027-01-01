@@ -73,3 +73,14 @@ test('Сборка по частям: дом меняется на ходу, а 
   const flat = (x) => look(x).map(([k, a]) => [k, a.map((l) => l.length), a[0].reduce((s, v) => s + v, 0).toFixed(1), a[2].reduce((s, v) => s + v, 0).toFixed(1)]);
   assert.deepEqual(flat(b), flat(f));
 });
+
+test('Долина достроилась во время игры: дома пересобираются понемногу, прежние сетки до этого на месте', () => {
+  const list = house(8).map((p) => ({ ...p, y: -500 })), b = make(list); b.solids = new Map(); b.env = { ground: () => -500.5 };
+  b.rebuild(); const old = look(b);
+  b.env = { ground: () => -501.5 }; b.reground();   // земля под домом оказалась ниже
+  assert.equal(b.dirty, false, 'всё разом в одном кадре не считаем'); assert.deepEqual(look(b), old);
+  settle(b);
+  const f = make(list); f.env = b.env; f.rebuild();
+  assert.deepEqual(look(b), look(f)); assert.notDeepEqual(look(b), old);
+  for (const id of [...b.solids.keys()]) b.dropSolids(id);
+});
