@@ -6,6 +6,8 @@ import { addBox, addCyl } from './solids.js';
 import { UW, uwGround } from './underworld.js';
 import { Station } from './station.js';
 import { LOOT, JARS } from './station-plan.js';
+import { Crypt } from './crypt.js';
+import * as CRYPT from './crypt-plan.js';
 import { SWING } from './player.js';
 import { ITEMS, BAG } from './inventory.js';
 import { sfx } from './sound.js';
@@ -49,6 +51,7 @@ export class Lift {
     this.cd = 0; this.t = 0; this.tick = 0;
     this.rescue();
     this.station = new Station({ scene, player, deep, state: s }); this.station.save = () => this.save();
+    this.crypt = new Crypt({ scene, player, state: s }); this.crypt.save = () => this.save();
     setLiftSpace((x, z, y) => this.space(x, z, y));
     this.solids();
 
@@ -56,13 +59,14 @@ export class Lift {
     this.shaft = View.buildShaft(); this.grate = View.buildGrate(); this.grate.position.set(P.X, P.ST + 0.02, P.Z);
     for (const o of [this.cage, this.rope, this.shaft]) o.traverse((q) => { q.layers.enable(4); q.layers.enable(5); });
     scene.add(this.top.root, this.cage, this.rope, this.shaft, this.grate);
-    this.boxes = [...LOOT, ...JARS].map((q) => {
+    this.boxes = [...LOOT, ...JARS, ...CRYPT.LOOT, ...CRYPT.JARS].map((q) => {
       const [x, y, z, a, k] = q.at, b = { ...q, x, y, z, a, k, hp: 3, shake: 0, root: new THREE.Group(), lid: new THREE.Group() }, r = (q.crate ? 0.6 : 0.42) * k;
       b.root.position.set(x, y, z); b.root.rotation.y = q.crate ? a : x * 3; b.root.scale.setScalar(k); b.root.add(b.lid); b.lid.position.set(0, 0.55, -0.45);
       b.col = { x, z, r, y0: y - 0.3, y1: y + (q.crate ? 0.95 : 1.05) * k }; player.addCollider(b.col); b.r = r;
-      this.station.root.add(b.root); return b;
+      (b.crypt ? this.crypt : this.station).root.add(b.root); return b;
     });
-    this.station.onPart = (id) => this.dress(id);
+    this.station.onPart = (id) => this.dress(id, this.station.parts.get(id));
+    this.crypt.onPart = (id, g) => this.dress(id, g, 1);
     this.boxes.forEach((b) => this.showBox(b));
     // фонари ствола; огни станции добавляет station.js
     const warm = [1, 0.62, 0.3], lights = [];
@@ -132,7 +136,7 @@ export class Lift {
       if (r < 14 && Math.abs(y - this.y) < 9) return 60;
     }
     if (y > P.TOP - 1.5 && y < 40 && r < P.RS) return P.TOP - 0.2;
-    return this.station.space(x, z, y);
+    return y < -400 ? this.crypt.space(x, z, y) : this.station.space(x, z, y);
   }
 
   // ---------- движение: до шага героя ----------
@@ -153,11 +157,12 @@ export class Lift {
       }
       if (this.y === goalY) this.arrive();
     }
-    this.station.before(dt, inp); this.carry();
+    this.station.before(dt, inp); this.crypt.before(dt, inp); this.carry();
   }
   // Место возврата после срыва не должно остаться посреди ствола.
   after() {
     if (this.riding) this.player.safe.set(P.X, this.stopY(this.goal), P.Z);
+    this.station.keep(); this.crypt.keep();
   }
   send(goal, ride) {
     if (this.moving || goal === this.state.stop) return;
@@ -182,10 +187,10 @@ export class Lift {
     for (const b of this.boxes) if (b.car) { const q = tr.world(c, b.at[0], b.at[1], b.at[2]); b.x = b.col.x = q[0]; b.y = q[1]; b.z = b.col.z = q[2]; b.col.y0 = b.y - 0.3; b.col.y1 = b.y + 0.95 * b.k; b.root.position.set(...q); b.root.rotation.set(c.tilt, c.yaw + (b.crate ? b.a : 0), 0, 'YXZ'); }
   }
   // Модели сундука и кувшина приходят из воркера: одеваем в них все места сразу
-  dress(id) {
+  dress(id, g, crypt = 0) {
     const m = /^(chestBody|chestLid|jarOne)(\d)$/.exec(id); if (!m) return;
-    const g = this.station.parts.get(id); this.station.root.remove(g); g.visible = true;
-    for (const b of this.boxes) if (b.tint === +m[2] && !!b.crate === (m[1] !== 'jarOne')) { const q = g.clone(); if (m[1] === 'chestLid') { q.position.set(0, -0.55, 0.45); b.lid.add(q); } else b.root.add(q); }
+    g.removeFromParent(); g.visible = true;
+    for (const b of this.boxes) if (!!b.crypt === !!crypt && b.tint === +m[2] && !!b.crate === (m[1] !== 'jarOne')) { const q = g.clone(); if (m[1] === 'chestLid') { q.position.set(0, -0.55, 0.45); b.lid.add(q); } else b.root.add(q); }
   }
   // Герой погиб или вернулся в лагерь по пути: клеть доезжает без него, поезд — до остановки.
   leave() {
@@ -209,7 +214,7 @@ export class Lift {
       if (b.gone || abs(p.y - b.y) > 1.3 || hypot(b.x - p.x, b.z - p.z) > (b.crate ? 1.8 : 1.6)) continue;
       return { type: 'box', box: b, icon: b.crate || b.hp <= 0 ? '🎒' : '🪓', hint: b.crate ? 'Открыть сундук' : b.hp <= 0 ? 'Подобрать добычу' : `Кувшин · удерживай · ${b.hp}/3` };
     }
-    const own = this.station.find(); if (own) return own;
+    const own = this.station.find() || this.crypt.find(); if (own) return own;
     const at = this.at = this.here();
     if (at >= 0) {
       if (!this.fixed) return { type: 'repair', icon: '⚙️', hint: at === 2 ? 'Починить лебёдку' : 'Подъёмник сломан' };
@@ -231,7 +236,7 @@ export class Lift {
     } else if (g.type === 'call') this.send(this.at, false);
     else if (g.type === 'box' && (g.box.crate || g.box.hp <= 0)) this.take(g.box);
     else if (g.type !== 'box') {
-      this.station.act(g);
+      if (!this.crypt.act(g)) this.station.act(g);
       if (g.type === 'leaveCab' && this.station.train.goal !== null) this.toast('Поезд сам доедет до остановки');
     }
     return false;
@@ -315,16 +320,16 @@ export class Lift {
     this.draw(dt, camera.position);
   }
   draw(dt, c) {
-    this.station.draw(dt, c);
+    this.station.draw(dt, c); this.crypt.draw(dt, c);
     const dx = c.x - P.X, dz = c.z - P.Z, r = hypot(dx, dz), y = this.y;
     const deepCam = c.y < P.VAULT + 3 && c.y > UW.Y0 - 60;
     const inWell = r < P.RS + 1 && c.y < P.TOP + 3;
     this.top.root.visible = c.y > -70;
     this.shaft.visible = (inWell && c.y > P.VAULT - 25) || (abs(c.y - P.ST) < 12 && r < 9.5) || (deepCam && r < 40);
-    if (this.tower) this.tower.root.visible = deepCam || (inWell && c.y < P.VAULT + 90);
+    if (this.tower) this.tower.root.visible = (deepCam && !this.crypt.inside) || (inWell && c.y < P.VAULT + 90);
     if (inWell && abs(c.y - P.ST) < 60) { const d = this.station.parts.get('depot'); if (d) d.visible = true; }
     const cars = this.station.cars[1]?.visible;
-    for (const b of this.boxes) b.root.visible = (b.crate || b.hp > 0) && (b.car ? !!cars : this.station.rooms && hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 60);
+    for (const b of this.boxes) b.root.visible = (b.crate || b.hp > 0) && (b.crypt ? this.crypt.sees(b, c) : b.car ? !!cars : this.station.rooms && hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 60);
     this.cage.position.y = y; this.cage.visible = abs(c.y - y) < 260;
     // решётки закрыты, пока клеть не на месте; под самой клетью их не видно
     const open = (at) => abs(y - at) < 4 || (this.riding && abs(c.y - at) < 14);

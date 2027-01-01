@@ -1,20 +1,23 @@
 // Сборка станции: лепит залы, туннель, ворота и поезд, запекает свет и ставит всё на места в мире.
 // Работает в воркере (station-worker.js): на телефоне это несколько секунд счёта, игра их не ждёт.
 import * as View from './station-view.js';
+import { bigHall, ringPiece, collar, spread } from './metro-view.js';
 import * as P from './station-plan.js';
 const { sin, cos, min, max, hypot, round, floor, PI } = Math;
 
 // Куда ставить: k — масштаб, ry — поворот, p — место
 const put = (p, ry = 0, k = 1) => (o, n) => { const c = cos(ry), s = sin(ry), x = o[0], z = o[2]; return n ? [x * c + z * s, o[1], z * c - x * s] : [p[0] + (x * c + z * s) * k, p[1] + o[1] * k, p[2] + (z * c - x * s) * k]; };
-// Согнуть прямой кусок туннеля по пути: его z — вдоль пути, x — вбок
-const bend = (s0, s1, half) => (o, n) => {
-  const s = n ? null : s0 + (o[2] + half) / (2 * half) * (s1 - s0), { p, d } = P.railAt(n ? s0 + (n[2] + half) / (2 * half) * (s1 - s0) : s), l = hypot(d[0], d[2]), fx = d[0] / l, fz = d[2] / l;
-  if (n) return [fz * o[0] + fx * o[2], o[1], fz * o[2] - fx * o[0]];
-  return [p[0] + fz * o[0], p[1] + o[1], p[2] - fx * o[0]];
+// Согнуть прямой кусок хода по пути A: его z — вдоль пути, x — вбок
+const bend = (A, s0, s1, half) => (o, n) => {
+  const s = s0 + ((n || o)[2] + half) / (2 * half) * (s1 - s0), { p, d } = P.aditAt(A, s), l = hypot(d[0], d[2]), fx = d[0] / l, fz = d[2] / l;
+  return n ? [fz * o[0] + fx * o[2], o[1], fz * o[2] - fx * o[0]] : [p[0] + fz * o[0], p[1] + o[1], p[2] - fx * o[0]];
 };
+// Кусок кольца в своих осях: дуга (t = ±1 — внутрь или наружу) и раструб перед залом
+const arc = (t) => (o, n) => { const r = P.RC * t, a = (n || o)[2] / r, c = cos(a), s = sin(a); return n ? [o[0] * c + o[2] * s, o[1], o[2] * c - o[0] * s] : [r - (r - o[0]) * c, o[1], (r - o[0]) * s]; };
+const widen = (o, n) => (n ? o : [spread(o[0], o[2]), o[1], o[2]]);
 const Q8 = (v) => max(0, min(255, round(v * 255)));
 // Готовые массивы: сетка режется на куски по key(x, y, z), чтобы лишнее не рисовалось
-function pack(den, place, key) {
+export function pack(den, place, key) {
   const k = den.k, n = k.pos.length / 3, sh = den.shift || 0, P3 = new Float32Array(n * 3), N = new Int8Array(n * 4), part = new Map();
   for (let i = 0; i < n; i++) {
     const o = [k.pos[i * 3], k.pos[i * 3 + 1], k.pos[i * 3 + 2] + sh], w = place ? place(o) : o, m = place ? place([k.nor[i * 3], k.nor[i * 3 + 1], k.nor[i * 3 + 2]], o) : [k.nor[i * 3], k.nor[i * 3 + 1], k.nor[i * 3 + 2]];
@@ -42,28 +45,33 @@ const LOOK = {   // окружающий свет, туман, его густо
   nook: [[0.34, 0.27, 0.36], [0.16, 0.09, 0.12], 0.011], tunnel: [[0.28, 0.23, 0.34], [0.10, 0.05, 0.14], 0.013], gate: [[0.36, 0.35, 0.42], [0.06, 0.06, 0.10], 0.010], train: [[0.38, 0.36, 0.44], [0.07, 0.075, 0.16], 0.011],
 };
 const chop = (axis, step) => (x, y, z) => floor((axis === 'x' ? x : z) / step);
-// Куски туннеля: от ворот до зала, все одной длины; лепим три разных, дальше повторяем
-export const TUBES = (() => {
-  const out = [], run = (a, b, w) => { const n = round((b - a) / 45); for (let i = 0; i < n; i++) out.push({ id: 'tube' + out.length, a: a + (b - a) * i / n, b: a + (b - a) * (i + 1) / n, kind: out.length % 3 }); };
-  run(P.GATE_W.s + 5.9, P.HALL_S.a + 0.5); run(P.HALL_S.b - 0.5, P.GATE_E.s - 5.9);
-  return out;
-})();
+// Ходы к воротам — кусками по 25 м, две модели по очереди
+export const TUBES = P.ADITS.flatMap((A, k) => { const n = round((A.length - 5.9) / 25), a = 5.9, l = (A.length - a) / n; return Array.from({ length: n }, (_, i) => ({ id: 'tube' + k + i, A, k, a: a + l * i, b: a + l * (i + 1), kind: (k + i) % 2 })); });
+// Модели кольца: каждую лепим один раз, а ставим много раз (units — номера кусков)
+export const RINGS = [['line', 1], ['line', 3], ['arc', 2], ['arc', 5], ['back', 4], ['stop', 7], ['throat', 8]].map(([kind, seed], m) => ({ id: 'ring' + m, kind, seed, units: P.RING.filter((u) => (kind === 'line' ? u.type === 'line' && u.i % 2 === m : kind === 'arc' ? u.turn > 0 && u.i % 2 === m % 2 : kind === 'back' ? u.turn < 0 : kind === 'stop' ? u.type === 'stop' : u.type.startsWith('throat'))).map((u) => u.i) }));
+// Сундуки двух расцветок и кувшин — общие для метро и данжа у луча
+export function* boxes(out = (id, look, den) => ({ id, look: { fog: LOOK[look][1], dens: LOOK[look][2] }, ...pack(den) })) {
+  for (const t of [0, 1]) for (const n of ['chestBody', 'chestLid', 'jarOne']) { const d = View[n]([0x3a9a98, 0xa8567e][t] * (n === 'jarOne' ? t : 1)); d.lamps.push({ p: [0.6, 2.2, 2.2], c: View.LAMP, k: 1.5, r: 7 }); d.k.bake(d.lamps, () => [0.42, 0.38, 0.46]); d.lamps = []; yield out(n + t, 'hall', d); }
+}
 // Что строить: по одному делу за шаг. Порядок — от зала подъёмника к воротам
 export function* build() {
-  const make = (name, look, ...a) => { const d = View[name](...a), amb = LOOK[look][0]; d.k.bake(d.lamps, () => amb); return d; };
+  const bake = (d, look) => { const amb = LOOK[look][0]; d.k.bake(d.lamps, () => amb); return d; }, make = (name, look, ...a) => bake(View[name](...a), look);
   const out = (id, look, den, place, key, more) => ({ id, look: { fog: LOOK[look][1], dens: LOOK[look][2] }, ...pack(den, place, key), ...more });
-  for (const t of [0, 1]) for (const n of ['chestBody', 'chestLid', 'jarOne']) { const d = View[n]([0x3a9a98, 0xa8567e][t] * (n === 'jarOne' ? t : 1)); d.lamps.push({ p: [0.6, 2.2, 2.2], c: View.LAMP, k: 1.5, r: 7 }); d.k.bake(d.lamps, () => [0.42, 0.38, 0.46]); d.lamps = []; yield out(n + t, 'hall', d); }
+  yield* boxes(out);
   yield out('steps', 'train', make('steps', 'train')); yield out('bellPost', 'hall', make('bellPost', 'hall'));
   yield out('depot', 'depot', make('depot', 'depot'), put([P.LIFT_ROOM.x, P.Y0, P.LIFT_ROOM.z]));
   yield out('hoist', 'shaft', make('hoist', 'shaft')); yield out('hoistRope', 'shaft', make('hoistRope', 'shaft'));
   yield out('shaft', 'shaft', make('shaft', 'shaft'), put([P.SHAFT.x, P.Y0, P.SHAFT.z]));
-  yield out('hall', 'hall', make('hall', 'hall'), put([P.HALL.x, P.Y0, P.HALL.z], PI), chop('z', 20));
+  yield out('hall', 'hall', bake(bigHall(), 'hall'), put([P.HALL.x, P.Y0, P.HALL.z], PI), chop('z', 20));
   for (const n of ['loco', 'cargo', 'cabin']) yield out(n, 'train', make(n, 'train'));
   yield out('living', 'living', make('living', 'living'), put([P.LIVE.x, P.YUP, P.LIVE.z]), chop('z', 11));
   yield out('nook', 'nook', make('nook', 'nook'), put([P.NOOK.x, P.Y0, P.NOOK.z]));
-  const kinds = [];
-  for (const t of TUBES) { const d = (kinds[t.kind] ||= make('tunnel', 'tunnel', t.kind + 9)); yield out(t.id, 'tunnel', d, bend(t.a, t.b, 22.5)); }
+  for (const q of RINGS) yield out(q.id, 'tunnel', bake(ringPiece(q.kind === 'back' ? 'arc' : q.kind, q.seed), 'tunnel'), q.kind === 'arc' ? arc(1) : q.kind === 'back' ? arc(-1) : q.kind === 'throat' ? widen : null, null, { units: q.units });
   const g = make('gate', 'gate');
-  for (let i = 0; i < 2; i++) { const q = P.GATES[i]; yield out('gate' + i, 'gate', g, put([q.x, q.y, q.z], -PI / 2, q.k)); }
+  for (let i = 0; i < P.GATES.length; i++) { const q = P.GATES[i]; yield out('gate' + i, 'gate', g, put([q.x, q.y, q.z], Math.atan2(q.ox, q.oz), q.k)); }
+  const kinds = [];
+  for (const t of TUBES) { const d = (kinds[t.kind] ||= make('tunnel', 'tunnel', t.kind + 9)); yield out(t.id, 'tunnel', d, bend(t.A, t.a, t.b, 12.5)); }
+  for (const q of P.STOPS) if (q.i) yield out('collar' + q.i, 'tunnel', bake(collar(q.id === 'depot'), 'tunnel'), put([q.hole[0], P.RAIL_Y + 0.62, q.hole[2]], Math.atan2(q.hole[0] - q.wall[0], q.hole[2] - q.wall[2])));
+  yield out('living2', 'living', make('living', 'living'), put([P.LIVE2.x, P.LIVE2.y, P.LIVE2.z]), chop('z', 11));
 }
-export const STEPS = 6 + 2 + 1 + 2 + 1 + 1 + 3 + 2 + TUBES.length + 2;
+export const STEPS = 6 + 2 + 1 + 2 + 1 + 1 + 3 + 2 + RINGS.length + P.GATES.length + TUBES.length + P.STOPS.length - 1 + 1;

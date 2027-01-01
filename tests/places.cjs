@@ -39,6 +39,11 @@ const server = http.createServer((q, r) => {
       for (let i = 0; i < 400 && !(st.done && caveBounds()); i++) await new Promise((r) => setTimeout(r, 250));
       if (!st.done) throw new Error('станция не построилась');
       for (const [id, { p, l, max }] of Object.entries(STATION)) { g.weighAt({ p, l }); places.push({ id, max, ...g.weighAt({ p, l }) }); }
+      const { CRYPT, CRYPT_MAX } = await import('./src/limits.js'), C = await import('./src/crypt-plan.js'), cr = g.lift.crypt, m = C.MOUTHS[0];
+      g.player.pos.set(m.x - 4, m.y + 0.5, m.z); g.player.fallTop = m.y; g.expedition.valley = true;
+      for (let i = 0; i < 400 && !cr.done; i++) await new Promise((r) => setTimeout(r, 250));
+      if (!cr.done) throw new Error('данж у луча не построился');
+      for (const [id, [i, f, x, z, h, X, Z, H]] of Object.entries(CRYPT)) { const a = C.spot(i, x, z), b = C.spot(i, X, Z), pose = { p: [a[0], C.FLOORS[f] + h, a[1]], l: [b[0], C.FLOORS[f] + H, b[1]] }; g.weighAt(pose); places.push({ id, max: CRYPT_MAX, ...g.weighAt(pose) }); }
       const huge = [], seen = new Set();
       g.scene.traverse((m) => {
         if (!m.geometry || seen.has(m.geometry)) return;
