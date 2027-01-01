@@ -49,11 +49,15 @@ const chop = (axis, step) => (x, y, z) => floor((axis === 'x' ? x : z) / step);
 export const TUBES = P.ADITS.flatMap((A, k) => { const n = round((A.length - 5.9) / 25), a = 5.9, l = (A.length - a) / n; return Array.from({ length: n }, (_, i) => ({ id: 'tube' + k + i, A, k, a: a + l * i, b: a + l * (i + 1), kind: (k + i) % 2 })); });
 // Модели кольца: каждую лепим один раз, а ставим много раз (units — номера кусков)
 export const RINGS = [['line', 1], ['line', 3], ['arc', 2], ['arc', 5], ['back', 4], ['stop', 7], ['throat', 8]].map(([kind, seed], m) => ({ id: 'ring' + m, kind, seed, units: P.RING.filter((u) => (kind === 'line' ? u.type === 'line' && u.i % 2 === m : kind === 'arc' ? u.turn > 0 && u.i % 2 === m % 2 : kind === 'back' ? u.turn < 0 : kind === 'stop' ? u.type === 'stop' : u.type.startsWith('throat'))).map((u) => u.i) }));
+// Сундуки двух расцветок и кувшин — общие для метро и данжа у луча
+export function* boxes(out = (id, look, den) => ({ id, look: { fog: LOOK[look][1], dens: LOOK[look][2] }, ...pack(den) })) {
+  for (const t of [0, 1]) for (const n of ['chestBody', 'chestLid', 'jarOne']) { const d = View[n]([0x3a9a98, 0xa8567e][t] * (n === 'jarOne' ? t : 1)); d.lamps.push({ p: [0.6, 2.2, 2.2], c: View.LAMP, k: 1.5, r: 7 }); d.k.bake(d.lamps, () => [0.42, 0.38, 0.46]); d.lamps = []; yield out(n + t, 'hall', d); }
+}
 // Что строить: по одному делу за шаг. Порядок — от зала подъёмника к воротам
 export function* build() {
   const bake = (d, look) => { const amb = LOOK[look][0]; d.k.bake(d.lamps, () => amb); return d; }, make = (name, look, ...a) => bake(View[name](...a), look);
   const out = (id, look, den, place, key, more) => ({ id, look: { fog: LOOK[look][1], dens: LOOK[look][2] }, ...pack(den, place, key), ...more });
-  for (const t of [0, 1]) for (const n of ['chestBody', 'chestLid', 'jarOne']) { const d = View[n]([0x3a9a98, 0xa8567e][t] * (n === 'jarOne' ? t : 1)); d.lamps.push({ p: [0.6, 2.2, 2.2], c: View.LAMP, k: 1.5, r: 7 }); d.k.bake(d.lamps, () => [0.42, 0.38, 0.46]); d.lamps = []; yield out(n + t, 'hall', d); }
+  yield* boxes(out);
   yield out('steps', 'train', make('steps', 'train')); yield out('bellPost', 'hall', make('bellPost', 'hall'));
   yield out('depot', 'depot', make('depot', 'depot'), put([P.LIFT_ROOM.x, P.Y0, P.LIFT_ROOM.z]));
   yield out('hoist', 'shaft', make('hoist', 'shaft')); yield out('hoistRope', 'shaft', make('hoistRope', 'shaft'));

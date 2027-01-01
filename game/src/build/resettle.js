@@ -2,10 +2,12 @@
 // Находим такие дома и переносим каждый целиком на ближайшее ровное место. Поляны и ветки деревьев не менялись.
 import { UW, uwGround, uwSpace } from '../underworld.js';
 import { limbTop } from '../solids.js';
-import { canBuildAt } from './zones.js';
+import { canBuildAt, MOUTH_R } from './zones.js';
+import { MOUTHS } from '../crypt-plan.js';
 import * as B from './engine.js';
 
-export const ROCKS = 3;   // номер раскладки скал: меняется вместе с формой гор
+export const ROCKS = 4;   // номер раскладки скал: меняется вместе с формой гор. 4 — скалы прежние, но в них открылись входы в данж
+const blocks = (p) => MOUTHS.some((m) => Math.hypot(p.x - m.x, p.z - m.z) < MOUTH_R && Math.abs(p.y - m.y - 3) < 10);
 const top = (x, z) => uwGround(x, z) ?? 1e9;
 // Насколько дом не сходится с землёй: up — на сколько поднять, spread — перепад под полом
 function seat(floor, dx, dz) {
@@ -30,13 +32,14 @@ export function hillHouses(pieces) {
 const LOST = 40;   // дом без Сердца рушится (upkeep.js): уехать из его круга дороже любой ямы под полом
 const inRing = (h, p, dx = 0, dz = 0) => Math.hypot(h.x + dx - p.x, h.z + dz - p.z) < B.HEART_R - 1;
 // Возвращает переезды: [{ house, by: [dx, dy, dz] }]. Сами детали не трогает.
-export function resettle(pieces) {
+// mouths — скалы те же: переезжают только те, кто загородил вход в данж
+export function resettle(pieces, mouths = false) {
   const moves = [], went = new Map(), list = [], heartOf = (house) => house.filter((p) => p.t === 'heart');
   for (const house of hillHouses(pieces)) {
     const floor = house.filter((p) => B.isFnd(p.t));
     if (!floor.length || floor.some((p) => limbTop(p.x, p.z, p.y + 1.2, 7.2) !== null)) continue;
     const now = seat(floor, 0, 0);
-    if (now.up < 0.5 && now.up > -1.2) continue;   // стоит как надо
+    if (mouths ? !floor.some(blocks) : now.up < 0.5 && now.up > -1.2 && !floor.some(blocks)) continue;   // стоит как надо
     list.push({ house, floor, now });
   }
   // Сначала дома с Сердцем, за ними постройки, которые оно держит
@@ -77,9 +80,9 @@ export function outOfRock(x, y, z) {
 export function settleOnce(world, store) {
   if (world.shared || +store.get('bezdna.rocks', 0) >= ROCKS) return 0;   // у гостя домами ведает хозяин мира
   // в третьей раскладке сами скалы те же, закрылись только щели в стене: дома стоят, а вещи из щелей надо достать
-  const same = +store.get('bezdna.rocks', 0) === 2;
+  const same = +store.get('bezdna.rocks', 0) >= 2;
   store.set('bezdna.rocks', ROCKS);
-  const moves = same ? [] : resettle(world.auth.base.pieces);
+  const moves = resettle(world.auth.base.pieces, same);
   let place = null;
   try { place = JSON.parse(store.get('bezdna.place', 'null')); } catch (_) { /* нет места */ }
   for (const { house, by: [dx, dy, dz] } of moves) {

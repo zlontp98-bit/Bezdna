@@ -6,6 +6,8 @@ import { W, heightAt, streamAt, SOURCES } from './terrain.js';
 import { mineFloor, caveBounds } from './cave.js';
 import { inStation, GATES, YMAX, YMIN } from './station-plan.js';
 import { LAYERS, layerOf, drawMetro, metroNames } from './map-metro.js';
+import * as CRYPT from './map-crypt.js';
+import { inCrypt, atMouth } from './crypt-plan.js';
 import { UW, JX, uwGround, uwInside, lakeLevel } from './underworld.js';
 import { LAKE } from './valley-plan.js';
 import { onTap, withIcons, iconSrc } from './inventory.js';
@@ -34,6 +36,7 @@ export const LEVELS = {
   cave: { name: 'Пещеры', sub: '−150 … −380 м', cell: 3, reveal: 12, y0: -380, y1: -150 },
   metro: { name: 'Метро', sub: '−240 м, по ярусам', y: -240 },
   vall: { name: 'Долина луча', sub: '−526 м', cell: 5, reveal: 24, y0: -540, y1: -330 },
+  crypt: { name: 'Данж у луча', sub: 'комнаты, по ярусам', ...CRYPT.BOX },
 };
 {
   const c = LEVELS.cave, sx = CB.x[1] - CB.x[0], sz = CB.z[1] - CB.z[0], s = Math.max(sx, sz) + 16;
@@ -47,8 +50,10 @@ function valleyBox() {
 valleyBox();
 for (const L of Object.values(LEVELS)) if (L.cell) L.n = Math.ceil(L.span / L.cell);
 
+const LAYER_SETS = { metro: LAYERS, crypt: CRYPT.LAYERS };   // у этих мест своя карта по ярусам
 // на каком уровне точка (по высоте и месту)
 export function levelOf(x, y, z) {
+  if (y < -505 && inCrypt(x, z, y + 0.3) && !(atMouth(x, z)?.u < 5)) return 'crypt';
   if (y < -380 || (y < -300 && uwInside(x, z, y))) return 'vall';
   if (y < YMAX + 1 && y > YMIN && (inStation(x, z, y + 0.3) || inStation(x, z, y - 0.6))) return 'metro';
   if (y < -185 || (y < -150 && Math.hypot(x, z) > 64)) return 'cave';
@@ -131,7 +136,7 @@ export class GameMap {
     this.tabEls = {};
     for (const [k, L] of Object.entries(LEVELS)) {
       const b = $(`<button class="mapTab"><b>${L.name}</b><small>${L.sub}</small></button>`);
-      b.addEventListener('click', () => { this.tab = k; this.zoom = 1; this.cx = this.cy = 0.5; this.sel = null; this.refresh(); });
+      b.addEventListener('click', () => { this.tab = k; if (k === 'metro') this.layer = 2; else if (k === 'crypt') this.layer = 0; this.zoom = 1; this.cx = this.cy = 0.5; this.sel = null; this.refresh(); });
       tabs.append(b); this.tabEls[k] = b;
     }
     const stop = (e) => e.stopPropagation();
@@ -177,7 +182,7 @@ export class GameMap {
     if (on) {
       const p = this.player.pos;
       this.tab = this.expedition?.inside ? this.tab : levelOf(p.x, p.y, p.z);
-      this.sel = null; this.zoom = 1; this.cx = this.cy = 0.5; this.layer = layerOf(p.x, p.y, p.z);
+      this.sel = null; this.zoom = 1; this.cx = this.cy = 0.5; this.layer = this.tab === 'crypt' ? CRYPT.layerOf(p.y) : layerOf(p.x, p.y, p.z);
       if (this.tab === 'metro' && p.x > 96 && p.z > -82 && p.z < 4) { this.zoom = 3.5; [this.cx, this.cy] = this.toU(p.x, p.z); this.clampView(); }   // в залах сразу крупно
       this.refresh();
     } else if (this.dirty) this.save();
@@ -198,6 +203,7 @@ export class GameMap {
     if (lvl === 'surf') return heightAt(x, z);
     if (lvl === 'vall') { const g = uwGround(x, z); return g ?? UW.Y0; }
     if (lvl === 'metro') return LAYERS[this.layer ?? 2].y;
+    if (lvl === 'crypt') return CRYPT.LAYERS[this.layer ?? 0].y;
     const L = LEVELS.cave, i = Math.floor((x - L.x0) / L.cell), j = Math.floor((z - L.z0) / L.cell);
     const f = this.fog.cave[j * L.n + i];
     return f >= 3 ? L.y0 + (f - 3) / 252 * (L.y1 - L.y0) : this.player.pos.y;
@@ -237,7 +243,7 @@ export class GameMap {
         ${S?.full ? `<p class="bad">Уже ${MAX_MARKS} меток. Нажми на старую метку и убери её.</p>` : ''}
         <p>Нажми на карту — поставить метку. Нажми на свою метку — переименовать или убрать.</p>
         <p class="dim">${count} Метки видны в игре на полоске сверху: куда идти и сколько метров.</p>
-        ${this.tab !== 'metro' ? '' : `<div class="mapList mapLayers">${LAYERS.map((l, i) => `<button data-layer="${i}" class="${i === this.layer ? 'on' : ''}">${l.name}<small>${l.sub}</small></button>`).join('')}</div>`}
+        ${!LAYER_SETS[this.tab] ? '' : `<div class="mapList mapLayers">${LAYER_SETS[this.tab].map((l, i) => `<button data-layer="${i}" class="${i === this.layer ? 'on' : ''}">${l.name}<small>${l.sub}</small></button>`).join('')}</div>`}
         ${this.tab !== 'cave' ? '' : '<p class="dim">Тёмные места открываются, когда ты там пройдёшь.</p>'}
         <div class="mapList">${this.marks.map((m) => `<button data-id="${m.id}"><i style="background:${COLORS[m.c]}">${withIcons(ICONS[m.ic])}</i>${esc(m.name || 'Метка')}<small>${LEVELS[m.lvl].name}</small></button>`).join('')}</div>`;
       for (const b of side.querySelectorAll('.mapLayers button')) b.addEventListener('click', () => { this.layer = +b.dataset.layer; this.refresh(); });
@@ -391,7 +397,7 @@ export class GameMap {
   }
   places(lvl) {
     if (lvl === 'surf') return [[0, 0, 'Шахта · озеро'], [W.CRAG.x, W.CRAG.z + 10, 'Утёс'], ...SOURCES.map((s) => [s.x, s.z, 'Исток ручья'])];
-    if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч'], [UW.CX + LAKE.x, UW.CZ + LAKE.z, 'Озеро']];
+    if (lvl === 'vall') return [[UW.CX, UW.CZ + 26, 'Луч'], [UW.CX + LAKE.x, UW.CZ + LAKE.z, 'Озеро'], ...CRYPT.entrances()];
     // ворота метро подписываем, когда игрок сам их нашёл
     if (lvl === 'cave') {
       const L = LEVELS.cave, seen = (x, z) => this.fog.cave[Math.floor((z - L.z0) / L.cell) * L.n + Math.floor((x - L.x0) / L.cell)] > 2;
@@ -405,7 +411,7 @@ export class GameMap {
     const g = this.cv.getContext('2d'), s = this.size, L = this.L(), Z = this.zoom, n0 = this.inner();
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, s, s);
-    const metro = this.tab === 'metro', img = metro ? null : this.tab === 'surf' ? this.surfImage() : this.tab === 'vall' ? this.valleyImage() : this.fogImage(this.tab);
+    const metro = this.tab === 'metro', crypt = this.tab === 'crypt', img = metro || crypt ? null : this.tab === 'surf' ? this.surfImage() : this.tab === 'vall' ? this.valleyImage() : this.fogImage(this.tab);
     const [ox, oy] = this.toPx(0, 0), full = n0 * Z;
     // сама карта — в скруглённой рамке
     g.save();
@@ -413,7 +419,11 @@ export class GameMap {
     g.fillStyle = '#1a2630'; g.fillRect(PAD, PAD, n0, n0);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     if (metro) { g.globalAlpha = 0.4; g.drawImage(this.fogImage('cave'), ox, oy, full, full); g.globalAlpha = 1; }   // пройденные пещеры — тенью под кольцом
-    if (metro) drawMetro(g, (x, z) => this.toPx(...this.toU(x, z)), full / L.span, this.layer ?? 2, this.train); else g.drawImage(img, ox, oy, full, full);
+    if (crypt) {   // под комнатами — тенью сама долина
+      const V = LEVELS.vall, a = this.toPx(...this.toU(V.x0, V.z0)), w = V.span * full / L.span;
+      g.globalAlpha = 0.38; g.drawImage(this.valleyImage(), a[0], a[1], w, w); g.globalAlpha = 1;
+      CRYPT.drawCrypt(g, (x, z) => this.toPx(...this.toU(x, z)), full / L.span, this.layer ?? 0);
+    } else if (metro) drawMetro(g, (x, z) => this.toPx(...this.toU(x, z)), full / L.span, this.layer ?? 2, this.train); else g.drawImage(img, ox, oy, full, full);
     // сетка: тонкие светлые линии
     const n = L.grid, cs = full / n;
     g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 1;
@@ -442,6 +452,7 @@ export class GameMap {
     g.font = 'italic 600 11px Georgia, serif';
     for (const [x, z, t] of this.places(this.tab)) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py, '#fff6dc'); }
     if (metro) { g.font = '700 10px system-ui, sans-serif'; for (const [x, z, t, dy] of metroNames()) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py + dy, dy === -13 ? '#a8f0dc' : '#fff3cf'); } }
+    if (crypt) { g.font = '700 10px system-ui, sans-serif'; for (const [x, z, t] of CRYPT.cryptNames()) { const [px, py] = this.toPx(...this.toU(x, z)); text(t, px, py, '#a8f0dc'); } }
     // сами поставленные значки: маленькие круглые фишки
     for (const m of this.autoMarks(this.tab)) {
       const [px, py] = this.toPx(...this.toU(m.x, m.z));

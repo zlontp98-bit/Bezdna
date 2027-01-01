@@ -125,7 +125,7 @@ const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в ст
 export function terrainAt(x, z, y) {
   builtFloor = false;
   // метро лежит в тонком слое у −240 м, выше и ниже — только ствол подъёмника
-  if (liftSpace && (y < -199 && y > -257 ? x > -240 && x < 190 && z > -350 && z < 97 : x > 148 && x < 178 && z > -31 && z < -1)) {
+  if (liftSpace && (y < -502 && y > -543 ? x > 290 && x < 715 && z > -300 && z < 60 : y < -199 && y > -257 ? x > -240 && x < 190 && z > -350 && z < 97 : x > 148 && x < 178 && z > -31 && z < -1)) {
     const height = liftSpace(x, z, y);
     if (height !== undefined) { builtFloor = height < 50; return height; }
   }
