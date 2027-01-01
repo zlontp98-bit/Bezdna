@@ -30,5 +30,5 @@ export function drawCrypt(g, px, k, on) {
   g.restore();
 }
 const out = (i, r) => P.centre(i, r);
-export const cryptNames = () => [...P.MOUTHS.map((m) => [...out(m.i + (m.off ? 0.3 : 0), m.top ? 268 : m.r0 - 14), m.top ? 'Вход сверху, лестница и клеть' : 'Вход']), ...P.TURRETS.slice(0, 2).map((H) => [...out(H.i, P.R + 15), 'Лестница между ярусами'])];
+export const cryptNames = () => [...P.MOUTHS.map((m) => [...out(m.i + (m.off ? 0.3 : 0), m.top ? 268 : m.r0 - 14), m.top ? 'Вход сверху, лестница и клеть' : 'Вход']), ...P.TURRETS.slice(0, 2).map((H) => [...out(H.i, P.R + 15), 'Лестница'])];
 export const entrances = () => P.MOUTHS.map((m) => [m.x, m.z, 'Вход в данж']);
