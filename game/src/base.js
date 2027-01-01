@@ -253,8 +253,10 @@ export class Base {
   }
   // Встали большие деревья: дома на ветках узнают свою опору
   reground() {
-    for (const p of this.pieces.values()) if (p.y < -300) { this.addSolids(p); this.geo.delete(p.id); }
-    this.dirty = true;
+    // долина достраивается в фоне, когда герой уже играет: дома пересобираем по куску, а прежний вид пока остаётся
+    const built = !this.dirty;
+    for (const p of this.pieces.values()) if (p.y < -300) { this.addSolids(p); this.geo.delete(p.id); if (built) this.dirtyOf.add(this.owner(p)); }
+    if (built) this.stOld = true;
   }
   // Вид одной детали. Считаем заново, только если изменилась она сама или соседи, от которых зависит её вид
   look(p, all) {
