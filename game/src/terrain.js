@@ -51,7 +51,13 @@ export const tunC = (T, t) => { const [A, f, ph] = T.bend; return A * (Math.sin(
 // грот (05.12, выбор Андрюхи): у озера ход раструбом — у входа в 1.5 раза шире и в 1.45 выше, к 13 м — обычный ход
 export const GROT_W = 0.5, GROT_H = 0.45, GROT_L = 13;
 export const tunFlare = (t) => 1 - smoothstep(0, GROT_L, t);
-export const tunHW = (T, t) => T.hw * (1 + GROT_W * tunFlare(t)) * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
+const rawHW = (T, t) => T.hw * (1 + GROT_W * tunFlare(t)) * (1 + T.wv * tunK(t) * (0.65 * Math.sin(t * 0.13 + T.seed * 3) + 0.35 * fbm(t * 0.07 + T.seed, 2.5, 2)));
+export const tunHW = (T, t) => {
+  const k = t / STEP_W, i = Math.floor(k);
+  if (i < 0 || i >= 4000 || !reliefDone) return rawHW(T, t);
+  const a = T.hwA ||= Float64Array.from({ length: 4001 }, (_, n) => rawHW(T, n * STEP_W));   // гладкая: хватает таблицы
+  return a[i] + (a[i + 1] - a[i]) * (k - i);
+};
 export const tunH = (T, t) => {
   let h = T.H * (1 + GROT_H * tunFlare(t)) * (1 + T.hv * tunK(t) * fbm(t * 0.09 + T.seed * 5, 7.1, 2));
   for (const [tc, hc, rc] of T.chim) h += hc * Math.exp(-(((t - tc) / rc) ** 2));   // провал в потолке: свод уходит высоко вверх
@@ -86,15 +92,34 @@ const tunFront = (T, w) => {
   const a = hA(0), b = hA(-1.5);
   return a < b + 0.6 ? a : b;
 };
+// Две поправки у порога зависят только от места поперёк хода и после сборки рельефа не меняются. Считать их для каждой
+// точки дорого: у входа от озера камера щупает землю тысячи раз за кадр и тратила на телефоне 25 мс. Держим их в таблице
+// с шагом 2 см, между узлами — прямая.
+let reliefDone = false;   // рельеф собран: поправки можно запоминать
+const WIDE = 24, STEP_W = 0.02, WN = WIDE / STEP_W;
+function byWidth(T, key, w, fn) {
+  const k = (w + WIDE / 2) / STEP_W, i = Math.floor(k);
+  if (i < 0 || i >= WN || !reliefDone) return fn(T, w);
+  const a = (T.byW ||= {})[key] ||= new Float64Array(WN + 1).fill(NaN);
+  if (a[i] !== a[i]) a[i] = fn(T, i * STEP_W - WIDE / 2);
+  if (a[i + 1] !== a[i + 1]) a[i + 1] = fn(T, (i + 1) * STEP_W - WIDE / 2);
+  return a[i] + (a[i + 1] - a[i]) * (k - i);
+}
+const sill = (T, w) => tunFront(T, w) - tunBase(T, 0, w);
+const dip = (T, w) => {
+  let d = 0;
+  for (const ts of DIP_T) d = Math.max(d, tunFloor(T, ts, w) - heightAt(T.x + T.dx * ts + T.nx * w, T.z + T.dz * ts + T.nz * w));
+  return d;
+};
 export const tunFloor = (T, t, w) => {
   const b = tunBase(T, t, w);
   if (t >= 4) return b;
-  return b + (tunFront(T, w) - tunBase(T, 0, w)) * (1 - smoothstep(0, 4, Math.max(0, t)));
+  return b + byWidth(T, 'sill', w, sill) * (1 - smoothstep(0, 4, Math.max(0, t)));
 };
 // свод: почти отвесные стены, плоский верх
-export const tunRoof = (T, t, w) => {
+export const tunRoof = (T, t, w, f = tunFloor(T, t, w)) => {
   const u = Math.abs(w - tunC(T, t)), hw = tunHW(T, t);
-  return tunFloor(T, t, w) + tunH(T, t) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.min(1, u / hw), 4)));
+  return f + tunH(T, t) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.min(1, u / hw), 4)));
 };
 // перед входом в туннель (подход от озера): тут большие грибы не растут, чтобы не закрывать арку
 export function nearTunnelMouth(x, z, r = 0) {
@@ -113,12 +138,7 @@ export function nearTunnelMouth(x, z, r = 0) {
 const DIP_T = [0.5, 1, 1.5, 2, 2.5, 3];
 function mouthFloor(T, t, w, f) {
   if (t >= 4.5) return f;
-  let d = 0;
-  for (const ts of DIP_T) {
-    const x = T.x + T.dx * ts + T.nx * w, z = T.z + T.dz * ts + T.nz * w;
-    d = Math.max(d, tunFloor(T, ts, w) - heightAt(x, z));
-  }
-  return f - Math.min(d, 0.45) * smoothstep(0, 1, t) * (1 - smoothstep(2.5, 4.5, t));
+  return f - Math.min(byWidth(T, 'dip', w, dip), 0.45) * smoothstep(0, 1, t) * (1 - smoothstep(2.5, 4.5, t));
 }
 const TUN_PAD = 1.3, TUN_MOUTH = 7;   // физика упирается в стену чуть раньше, чем видна скала (стены неровные, выступы до 1.2 м)
 // Земля под ногами на высоте y: внутри туннеля (в толще скалы, ниже свода) — его пол, иначе — обычный рельеф
@@ -159,7 +179,7 @@ export function terrainAt(x, z, y) {
     // пол хода — как только земля поднимается выше него (раньше — лишь с 0.3 м выше: у подножия стены
     // оставался крутой край высотой 0.3 м, в который герой упирался, как в невидимую стену);
     // где земля в устье ниже пола хода (ямки у порога) — по земле: пол везде непрерывный
-    if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w) - 0.2) return mouthFloor(T, tt, w, f);
+    if (t >= T.t0 && y >= f - 1.5 && y < tunRoof(T, tt, w, f) - 0.2) return mouthFloor(T, tt, w, f);
   }
   // пещера после озера (cave.js): воздух в толще скалы — её пол под ногами
   if (mineSpace && y < -154 && !noCave) { const f = mineSpace(x, z, y); if (f !== null && f < h) return f; }
@@ -1498,6 +1518,7 @@ export function buildTerrain(scene, prepareWater) {
   buildLiftApron(scene, material);
   for (const P of PATCHES) buildPatchMesh(scene, material, P);
   bakeHeightTexture();
+  reliefDone = true;
 }
 
 function buildWaterfallWall(scene, material) {
