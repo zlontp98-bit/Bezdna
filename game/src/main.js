@@ -386,6 +386,7 @@ async function build() {
   expedition = new Expedition({scene:travelers,player,inv,world,base,toast,store,travel,wood});
   wood.logs.layers.enable(VALLEY_LAYER); // брёвна с побегов в роще у луча
   survival = new Survival(inv, world);
+  expedition.open = openValley;
   expedition.onValley = (grove) => {
     if (settleOnce(world, store)) toast('Скалы у луча изменились: дом в горах переставлен на ровное место рядом');
     tag('вещи');
@@ -1373,6 +1374,7 @@ function frame(now) {
   // Даже при открытом меню можно подключать порции уже рассчитанной геометрии.
   const caveT = performance.now(), caveReady = caveTick(waitingForCave ? 5 : 2), caveMs = performance.now() - caveT;
   if (!running) { lag.skip(); if (!starting) titleStage?.draw(now); return; }
+  if (opening) return lag.skip();   // собираем долину под экраном загрузки
   if (probing) return lag.skip();   // идёт проверка видеокарты: игра на паузе
   if (lost) { stopBench('Замер прерван: телефон забрал видеопамять'); return lag.skip(); }   // картинки нет: игра ждёт, а не идёт вслепую
   if (bench) { lag.skip(); return benchFrame(now, frameMs); }
@@ -1628,6 +1630,33 @@ async function onRestored() {
     calmQuality();
   }
   lost = false;
+}
+// ---- первый приход в долину ----
+// Деревья, храм, бочки и шейдеры долины готовились за один кадр: на телефоне игра замирала на 4 секунды.
+// Теперь это делается по частям под экраном загрузки. then — что сделать, когда долина готова
+let opening = false;
+function openValley(then) {
+  if (opening) return true;
+  if (!running || starting || lost) return false;
+  opening = true; input.release();
+  $('loading').classList.remove('hide');
+  (async () => {
+    let n = 0;
+    try {
+      await loadStep(5, 'Готовим долину…');
+      for (const _ of expedition.valleySteps()) await loadStep(Math.min(50, 5 + 6 * ++n), 'Готовим долину…');
+      if (!salvage.view) salvage.prepare();
+      await loadStep(52, 'Готовим долину…');
+      then?.(); expedition.update(0);
+      updateCamera(1 / 60, { lookX: 0, lookY: 0 }); prepareWorld(performance.now(), 0, true, player.pos);
+      await warmUp(55, 'Готовим долину…');
+    } catch (e) { console.warn(e); }
+    hidden = 8; opening = false;   // первые кадры долгие: карта, звери
+    for (let k = 0; hidden > 0 && k < 100; k++) await new Promise((r) => setTimeout(r, 40));
+    hidden = 0;
+    if (!lost && !waitingForHall && !waitingForCave) $('loading').classList.add('hide');
+  })();
+  return true;
 }
 // ---- сервер с ботами ----
 // Начинаем там же, где вышли; в первый раз — у луча, с топором и киркой: внизу камень без кирки не добыть

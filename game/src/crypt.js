@@ -44,6 +44,7 @@ export class Crypt {
   }
   // Пол под точкой: undefined — обычная долина
   space(x, z, y) {
+    const ring = (x - P.C.x) ** 2 + (z - P.C.z) ** 2; if (ring < 178 * 178 || ring > 290 * 290) return undefined;   // землю долины щупают тысячи раз за кадр
     let f = P.cryptFloor(x, z, y);
     const r = hypot(x - W.x, z - W.z);
     if (r < 1.9 && f !== undefined) {

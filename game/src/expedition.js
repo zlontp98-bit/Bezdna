@@ -105,16 +105,18 @@ export class Expedition {
     }
     this.view.visible = false;
   }
-  prepareValley() {
+  prepareValley() { for (const _ of this.valleySteps()); }
+  // То же по частям: на телефоне всё вместе — секунды, поэтому в игре это идёт под экраном загрузки (main.js, openValley)
+  *valleySteps() {
     if (this.stock || !UW.ready) return;
     this.stock = true;
     const grove = (this.grove = groveLayout(UW.CX, UW.CZ, uwGround));
-    registerGrove(grove);
-    this.temple = new Temple(this);
-    this.ruins = new Ruins(this.scene);
-    this.plants = valleyFlora(this);
-    this.thorns = this.plantThorns(grove);
-    this.canopy = buildGroveView(this.scene, grove, this.thorns);
+    registerGrove(grove); yield;
+    this.temple = new Temple(this); yield;
+    this.ruins = new Ruins(this.scene); yield;
+    this.plants = valleyFlora(this); yield;
+    this.thorns = this.plantThorns(grove); yield;
+    this.canopy = buildGroveView(this.scene, grove, this.thorns); yield;
     grove.nodes.forEach((source, index) => {
       this.node(source.pos, source.id, source.count);
       const n = this.nodes.at(-1);
@@ -124,7 +126,7 @@ export class Expedition {
         n.shoot = source;
       }
     });
-    this.nests = valleyNests(this, grove);
+    this.nests = valleyNests(this, grove); yield;
     this.onValley?.(grove);
   }
   // Шипастые арки ставим последними: они обходят храм, деревья, лианы и добычу.
@@ -433,6 +435,7 @@ export class Expedition {
   }
   toGrove() {
     if (!UW.ready) return this.toast('Долина ещё загружается');
+    if (!this.stock && this.open?.(() => this.toGrove())) return;
     this.prepareValley();
     const t = this.grove.trees[0],
       a = t.arms[0].angle - 0.5;
@@ -483,7 +486,8 @@ export class Expedition {
       this.strike(blow);
     }
     this.inside = inRift(p);
-    this.valley = this.atValley();
+    // первый приход: пока долина собирается под экраном загрузки, нас в ней ещё нет
+    this.valley = this.atValley() && (this.stock || !this.open?.());
     if (this.view) this.view.visible = this.inside;
     if (this.player.sail && !this.bubble) this.bubble = makeSail(this.scene);
     if (this.bubble) {
