@@ -90,6 +90,38 @@ export class Station {
     return t === null ? f : f === undefined ? t : max(f, t);
   }
 
+  // ---------- герой не выходит за своды ----------
+  // Можно ли ногам быть в этой точке: 2 — станция, 1 — пещера или ствол, 0 — порода. Выше свода рельеф отвечает
+  // землёй над шахтой, и по стене или с крыши вагона герой вылезал наружу туннеля.
+  free(x, y, z) {
+    if (hypot(x - P.LIFT_ROOM.x, z - P.LIFT_ROOM.z) < 3) return 1;
+    if (y > -216 || y < -257) return this.was ? 0 : 1;                              // из станции туда одним шагом не попасть
+    for (const h of [0.3, 0.05, 0.7]) if (P.roomAt(x, z, y + h)) return 2;
+    const n = P.nearLine(x, z);
+    if (n && abs(n.w) < P.TW + 0.1 && y < P.tunnelRoof(n.w, n.y) - P.HEAD && P.lineFloor(x, z, max(y + 0.3, n.y - 1.5)) !== undefined) return 2;   // крыши вагонов в туннель не проходят
+    for (const g of P.GATES) { const u = (g.x - x) / g.k, h = (y - g.y) / g.k; if (u > -4.5 && u < 5.5 && abs(z - g.z) / g.k < 6.3 && h > -2 && h < 4.5) return 2; }
+    const m = mineFloor(x, z, y + 0.3); return m === null || m === undefined ? 0 : 1;
+  }
+  // После шага героя
+  keep() {
+    const pl = this.player, p = pl.pos, was = this.was, f = this.free(p.x, p.y, p.z);
+    if (f || (was && hypot(p.x - was.x, p.z - was.z) > 3)) { this.was = f === 2 ? (was || new THREE.Vector3()).copy(p) : null; if (f) return; }
+    const last = this.was;
+    if (last) {
+      if (this.free(p.x, last.y, p.z)) p.y = last.y;
+      else if (this.free(last.x, p.y, last.z)) { p.x = last.x; p.z = last.z; }
+      else p.copy(last);
+      pl.vel.y = min(0, pl.vel.y); last.copy(p);
+      if (pl.mantle) { pl.mantle = null; pl.mantleCd = 0.5; }
+      return;
+    }
+    // вошёл в игру или вернулся уже снаружи: ставим на пути под собой
+    const n = P.nearLine(p.x, p.z); if (!n || p.y < n.y - 3 || p.y > n.y + 14) return;
+    const q = P.railAt(P.clamp(n.s, P.GATE_W.s + 6, P.GATE_E.s - 6)), w = P.clamp(n.w, -3, 3);
+    p.set(q.p[0] - q.d[2] * w, q.p[1] + 0.1, q.p[2] + q.d[0] * w);
+    pl.vel.set(0, 0, 0); pl.climbing = false; pl.face = pl.mantle = null; pl.fallTop = p.y; pl.viewPos.copy(p); pl.safe.copy(p); pl.free.copy(p);
+  }
+
   // ---------- до шага героя ----------
   before(dt, inp) {
     const p = this.player.pos, tr = this.train, hold = this.player.climbing;

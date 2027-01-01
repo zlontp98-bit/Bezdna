@@ -158,6 +158,7 @@ export class Lift {
   // Место возврата после срыва не должно остаться посреди ствола.
   after() {
     if (this.riding) this.player.safe.set(P.X, this.stopY(this.goal), P.Z);
+    this.station.keep();
   }
   send(goal, ride) {
     if (this.moving || goal === this.state.stop) return;

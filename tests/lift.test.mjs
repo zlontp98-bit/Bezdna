@@ -81,3 +81,22 @@ test('Сундуки и кувшины стоят на полу станции, 
   assert.equal(new Set(all.map((b) => b.key)).size, all.length);
   for (const b of all) if (!b.car && !/^l\d/.test(b.key)) { const [x, y, z] = b.at, f = P.stationFloor(x, z, y + 0.2); assert.ok(f !== undefined && Math.abs(f - y) < 0.4, `${b.key}: ${f}`); }
 });
+
+test('герой не выходит за своды станции: ни по стене, ни с крыши вагона', async () => {
+  globalThis.location ??= { search: '' };
+  const { Station } = await import('../game/src/station.js');
+  const v = (x, y, z) => ({ x, y, z, set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; }, copy(q) { return this.set(q.x, q.y, q.z); } });
+  const pl = { pos: v(0, 0, 0), vel: v(0, 0, 0), viewPos: v(0, 0, 0), safe: v(0, 0, 0), free: v(0, 0, 0) };
+  const st = { player: pl, was: null, free: Station.prototype.free, keep: Station.prototype.keep };
+  for (const s of [90, 250, 520, 640]) {
+    const q = P.railAt(s).p; st.was = null;
+    pl.pos.set(q[0], q[1] + 0.2, q[2]); st.keep();
+    assert.equal(st.free(pl.pos.x, pl.pos.y, pl.pos.z), 2, `путь на ${s} м свободен`);
+    for (let i = 0; i < 400; i++) { pl.pos.y += 0.05; st.keep(); }                // лезет вверх
+    assert.ok(pl.pos.y < q[1] + 4.4, `на ${s} м вылез на ${pl.pos.y - q[1]}`);
+    pl.pos.y = 0.75; st.keep();                                                   // выкинуло на поверхность
+    assert.ok(pl.pos.y < q[1] + 4.4);
+    st.was = null; pl.pos.set(q[0], Math.min(-216.5, q[1] + 9), q[2]); st.keep();                     // вошёл в игру уже снаружи
+    assert.equal(st.free(pl.pos.x, pl.pos.y, pl.pos.z), 2);
+  }
+});

@@ -79,6 +79,7 @@ export function nearLine(x, z) {
 export const TW = 3.75;                                                          // туннель: сколько можно отойти от оси вбок
 export const tunnelFloor = (w, y) => y - BED + 0.21 * max(0, abs(w) - 2.4) ** 1.6;
 export const tunnelRoof = (w, y) => y + 1.6 + 4.7 * sqrt(max(0, 1 - (w / 4.1) ** 2));
+export const HEAD = 2;                                                            // ноги героя не ближе к верху туннеля
 const hallRoof = (lx) => { const c = min(1, abs(lx + 0.4) / 13.4) ** 1.25; return Y0 - 2.3 + 15.5 * (1 - c * c) ** 0.36; };
 const vault = (d, r, h) => 1.3 + (h - 1.3) * sqrt(max(0, 1 - (d / r) ** 2));     // свод круглого хода над его полом
 // ---------- шахта ----------
@@ -148,6 +149,8 @@ export function stationFloor(x, z, y) {
   const f = x > 105 && z > -80 && z < 3 ? roomFloor(x, z, y) : undefined;
   return f !== undefined ? f : lineFloor(x, z, y);
 }
+// Залы без туннеля: там над поездом высоко, и на крышах вагонов стоять можно
+export const roomAt = (x, z, y) => x > 105 && z > -80 && z < 3 && roomFloor(x, z, y) !== undefined;
 export const inStation = (x, z, y) => stationFloor(x, z, y) !== undefined;
 // Стенку пещеры в проёмах ворот не рисуем (cave.js): там начинаются ходы станции
 export const GATES = [GATE_W, GATE_E].map((g) => ({ ...g, y: nearLine(g.x, g.z).y - 0.21, k: 0.95 }));   // наружу обе смотрят на −x
