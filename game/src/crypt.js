@@ -29,7 +29,7 @@ export class Crypt {
     for (const q of part.places) {
       const g = new THREE.Group(), c = cos(q.a), s = sin(q.a), spec = part.lamps.filter((l) => l.k > 1).slice(0, 6).map((l) => ({ ...l, p: [q.x + l.p[0] * c + l.p[2] * s, q.y + l.p[1], q.z + l.p[2] * c - l.p[0] * s] }));
       const mat = paint({ ...part.look, y0: q.y, spec });
-      for (const m of model.children) { const o = m.clone(); if (m.material === model.userData.mat) o.material = mat; g.add(o); }
+      for (const m of model.children) { const o = m.clone(); if (m.material === model.paint) o.material = mat; g.add(o); }
       g.position.set(q.x, q.y, q.z); g.rotation.y = q.a; g.visible = false; this.root.add(this.layers(g)); this.items.push({ g, ...q, id: part.id });
     }
   }
