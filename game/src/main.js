@@ -51,6 +51,7 @@ import { ruinSites } from './ruins-plan.js';
 import { inRift } from './minegen/rift.js';
 import { Lift } from './lift.js';
 import * as LIFT from './lift-plan.js';
+import * as CRYPT from './crypt-plan.js';
 import { UW, BEAM_R, inBeam, uwSpace, uwGround, lakeLevel, uwTick, uwInside, UW_FALL_Y, VALLEY_LAYER, valleyGrassMap } from './underworld.js';
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
@@ -414,6 +415,7 @@ async function build() {
   tag('вещи');
   // «Подъёмник»: луг, станция −240 м, Долина луча (lift.js)
   lift = new Lift({ scene, player, inv, world, survival, campView, expedition, vitals, deep, toast });
+  gameMap.train = lift.station.train;
   tag('подъёмник');
   // арбалет: прицел на экране, болты летят вместе с подвижными объектами (crossbow.js)
   const crossEl = $('cross');
@@ -671,7 +673,7 @@ function tossItem(item) {
 function die() {
   input.setCrouch(false); input.release();
   const drop = restSpot();
-  const area = inRift(drop) ? 'Каменный разлом' : LIFT.stationFloor(drop.x, drop.z, drop.y + 0.3) !== undefined ? 'Станция' : uwInside(drop.x,drop.z,drop.y) ? 'Долина луча' :
+  const area = inRift(drop) ? 'Каменный разлом' : LIFT.stationFloor(drop.x, drop.z, drop.y + 0.3) !== undefined ? 'Станция' : CRYPT.inCrypt(drop.x, drop.z, drop.y + 0.3) ? 'Данж у луча' : uwInside(drop.x,drop.z,drop.y) ? 'Долина луча' :
     drop.y < -175 ? 'Глубины' : drop.y < -15 ? 'Шахта' : 'Верхнее плато';
   survival.die(drop,area,yaw);
   campView.sync();
@@ -1257,6 +1259,7 @@ function benchView(pose, now) {
   prepareWorld(now, 0, true, camera.position);
   // обычно дальность деревьев-великанов и гнёзд считается от героя: в замере — от камеры, иначе цифры зависели бы от того, где он стоит
   if (expedition.valley) { expedition.canopy?.updateRange(camera.position); expedition.nests?.(camera.position, true, Date.now()); }
+  starter.near(camera.position);
   lift.draw(0, camera.position);
   renderer.info.reset(); camera.updateMatrixWorld();
 }
@@ -1297,14 +1300,18 @@ $('benchClose').addEventListener('click', () => $('benchDialog').close());
 addEventListener('visibilitychange', () => { if (document.hidden) stopBench('Замер прерван: игру свернули'); });
 // Мир без рук: из каждой пачки деревьев и камней — только те, что попадают в кадр
 let packs = null;
-// Со станции остального мира не видно: кругом скала. Пещеру рисуем, только когда рядом ворота
+// Из метро и из пещер у его ворот мира наверху не видно: кругом скала. Пещеру рисуем, только когда рядом ворота
 const FAR_PARTS = new Set(['горы и провал', 'лес и камни', 'лагерь', 'вода и небо', 'трава', 'украшения', 'деревья и камни долины', 'звери и пауки']), hid = [];
 function drawScene() {
   const st = lift?.station;
-  if (st?.rooms) for (const o of scene.children) {
+  if (st?.rooms || (st?.byGate && camera.position.y < -200)) for (const o of scene.children) {
     const part = o.userData.part;
     if (o.visible && (FAR_PARTS.has(part) || (part === 'пещера' && !st.byGate))) { o.visible = false; hid.push(o); }
   }
+  // В данже у луча — то же самое: долина за скалой
+  const deep = lift?.crypt.inside, hide = (o) => { if (o.visible) { o.visible = false; hid.push(o); } };
+  if (deep) for (const o of scene.children) if (FAR_PARTS.has(o.userData.part) || o.userData.part === 'пещера' || o.name === 'underworld' || (o.layers.mask === 1 << VALLEY_LAYER && o !== lift.crypt.root)) hide(o);
+  if (deep || st?.rooms) for (const o of travelers.children) if (o.name === 'гнёзда' || o.name === 'Роща у луча' || o.userData.part === 'храм') hide(o);
   (packs ||= new InstanceCull(scene)).before(camera);
   renderer.render(scene, camera);
   packs.after();
@@ -1394,15 +1401,15 @@ function frame(now) {
     const [along, side] = tunLocal(t,p.x,p.z);
     return along > 1 && along < 12 && Math.abs(side) < t.hw * 1.6;
   });
-  const hall = !wait && !creative.on && !lift.station.done && lift.station.here;   // вошли туда, где станция ещё не вылеплена
-  if (hall) lift.station.start();
+  const part = !creative.on && [lift.station, lift.crypt].find((q) => !q.done && q.here), hall = !wait && !!part;   // вошли туда, где станция ещё не вылеплена
+  if (hall) part.start();
   if (hall !== waitingForHall || wait !== waitingForCave) {
     waitingForCave = wait; waitingForHall = hall;
     $('loading').classList.toggle('hide', !wait && !hall);
-    if (wait || hall) $('loadText').textContent = hall ? 'Готовим станцию…' : 'Готовим проход…';
+    if (wait || hall) $('loadText').textContent = hall ? (part === lift.crypt ? 'Готовим комнаты…' : 'Готовим станцию…') : 'Готовим проход…';
   }
   if (wait || hall) {
-    const pct = Math.floor((hall ? lift.station.progress : caveProgress())*100)+'%';
+    const pct = Math.floor((hall ? part.progress : caveProgress())*100)+'%';
     setText('loadPct',pct); setCss('loadFill','width',pct);
     return lag.skip();
   }

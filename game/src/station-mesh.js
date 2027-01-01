@@ -1,6 +1,7 @@
 // Картинка станции: краска, сияние фонарей и готовые куски из воркера. Что строить — station-build.js.
 import * as THREE from '../vendor/three.min.js';
-import { build } from './station-build.js';
+import { build as station } from './station-build.js';
+import { build as crypt } from './crypt-build.js';
 
 const V3 = THREE.Vector3;
 // общее для всех кусков: луч фонаря поезда (место и сила, направление)
@@ -77,7 +78,7 @@ export function piece(part) {
   const g = new THREE.Group(), spec = part.lamps.filter((q) => q.k > 1).slice(0, 6), mat = paint({ ...part.look, spec });
   for (const m of part.meshes) g.add(new THREE.Mesh(geometry(m), mat));
   if (part.glows.length) g.add(halos(part.glows));
-  g.userData.mat = mat; return g;
+  g.paint = mat; return g;   // не в userData: clone() гонит userData через JSON вместе с текстурой, это секунды на каждую копию
 }
 // Крошечные образцы каждого шейдера: стоят спрятанными, чтобы первый рисунок прошёл под экраном загрузки (first-draw.js)
 export function samples() {
@@ -86,11 +87,11 @@ export function samples() {
   g.visible = false; return g;
 }
 // Лепим в воркере; старый WebView без модульных воркеров — здесь же, по куску за раз
-export function make(onPart, onDone) {
+export function make(onPart, onDone, what = 'station') {
   let worker, got = 0, timer;
   const local = (why) => {
     clearTimeout(timer); worker?.terminate(); worker = null; console.warn('Станция строится без воркера', why);
-    const it = build(); for (let i = 0; i < got; i++) it.next();
+    const it = (what === 'crypt' ? crypt : station)(); for (let i = 0; i < got; i++) it.next();
     const step = () => { const r = it.next(); if (r.done) return onDone(); onPart(r.value); setTimeout(step, 30); }; step();
   };
   const watch = () => { clearTimeout(timer); timer = setTimeout(() => local('нет ответа'), 45000); };
@@ -98,6 +99,6 @@ export function make(onPart, onDone) {
     worker = new Worker(new URL('./station-worker.js', import.meta.url), { type: 'module' });
     worker.onerror = worker.onmessageerror = (e) => { if (worker) local(e.message); };
     worker.onmessage = ({ data }) => { if (!worker) return; if (data) { got++; watch(); onPart(data); } else { clearTimeout(timer); worker.terminate(); worker = null; onDone(); } };
-    worker.postMessage(0); watch();
+    worker.postMessage(what); watch();
   } catch (e) { local(e.message); }
 }

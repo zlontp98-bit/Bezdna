@@ -126,6 +126,7 @@ export function valleyNests(exp, grove) {
   const make = (geo, n) => {
     const mesh = new THREE.InstancedMesh(geo, propMaterial(), n);
     mesh.frustumCulled = mesh.visible = false;
+    mesh.name = 'гнёзда';   // из-под земли их не рисуем (main.js, drawScene)
     exp.scene.add(mesh);
     return mesh;
   };

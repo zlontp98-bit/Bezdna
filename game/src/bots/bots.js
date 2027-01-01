@@ -40,6 +40,7 @@ import { Diary } from './diary.js';
 import { deepPath, deepKey } from './deepnav.js';
 import * as LIFT from '../lift-plan.js';
 import { ROUTES } from './routes.js';
+import { MOUTHS, inCrypt, UP as UPPER } from '../crypt-plan.js';
 import { PLANS, STAGES, layout, entry, houseSteps, stepCost, stepDone, findPiece } from './house.js';
 
 const DT = 1 / 30;
@@ -524,6 +525,9 @@ export class Bots {
       const q = this.outside(b.av.pos);
       yield* this.unseen(b, 20);
       if (q && b.hp > 0 && this.roof(b)) this.place(b, ...q);
+    } else if (inCrypt(b.av.pos.x, b.av.pos.z, b.av.pos.y + 0.3)) {   // под землёй: к ближнему выходу, а если не дошёл — когда не видят
+      const m = this.cryptDoor(b.av.pos), to = this.byDoor(m);
+      if (!(yield* this.deepGo(b, to, 1.6)) && b.hp > 0) { yield* this.unseen(b, 20); if (b.hp > 0) this.place(b, ...to); }
     } else if (inTemple(b.av.pos)) yield* this.halls(b, [GATE[0], uwGround(...GATE), GATE[1]]);
   }
   // Ближайшая земля рядом с домом, где стоит точка p
@@ -1020,6 +1024,7 @@ export class Bots {
   // ---------- бочки, ящики, уровни ----------
   barrelReady(i) { const s = this.world.auth.salvage.sites[i]; return !s || !!s.left || this.world.now() >= (s.ready || 0); }
   *scavenge(b) {
+    if (this.lift && this.rnd() < 0.3) return yield* this.crypt(b);
     const p = b.av.pos, me = this.player.pos, now = this.world.now();
     let best = null, bd = 1e9;
     for (const t of this.barrels) {
@@ -1045,6 +1050,19 @@ export class Bots {
       b.looted = (b.looted || 0) + 1;
       yield* this.wait(0.8);
     } finally { this.taken.delete(id); }
+  }
+  // Данж у луча: три нижних входа. До порога — по долине, внутри — по комнатам верхнего яруса у самого входа
+  cryptDoor(p) { return MOUTHS.filter((m) => !m.top).sort((a, b) => dist(a, p) - dist(b, p))[0]; }
+  byDoor(m) { const x = m.x - m.fx * 3, z = m.z - m.fz * 3; return [x, uwGround(x, z) ?? m.y, z]; }
+  *crypt(b) {
+    const m = this.cryptDoor(b.av.pos), door = this.byDoor(m);
+    b.doing = 'идёт в данж у луча';
+    if (!(yield* this.go(b, door[0], door[2], 2, door[1])) || b.hp <= 0) return;
+    const all = this.lift.boxes.filter((t) => t.crypt && Math.abs(t.y - UPPER) < 1 && dist(t, { x: m.x, z: m.z }) < 75).sort((p, q) => dist(p, m) - dist(q, m)).slice(0, 7);
+    yield* this.lootBoxes(b, all.map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 3).map((q) => q[1]));
+    if (b.hp <= 0) return;
+    b.doing = 'выходит из данжа';
+    if (inCrypt(b.av.pos.x, b.av.pos.z, b.av.pos.y + 0.3)) yield* this.exit(b);
   }
   // Поход на другие уровни: пешком через пещеры до колодца, станции или озера и обратно.
   // На луг у лагеря — со станции по тросу подъёмника, вниз — по камням шахты к озеру
@@ -1138,10 +1156,15 @@ export class Bots {
   }
   // Станция: ящики и бочки
   *lootStation(b) {
+    // за один заход — до пяти мест в залах у подъёмника: остальное достанется игроку и другим. Вагон не трогает: он может уехать
+    const all = (this.lift?.boxes || []).filter((t) => !t.car && Math.hypot(t.x - LIFT.X, t.z - LIFT.Z) < 85).map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 5).map((q) => q[1]);
+    yield* this.lootBoxes(b, all.sort((p, q) => p.y - q.y));
+    yield* this.deepGo(b, ROUTES['station>mouth'][0], 2);
+  }
+  // Обойти сундуки и кувшины по списку
+  *lootBoxes(b, all) {
     const now = this.world.now();
-    // за один заход — до пяти мест: остальное достанется игроку и другим. Вагон не трогает: он может уехать
-    const all = (this.lift?.boxes || []).filter((t) => !t.car).map((t) => [this.rnd(), t]).sort((p, q) => p[0] - q[0]).slice(0, 5).map((q) => q[1]);
-    for (const t of all.sort((p, q) => p.y - q.y)) {
+    for (const t of all) {
       if (b.hp <= 0) return;
       const spot = { x: t.x, y: t.y, z: t.z };
       if (this.lift.state.loot[t.key]?.until > now || this.taken.has(t.key) || (dist(t, this.player.pos) < POLITE && Math.abs(this.player.pos.y - t.y) < 6)) continue;
@@ -1156,7 +1179,6 @@ export class Bots {
         if (got) b.looted = (b.looted || 0) + 1;
       } finally { this.taken.delete(t.key); }
     }
-    yield* this.deepGo(b, ROUTES['station>mouth'][0], 2);
   }
   // Луг у лагеря: нарубить дров, разбить камень, осмотреться
   *surface(b) {

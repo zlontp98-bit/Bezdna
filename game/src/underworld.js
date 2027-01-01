@@ -15,6 +15,7 @@ import { VALLEY, LAKE, lakeD, lakeFloor } from './valley-plan.js';
 import { lakeStones, lakePlants, lakeWater } from './valley-lake.js';
 import * as THREE from '../vendor/three.min.js';
 import * as LIFT from './lift-plan.js';
+import { MOUTHS, atMouth, inMouth } from './crypt-plan.js';
 import { fbm as fbm2 } from './noise.js';
 import { rng } from './minegen/fused.js';
 import { mat, U, LITE, VALLEY_EXT } from './shaders.js';
@@ -543,6 +544,24 @@ const holeDist = (i, j) => {
   const u = LIFT.X - UW.CX + EXT - i * GC, v = LIFT.Z - UW.CZ + EXT - j * GC;
   return Math.hypot(Math.max(-u, u - GC, 0), Math.max(-v, v - GC, 0));
 };
+// Входы данжа (crypt-plan.js): клетки пола, которые они задевают, режем мельче и вынутое не рисуем
+const FINE = 10, mouths = new Set();
+function findMouths() {
+  mouths.clear();
+  for (const m of MOUTHS) for (let u = 0; u < 12; u += 0.5) for (let w = -2.5; w <= 2.5; w += 0.5) {
+    const x = m.x + m.fx * u - m.fz * w - UW.CX, z = m.z + m.fz * u + m.fx * w - UW.CZ, q = atMouth(x + UW.CX, z + UW.CZ);
+    if (q && inMouth(q, UW.Y0 + gridH(FL, x, z))) mouths.add(Math.floor((z + EXT) / GC) * GN + Math.floor((x + EXT) / GC));
+  }
+}
+function mouthPatch(grid) {
+  const { position: P, normal: N, color: K } = grid.attributes, out = { position: [], normal: [], color: [] };
+  const at = (c, fx, fz, A) => { const b = c + 1, e = c + GN, d = e + 1; return [0, 1, 2].map((k) => { const v = (i) => A.array[i * 3 + k]; return fx > fz ? v(c) + (v(b) - v(c)) * fx + (v(d) - v(b)) * fz : v(c) + (v(e) - v(c)) * fz + (v(d) - v(e)) * fx; }); };
+  for (const c of mouths) for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) {
+    const mid = at(c, (i + 0.5) / FINE, (j + 0.5) / FINE, P), q = atMouth(mid[0], mid[2]); if (q && inMouth(q, mid[1])) continue;
+    for (const [a, b] of [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]]) for (const [n, A] of [['position', P], ['normal', N], ['color', K]]) out[n].push(...at(c, (i + a) / FINE, (j + b) / FINE, A));
+  }
+  const g = new THREE.BufferGeometry(); for (const n in out) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(out[n]), 3)); return g;
+}
 function gridGeo(A, down, trim) {
   const pos = new Float32Array(GN * GN * 3), col = new Float32Array(GN * GN * 3), idx = [];
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i; pos[k * 3] = -EXT + i * GC; pos[k * 3 + 1] = A[k]; pos[k * 3 + 2] = -EXT + j * GC; }
@@ -554,6 +573,7 @@ function gridGeo(A, down, trim) {
     if (trim && A[a] >= CE[a] - 1.2 && A[b] >= CE[b] - 1.2 && A[c] >= CE[c] - 1.2 && A[d] >= CE[d] - 1.2) continue;
     // ствол «Подъёмника» выходит сквозь свод: край дыры закрывает каменный воротник (lift-view.js)
     if (down && holeDist(i, j) < LIFT.RS) continue;
+    if (!down && mouths.has(j * GN + i)) continue;   // здесь вход в данж: клетку нарисует mouthPatch
     if (down) idx.push(a, b, d, a, d, c); else idx.push(a, d, b, a, c, d);
   }
   const g = new THREE.BufferGeometry();
@@ -651,7 +671,8 @@ export function generateUnderworld(seed = 808) {
       pack(kind, weld(tile));
     }
   }
-  packGrid('floor', gridGeo(FL, false, true));
+  findMouths();
+  { const grid = gridGeo(FL, false, true); packGrid('floor', grid); if (mouths.size) pack('floor', weld(mouthPatch(grid))); }
   packGrid('ceil', gridGeo(CE, true, false));
   // плиты гор: одна сетка (в мир), их верх — в карту столкновений
   let n = 0; for (const g of P.geos) n += g.attributes.position.count;
@@ -904,3 +925,5 @@ export function uwWalk(x, z) {
   const u = x - UW.CX, v = z - UW.CZ, f = gridH(FL, u, v) ?? -200;
   return UW.Y0 + onRocks(u, v, f, f);
 }
+// Земля долины без камней на ней (мир)
+export const uwFloor = (x, z) => { const h = UW.ready ? gridH(FL, x - UW.CX, z - UW.CZ) : null; return h === null ? null : UW.Y0 + h; };

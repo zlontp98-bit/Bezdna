@@ -678,6 +678,8 @@ export class Starter {
   }
 
   // ---------- кадр ----------
+  // Останки дальше ста метров не рисуем
+  near(p) { for (const r of this.rems) r.root.visible = Math.hypot(p.x - r.x, p.y - r.y, p.z - r.z) < 100; }
   update(dt, camera, want) {
     if (!this.ready) return;
     this.placeRemains();
@@ -685,8 +687,8 @@ export class Starter {
     // У деталей рюкзаков отключён frustumCulled. Отсекаем всю группу
     // за пределами видимости, особенно при переходе в боковой зал.
     const now = Date.now();
+    this.near(p);
     for (const r of this.rems) {
-      r.root.visible = Math.hypot(p.x-r.x, p.y-r.y, p.z-r.z) < 100;
       if (r.root.visible && r.opened) this.refreshPack(r, now);
     }
     // ближайший рюкзак
