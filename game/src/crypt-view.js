@@ -14,9 +14,10 @@ const floorTint = (x, y, z) => { const d = 0.8 + 0.2 * n3(x * 0.8, 3, z * 0.8), 
 function shell(r, rad, h, doors, { warm = 0, lobes = 8, floor = true, oculus = 0, nu = 46 } = {}) {
   const k = r.k, pr = (v) => { const t = v * 1.35; if (t < 0.35) return [1, t / 0.35 * 2]; const a = (t - 0.35) * PI / 2; return [cos(a) ** 0.83, 2 + (h - 2) * sin(a) ** 0.95]; };
   // высота проёма по v: стена до 2 м занимает v < 0.26
-  const hv = 0.35 / 1.35 / 2, holes = doors.flatMap((d) => { const u = ((d / TAU) % 1 + 1) % 1; return [u, u < 0.1 ? u + 1 : u > 0.9 ? u - 1 : null].filter((q) => q !== null).map((q) => ({ u: q, v: 1.5 * hv, ru: 1.98 / rad / TAU, rv: 1.85 * hv })); });
+  const hv = 0.35 / 1.35 / 2, holes = doors.flatMap((d) => { const u = ((d / TAU) % 1 + 1) % 1; return [u, u < 0.1 ? u + 1 : u > 0.9 ? u - 1 : null].filter((q) => q !== null).map((q) => ({ u: q, v: 1.5 * hv, ru: 2.1 / rad / TAU, rv: 2 * hv })); });
   k.surf((u, v) => { const a = u * TAU, [q, y] = pr(v * (1 - oculus)), near = min(9, ...doors.map((d) => abs(Math.atan2(sin(a - d), cos(a - d))))), b = ss(0.24, 0.42, near), w = rad * (1 + 0.035 * cos(a * lobes) * b * (y < 3 ? 1 : 0.5)) * q * (1 + 0.03 * b * n3(cos(a) * 3, y * 0.6, sin(a) * 3)); return [cos(a) * w, y, sin(a) * w]; }, nu, 15, L.rock, wallTint(h, warm), { su: round(rad * 2), sv: 3, holes });
-  if (floor) k.surf((u, v) => { const a = -u * TAU, w = rad * 1.02 * v; return [cos(a) * w, 0.02 + 0.03 * n3(cos(a) * w, 1, sin(a) * w) * (v < 0.9 ? 1 : 0), sin(a) * w]; }, 30, 7, L.flag, floorTint, { su: 9, sv: 2.6, spec: 0.25, flip: true });
+  const off = (a) => doors.every((d) => abs(Math.atan2(sin(a - d), cos(a - d))) > 0.2);   // у дверей стена ровная, там уже лежит пол хода
+  if (floor) k.surf((u, v) => { const a = -u * TAU, w = rad * (v < 0.99 ? 1.02 * v : off(a) ? 1.085 : 1.02); return [cos(a) * w, 0.02 + 0.03 * n3(cos(a) * w, 1, sin(a) * w) * (v < 0.9 ? 1 : 0), sin(a) * w]; }, 30, 7, L.flag, floorTint, { su: 9, sv: 2.6, spec: 0.25, flip: true });
 }
 // пол «плиткой»: та же укладка, но ровно — поверх круга
 const paving = (r, x0, x1, z0, z1, tint = 0xd6dde6) => r.k.surf((u, v) => [mix(x0, x1, u), 0.045, mix(z1, z0, v)], 4, 4, L.flag, tint, { su: (x1 - x0) / 2.6, sv: (z1 - z0) / 2.6, spec: 0.3 });
@@ -99,9 +100,9 @@ const roots1 = (r, s, z) => r.k.limb([[s * 0.5, 3.5, z - 1], [s * 1.5, 2.6, z - 
 export function turret(H) {
   const r = new Den(1.6), k = r.k, { r0, r1, land } = P.HELIX, rad = P.HELIX.wall, top = H.h, Y = (y) => y - H.levels[0], lv = H.levels.map(Y), turns = H.turns.reduce((a, b) => a + b, 0), m = 2;
   const nv = round(top / 1.15), flat = top - 3.5, sec = (v) => { const y = v * top; return [y < flat ? 1 : cos((y - flat) / 3.5 * PI / 2) ** 0.6, y]; };
-  const holes = lv.flatMap((y) => [0, 1].map((u) => ({ u, v: (y + 1.5) / top, ru: 1.98 / rad / TAU, rv: 1.9 / top })));
+  const holes = lv.flatMap((y) => [0, 1].map((u) => ({ u, v: (y + 1.5) / top, ru: 2.1 / rad / TAU, rv: 2 / top })));
   k.surf((u, v) => { const a = u * TAU, [q, y] = sec(v), b = ss(0.26, 0.5, abs(Math.atan2(sin(a), cos(a)))), w = rad * q * (1 + 0.02 * b * cos(a * 9) + 0.03 * b * n3(cos(a) * 3, y * 0.4, sin(a) * 3)); return [cos(a) * w, y, sin(a) * w]; }, 44, nv, L.rock, (x, y, z, n) => wallTint(11)(x, ((y % 9.6) + 9.6) % 9.6, z, n), { su: 14, sv: top / 2.6, holes });
-  k.surf((u, v) => { const a = -u * TAU, w = rad * 1.02 * v; return [cos(a) * w, 0.02, sin(a) * w]; }, 30, 7, L.flag, floorTint, { su: 9, sv: 2.6, spec: 0.25, flip: true });
+  k.surf((u, v) => { const a = -u * TAU, w = rad * (v > 0.99 && abs(Math.atan2(sin(a), cos(a))) > 0.2 ? 1.07 : 1.02 * v); return [cos(a) * w, 0.02, sin(a) * w]; }, 30, 7, L.flag, floorTint, { su: 9, sv: 2.6, spec: 0.25, flip: true });
   for (const y of lv) portal(r, [rad - 0.35, y, 0], -PI / 2, 1.9, LAMP, 0.5, 0.3);
   // ступени и испод
   H.turns.forEach((T, s) => {
@@ -144,8 +145,8 @@ export function mouth(m) {
   k.tube(Array.from({ length: 21 }, (_, i) => { const q = sec(-0.5 + i / 20 * (PI + 1), 0.02); return [q[0], q[1], Z0 - 0.42]; }), 0.06, L.gold, GOLD, { rad: 6, n: 30, spec: 0.7 });
   r.eye([0, P.MH + 0.75, Z0 - 0.35], PI, 0.62, 0.65, AQUA, 1.6); for (const s of [-1, 1]) { k.limb([[s * 1.1, P.MH + 1.1, Z0 + 0.1], [s * 2, P.MH + 1.9, Z0 - 0.4], [s * 2.9, P.MH + 2, Z0 - 0.9], [s * 3.3, P.MH + 1.5, Z0 - 1.3]], [0.36, 0.05], L.bone, 0xe6e2d6, { rad: 8, n: 10 }); column(r, s * 3.5, Z0 - 1.2, 3.2, s, s > 0 ? 1.9 : 0); rock(r, s * 3.3, 0.4, Z0 + 0.9, 1, s + 3); rock(r, s * 3, 3.2, Z0 + 1.6, 1.1, s + 8); k.limb([[s * 2.6, 6.2, 3], [s * 2.9, 4, Z0 + 0.2], [s * 2.5, 1.6, Z0 - 0.5], [s * 3, -0.2, Z0 - 1.5]], [0.3, 0.12], L.bark, mossy([0.66, 0.6, 0.62], 1), { rad: 8, bump: 0.2, seed: s }); r.vines(s * 1.5, 3.6, Z0 - 0.5, 1.6, 4 + s, AQUA); r.egg(s * 1.35, 2.7, Z0 + 1.6, 0.5, 0.26, AMB, 1.7, 8); }
   // порог, пол и ступени
-  k.surf((u, v) => [mix(-2.4, 2.4, u), 0.02 - 0.35 * ss(0.14, 0, v), mix(Z0 - 1.6, m.top ? Z1 : m.s0 + 0.05, v)], 5, 8, L.flag, mossy([0.84, 0.88, 0.94], 0.5), { su: 2, sv: 4, flip: true });
-  if (!m.top) { const N = round((m.y - P.UP) / 0.3), d = (m.s1 - m.s0) / N, h = (m.y - P.UP) / N; for (let i = 0; i < N; i++) { const z = m.s0 + (i + 1) * d, y = -(i + 1) * h; k.box([0, y - 0.15, z + d / 2], [4, 0.3, d + 0.04], L.flag, i % 2 ? 0xd2dbe6 : 0xaab6c8, { s: 1.4, skip: 'xXyZ' }); } k.quad([-2, P.UP - m.y + 0.01, Z1], [4, 0, 0], [0, 0, -(Z1 - m.s1)], L.flag, 0xaab6c8, { s: 2 }); }
+  k.surf((u, v) => [mix(-2.4, 2.4, u), 0.02 - 0.35 * ss(0.14, 0, v) - (!m.top && v > 0.99 ? 0.04 : 0), mix(Z0 - 1.6, m.top ? Z1 : m.s0 + 0.05, v)], 5, 8, L.flag, mossy([0.84, 0.88, 0.94], 0.5), { su: 2, sv: 4, flip: true });
+  if (!m.top) { const N = round((m.y - P.UP) / 0.3), d = (m.s1 - m.s0) / N, h = (m.y - P.UP) / N; for (let i = -1; i < N; i++) { const z = m.s0 + (i + 1) * d, y = -(i + 1) * h; k.box([0, y - 0.18, z + d / 2], [4, 0.36, d + 0.04], L.flag, i % 2 ? 0xd2dbe6 : 0xaab6c8, { s: 1.4, skip: 'xXyz' }); } k.quad([-2, P.UP - m.y + 0.01, Z1], [4, 0, 0], [0, 0, -(Z1 - m.s1)], L.flag, 0xaab6c8, { s: 2 }); }
   for (let z = 4.2, i = 0; z < Z1 - 2; z += 4.2, i++) { const s = i % 2 ? 1 : -1; r.egg(s * 1.5, top(z) + 2.75, z, 0.45, 0.22, i % 3 === 1 ? AQUA : AMB, 1.6, 8); r.shroom(-s * 1.75, P.stairY(m, z + 1) - m.y, z + 1, 0.5, 0.28, i % 2 ? MAG : AQUA, 0.5); k.limb(Array.from({ length: 11 }, (_, j) => { const q = sec(-0.7 + j / 10 * (PI + 1.4)); return [q[0] * 0.98, top(z + 2) + q[1] * 0.99, z + 2]; }), () => 0.16, L.bone, PALE, { rad: 6, n: 18, bump: 0.1 }); }
   r.light([0, 2.4, Z0 - 2.5], BLUE, 1.5, 10, 0);
   return r;

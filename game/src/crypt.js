@@ -105,14 +105,14 @@ export class Crypt {
     if (!this.begun && UW.ready) this.start();
     this.shown = true;
     const { k, r } = P.spotAt(c.x, c.z), q = P.atMouth(c.x, c.z), inWell = hypot(c.x - W.x, c.z - W.z) < 7.2 && c.y < P.TOP + 7, end = P.TURRETS.slice(0, 2).some((H) => hypot(c.x - H.x, c.z - H.z) < 7.2) && c.y < P.UP + 6.5;
-    const mouth = q && q.u > 0.5 && abs(q.w) < 2.4 && c.y < P.mouthTop(q.m, q.u) + 4 ? q.m : null, rooms = !mouth && !inWell && c.y < P.UP + 6.6 && r > P.R - 7.5 && r < W.r, under = rooms || inWell || end || !!mouth, f = c.y > P.UP - 0.6 ? 1 : 0, two = end || inWell;
+    const mouth = q && q.u > 0.5 && abs(q.w) < 2.4 && c.y > P.stairY(q.m, q.u) - 0.3 && c.y < P.mouthTop(q.m, q.u) + 4 ? q.m : null, rooms = !mouth && !inWell && c.y < P.UP + 6.6 && r > P.R - 7.5 && r < W.r, under = rooms || inWell || end || !!mouth, f = c.y > P.UP - 0.6 ? 1 : 0, two = end || inWell;
     // долину прячем там, откуда её не увидеть
     this.inside = under && !mouth && !(inWell && c.y > P.TOP - 9) && !(rooms && f && r < P.R - 4 && P.MOUTHS.some((m) => !m.top && abs(m.i - k) < 0.75));
     for (const o of this.items) {
       let v;
       if (o.mouth) { const m = P.MOUTHS.find((n) => n.id === o.mouth); v = under ? mouth === m || (m.top ? inWell && c.y > P.TOP - 9 : f && abs(m.i - k) < 1.1) : hypot(c.x - m.x, c.y - m.y, c.z - m.z) < 200; }
       else if (!under || mouth) { const m = mouth || P.MOUTHS.find((n) => hypot(c.x - n.x, c.z - n.z) < 42 && c.y < n.y + 20); v = !!m && abs(o.i - m.i) < 0.6 && (m.top ? o.id === 'well' : o.f === 1 && !o.side); }
-      else { const near = abs(o.i - k); v = (o.f < 0 || two || o.f === f) && near < (o.side ? 0.75 : inWell ? 0.6 : two ? 1.4 : 1.9); if (o.id === 'well') v = inWell || (near < 0.6 && rooms); if (inWell && c.y > P.UP + 9 && o.id !== 'well') v = false; }
+      else { const near = abs(o.i - k); v = (o.f < 0 || two || o.f === f) && near < (o.side ? 0.75 : inWell ? (o.f === f ? 1.1 : 0.6) : end && o.f !== f ? 1.4 : 2.15); if (o.id === 'well') v = inWell || (near < 0.6 && rooms); if (inWell && c.y > P.UP + 9 && o.id !== 'well' && o.id !== 'hall-hub') v = false; }
       o.g.visible = v;
     }
     const well = this.items.find((o) => o.id === 'well')?.g.visible || false, b = this.parts.get('basket'), cord = this.parts.get('cord'), top = P.LOW + P.TURRETS[2].h - 1.2;

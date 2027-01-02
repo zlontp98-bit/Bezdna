@@ -67,10 +67,10 @@ export function bigHall() {
   for (const s of [-1, 1]) {
     for (let z = -ends, i = 0; z < ends - 1; z += 1.609, i++) { k.box([s * (E - 0.1), -0.13, z + 0.8], [0.62, 0.3, 1.52], L.rock, i % 2 ? 0xe8dcd0 : 0xc8c0d0, { s: 3, skip: 'y' }); k.box([s * (E - 0.18), -0.8, z + 0.8], [0.4, 1.1, 1.6], L.rock, 0x8a86a0, { s: 3, skip: 'yzZ' }); if (i % 2) k.geo(new THREE.OctahedronGeometry(0.1), L.clay, GEM, { glow: 1, m: T3(s * (E + 0.2), -0.13, z + 0.8, 0, 0, 0, [0.5, 1, 1.6]) }); }
     k.box([s * (E - 0.45), 0.03, 0], [0.13, 0.05, ends * 2], L.gold, GOLD, { s: 2, skip: 'yzZ', cell: 1.6, spec: 0.8 });
-    floor0(s > 0 ? E - 0.3 : -9.4, s > 0 ? 9.4 : -E + 0.3, -1.42, -Z, Z, L.moss, (x, y, z) => { const t = 0.7 + 0.3 * n3(x, 1, z); return [0.95 * t, t, 1.05 * t]; }, { su: 2, sv: 30 });
+    floor0(s > 0 ? E - 0.3 : -9.4, s > 0 ? 9.4 : -E + 0.3, -1.42, -Z - 0.15, Z + 0.15, L.moss, (x, y, z) => { const t = 0.7 + 0.3 * n3(x, 1, z); return [0.95 * t, t, 1.05 * t]; }, { su: 2, sv: 30 });
     track(r, s * X, -1.1, -Z, Z);
     // боковая кромка за путём
-    floor0(s > 0 ? 9.2 : -14.8, s > 0 ? 14.8 : -9.2, 0, -Z, Z, L.flag, mossy([0.84, 0.78, 0.9], 0.7), {}); k.quad([s * 9.2, -1.5, -s * Z], [0, 0, s * 2 * Z], [0, 1.52, 0], L.rock, 0x9a94ac, { s: 3, cell: 2 });
+    floor0(s > 0 ? 9.2 : -16.8, s > 0 ? 16.8 : -9.2, 0, -Z, Z, L.flag, mossy([0.84, 0.78, 0.9], 0.7), {}); k.quad([s * 9.2, -1.5, -s * Z], [0, 0, s * 2 * Z], [0, 1.52, 0], L.rock, 0x9a94ac, { s: 3, cell: 2 });
     // ярус: галерея на ветвях, светящийся испод, перила
     const { hole: H0, z1: H1, x0: F0, x1: F1, z0: FZ, n: FN } = FLIGHT, deck = (x0, x1, z0, z1) => floor0(s > 0 ? x0 : -x1, s > 0 ? x1 : -x0, U, z0, z1, L.wood, 0xf0d8c4, {}), under = (z0, z1, q1) => k.surf((u, v) => { const t = s > 0 ? u : 1 - u, q = 10 + (q1 - 10) * t, z = mix(z0, z1, v); return [s * q, U - 0.1 - 1.9 * t ** 0.6 * (q1 - 10) / 4.8 - 0.15 * sin(z * 0.73), z]; }, 5, max(3, Math.round((z1 - z0) / 1.8)), L.bone, 0xa89cc8, { su: 2, sv: (z1 - z0) / 4, glow: 0.05 });
     deck(10, 14.6, -Z, H0); deck(10, F0, H0, H1); deck(10, 14.6, H1, Z); under(-Z, H0, 14.8); under(H0, H1, F0 + 0.1); under(H1, Z, 14.8);
@@ -106,6 +106,8 @@ export function bigHall() {
   for (const [s, z, y, q, o, c] of [[1, -18, 11.5, 1.7, 0.7, AMB], [-1, -5, 12, 1.4, 0.45, AQUA], [1, 15, 11.8, 1.3, 0.55, MAG], [-1, 26, 11.5, 1.8, 0.75, AMB]]) r.eye([s * 14.4, y, z], -s * PI / 2, q, o, c, 1.2);
   // торцы: два круглых туннеля
   for (const e of [-1, 1]) {
+    floor0(-E + 0.2, E - 0.2, -1.42, e > 0 ? ends - 0.1 : -Z - 0.15, e > 0 ? Z + 0.15 : -ends + 0.1, L.moss, 0xb0b0b8, { su: 4, sv: 2 });   // между путями за ступенями
+    for (const s of [-1, 1]) k.quad([s * 8.825 + e * 0.425, -1.5, e * (Z + 0.02)], [-e * 0.85, 0, 0], [0, 1.02, 0], L.rock, 0x9a94ac, { s: 3 });   // торец тропы в раструбе
     const mouth = (u) => { const a = -0.36 + u * (PI + 0.72), x = sign(cos(a)) * abs(cos(a)) ** 0.86 * BIG.hw * 1.0; return [spread(x, 11), BIG.cy + sin(a) * BIG.ry * 0.985 - 1.1]; };
     k.surf((u, v) => { const p = wall(u, e > 0 ? 1 : 0), q = mouth(u); return [mix(q[0], p[0], v), mix(q[1], p[1], v), e * (Z - 1.2 * sin(v * PI))]; }, 44, 7, L.rock, mossy([0.6, 0.54, 0.7], 0.4), { su: 6, sv: 2, flip: e < 0 });
     k.limb(Array.from({ length: 19 }, (_, i) => { const q = mouth(i / 18); return [q[0], q[1], e * (Z - 0.35)]; }), () => 0.55, L.bone, 0xf0e2cc, { rad: 9, n: 34, bump: 0.1 }); k.tube(Array.from({ length: 25 }, (_, i) => { const q = mouth(i / 24); return [q[0] * 0.945, q[1] * 0.93, e * (Z - 0.8)]; }), 0.1, L.gold, GOLD, { rad: 6, n: 44, spec: 0.8 });

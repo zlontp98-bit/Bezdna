@@ -95,7 +95,7 @@ export function portal(r, p, ry, R = 1.7, c = AMB, deep = 1.4, wide = 0.9) {
   return r.light([p[0] + sin(ry) * 1.2, y + 0.3, p[2] + cos(ry) * 1.2], c, 1.1, 7, 0);
 }
 // Прямой ход от a до b (точки на полу) радиусом R
-const ring0 = (u, R) => { const a = -0.8 + u * (PI + 1.6); return [cos(a) * R, R - PORT + sin(a) * R]; };
+const ring0 = (u, R) => { const a = -1 + u * (PI + 2); return [cos(a) * R, R - PORT + sin(a) * R]; };
 export function passage(r, a, b, R, c = AMB) {
   const k = r.k, l = hypot(b[0] - a[0], b[2] - a[2]), n = max(3, Math.round(l / 0.9));
   k.at(T3(a[0], a[1], a[2], 0, Math.atan2(b[0] - a[0], b[2] - a[2])), (q) => {

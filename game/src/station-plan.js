@@ -175,7 +175,8 @@ const perch = (h, top, edge) => (h > top - 0.45 && h < top + 1.05 ? top + 1.05 :
 function hallFloor(x, z, y) {
   const lx = HALL.x - x, lz = HALL.z - z, w = abs(lx), e = abs(lz), h = y - Y0;
   if (e > HALL.half || w > HALL.wall || y > hallRoof(lx)) return undefined;
-  if (e > HALL.half - 0.5 && (w > 10 || h > 7)) return undefined;
+  if (e > HALL.half - 1.6 && (w > 10 || h > 7)) return undefined;
+  if (w > HALL.wall - ss(3.5, 7, h)) return undefined;                             // к своду стена сходится
   let f = w > HALL.side ? 0 : w > HALL.edge || e > HALL.ends ? -1.42 : 0;
   if (w < 1.05 && e > HALL.ends) f = max(-1.42, -0.284 * (1 + floor((e - HALL.ends) / 0.92)));   // ступени по концам платформы
   if (h < f - 0.9) return undefined;

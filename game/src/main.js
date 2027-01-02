@@ -1347,7 +1347,7 @@ function prepareWorld(now, dt, caveReady, eye) {
   {
     // в пещере фон — тёмная мгла, а не небо: там, где дальние куски скрыты, не светит голубая дыра
     const cp = camera.position, inCave = cp.y < -173 && Math.hypot(cp.x, cp.z) > 64, inUW = uwTick(cp);
-    const bg = expedition.inside ? 3 : inUW ? 2 : inCave ? 1 : 0;
+    const bg = expedition.inside ? 3 : lift?.crypt.inside ? 4 : inUW ? 2 : inCave ? 1 : 0;
     // трава как наверху — и в долине у луча (карта пола долины строится один раз, когда долина готова)
     if (UW.ready && !grass.valley && valleyGrassMap(inUW ? Infinity : 2)) grass.addValley(scene, valleyGrassMap(), [UW.CX, UW.CZ, UW.grassExt, UW.Y0], VALLEY_LAYER);
     grass.showValley(inUW && !expedition.inside);
@@ -1361,7 +1361,7 @@ function prepareWorld(now, dt, caveReady, eye) {
       camera.far = bg === 3 ? 310 : 1400;
       camera.updateProjectionMatrix();
     }
-    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
+    if (bg !== caveBg) { caveBg = bg; renderer.setClearColor(bg === 3 ? 0x659f9c : bg === 4 ? 0x0f1724 : bg === 2 ? 0x7da79c : bg === 1 ? 0x0d0909 : 0x8c96aa); sky.visible = clouds.visible = !bg; } }
 }
 let last = 0, frames = 0, fpsT = 0, work = 0, debugCam = null;
 function frame(now) {
