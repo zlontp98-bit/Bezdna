@@ -32,7 +32,9 @@ export class Vitals {
   constructor(store, player) {
     this.store = store; this.player = player;
     this.hp = HP.max; this.calm = HP.regenDelay; this.flash = 0; this.ouchT = 0; this.saveT = 0;
+//#личное
     this.god = false; // режим админа: ничто не ранит
+//#конец
     this.fx = null;   // еда, которая ещё действует: { rate — ускорение заживления или яд, t — сколько секунд осталось }
     const v = parseFloat(store.get('bezdna.hp', ''));
     if (v > 0 && v <= HP.max) this.hp = v;
@@ -75,10 +77,12 @@ export class Vitals {
     return true;
   }
   revive() { this.hp = HP.max; this.fx = null; this.calm = HP.regenDelay; this.flash = 0; this.player.st = ST.max; this.save(); }
+//#личное
   setGod(on) {
     this.god = on;
     if (on) { this.hp = HP.max; this.fx = null; this.flash = 0; }
   }
+//#конец
   save() { this.store.set('bezdna.hp', String(Math.round(this.hp * 10) / 10)); }
 
   update(dt) {

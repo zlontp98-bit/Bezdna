@@ -9,12 +9,13 @@
 // одного сайта через BroadcastChannel (так игру вместе можно проверить на компьютере).
 
 import { basePose } from './act-pose.js';
+import { PLAY, allowedName } from './edition.js';
 
 export const MAX_PLAYERS = 4;
 const PUSH_MS = 1000, PUSH_FAR = 3.2; // толчок со стены: не чаще и не дальше (shove.js)
 const HIT_MS = 350, HIT_SLACK = 3; // чаще игрок бить не может; на сколько метров могла отстать картинка соседа
 // имя попадает в подсказки на экране: без знаков разметки
-const nick = (v) => String(v || 'Игрок').replace(/[<>&"]/g, '').slice(0, 16) || 'Игрок';
+const nick = (v) => allowedName(String(v || 'Игрок').replace(/[<>&"]/g, '').slice(0, 16) || 'Игрок');
 const POS_MS = 125;
 
 // ---------- доставка ----------
@@ -104,7 +105,7 @@ export class Coop {
     this.weapon = () => ({ dmg: 0, reach: 0 }); // чем бьют → урон и дальность (pvp.js)
     if (this.net) this.net.on = (kind, cid, data) => this.event(kind, cid, data);
   }
-  get name() { return (this.store.get('bezdna.nick', '') || 'Игрок').slice(0, 16); }
+  get name() { return allowedName((this.store.get('bezdna.nick', '') || 'Игрок').slice(0, 16)); }
   set name(v) { this.store.set('bezdna.nick', String(v || '').trim().slice(0, 16)); }
   get count() { return this.peers.size + 1; }
   version() { try { return globalThis.BezdnaApp?.version?.() || ''; } catch (_) { return ''; } }
@@ -259,7 +260,7 @@ export class Coop {
   guestMsg(m) {
     if (m.t === 'welcome' && this.waiting) { this.waiting.resolve(m); return; }
     if (m.t === 'refuse') {
-      const why = m.why === 'full' ? 'В игре уже 4 игрока' : m.why === 'version' ? 'Версии игры разные: нажмите «Обновить» на обоих телефонах' : 'Хозяин не пустил';
+      const why = m.why === 'full' ? 'В игре уже 4 игрока' : m.why === 'version' ? (PLAY ? 'Версии игры разные: обновите игру на обоих телефонах' : 'Версии игры разные: нажмите «Обновить» на обоих телефонах') : 'Хозяин не пустил';
       if (this.waiting) this.waiting.fail(why); else this.onLost(why);
       return;
     }
@@ -283,7 +284,7 @@ export class Coop {
   event(kind, cid, data) {
     if (kind === 'found') {
       const [addr, n, ...name] = data.split('|');
-      this.found.set(addr, { addr, players: +n + 1, name: name.join('|') || 'Игра', at: Date.now() });
+      this.found.set(addr, { addr, players: +n + 1, name: allowedName(name.join('|') || 'Игра'), at: Date.now() });
       this.onFound();
     } else if (kind === 'connected') {
       if (this.role === 'guest') this.net.send(JSON.stringify({ t: 'hello', id: this.meInfo.id, name: this.name, color: this.meInfo.color, ver: this.version() }));

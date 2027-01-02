@@ -10,7 +10,7 @@ name: Сборка APK
 
 on:
   push:
-    paths: ['game/**', 'android/**', 'tests/limits.test.mjs', 'tests/places.cjs', '.github/workflows/apk.yml']
+    paths: ['game/**', 'android/**', 'tools/news.py', 'tools/play.mjs', 'tests/limits.test.mjs', 'tests/places.cjs', '.github/workflows/apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -57,11 +57,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK (build-tools 35, platform 35)
+      - name: Android SDK (build-tools 36, platform 36)
         run: |
           export ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" >/dev/null
           echo "ANDROID_SDK=$ANDROID_SDK" >> "$GITHUB_ENV"
 
       - name: Ключ подписи из кэша
@@ -97,3 +97,44 @@ jobs:
         with:
           name: bezdna-apk
           path: android/build/bezdna.apk
+
+  # Версия для Google Play. Идёт отдельно: если сломается она, личная версия всё равно соберётся.
+  # Подпись: секреты PLAY_KEYSTORE_B64 (ключ загрузки в base64, алиас upload) и PLAY_KEYSTORE_PASS. Без них .aab без подписи.
+  play:
+    name: Версия для Google Play
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Android SDK, esbuild и bundletool
+        run: |
+          export ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" >/dev/null
+          npm install --no-save --prefix "$RUNNER_TEMP/es" esbuild@0.28.2
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+          echo "ANDROID_SDK=$ANDROID_SDK" >> "$GITHUB_ENV"
+          echo "ESBUILD_FROM=$RUNNER_TEMP/es/" >> "$GITHUB_ENV"
+          echo "BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+      - name: Сборка
+        env:
+          PLAY_KEYSTORE_B64: ${{ secrets.PLAY_KEYSTORE_B64 }}
+          PLAY_KEYSTORE_PASS: ${{ secrets.PLAY_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$PLAY_KEYSTORE_B64" ]; then echo "$PLAY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"; export PLAY_KEYSTORE="$RUNNER_TEMP/upload.jks"; fi
+          bash android/build.sh play
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abyss-google-play
+          path: android/build/play/abyss.aab
