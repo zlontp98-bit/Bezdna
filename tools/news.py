@@ -13,6 +13,13 @@ import re
 import subprocess
 
 LIMIT = 40
+OTHERS = r'(?:Rust|PEAK|Minecraft)'
+
+
+def own(text):
+    """Чужие игры игроку не называем: «, как в Rust» убираем, а что так не исправить, пропускаем."""
+    text = re.sub(rf',?\s*как в {OTHERS}\b', '', text, flags=re.I)
+    return '' if re.search(rf'\b{OTHERS}\b', text, re.I) else text
 
 
 def git(*args):
@@ -43,7 +50,7 @@ def news(limit=LIMIT):
             title, messages = subject, body
         # та же версия, что кладёт в игру build.sh: по ней окно находит, что игрок уже видел
         version = git('log', '-1', '--format=%H', sha, '--', 'game').strip()
-        out.append({'v': version, 'text': lines(title, messages)})
+        out.append({'v': version, 'text': [t for t in map(own, lines(title, messages)) if t]})
         if len(out) == limit:
             break
     return out

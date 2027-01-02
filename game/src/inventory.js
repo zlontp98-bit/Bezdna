@@ -181,7 +181,9 @@ export class Inventory {
     this.pick = -1; // выбранная ячейка или место на теле ('head', 'back'…)
     this.open = false;
     this.onChange = null;
+//#личное
     this.free = false; // режим админа: материалы, Глуб и ключи не нужны и не тратятся
+//#конец
     this.load();
   }
 

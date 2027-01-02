@@ -15,7 +15,7 @@
 #coopDialog .mbtn.ghost { color:#fff1d2; background:#ffffff1c; border:1px solid #e6bf7888; }
 #coopDialog .mbtn:disabled { filter:grayscale(.6) brightness(.8); }
 .coopNick { display:flex; flex-direction:column; gap:6px; margin-top:14px; font-size:12px; letter-spacing:.1em; }
-#coopDialog input { width:100%; height:44px; padding:0 12px; border-radius:10px; border:1px solid #e6bf7888;
+#coopDialog input, #coopDialog select { width:100%; height:44px; padding:0 12px; border-radius:10px; border:1px solid #e6bf7888;
   background:#140f26aa; color:#fff2cf; font:600 17px system-ui,sans-serif; user-select:text; touch-action:auto; }
 #coopDialog input:focus { outline:2px solid #ffda83; outline-offset:1px; }
 .coopHint { font-size:14px; }

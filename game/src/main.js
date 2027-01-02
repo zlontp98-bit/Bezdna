@@ -55,7 +55,9 @@ import { UW, BEAM_R, inBeam, uwSpace, uwGround, lakeLevel, uwTick, uwInside, UW_
 import { buildVines } from './vines.js';
 import { buildBridges } from './scale.js';
 import { buildSpores, buildMoths } from './life.js';
+//#личное
 import { initCreative } from './editor.js';
+//#конец
 import { initOuter, updateOuter, outerStats } from './outer.js';
 import { Starter } from './starter.js';
 import { Base } from './base.js';
@@ -67,6 +69,8 @@ import { GameMap, levelOf, LEVELS } from './map.js';
 import { Footsteps } from './footsteps.js';
 import { settleOnce, outOfRock } from './build/resettle.js';
 import { ServerList, copyText, worldStorage, currentServer, openServer, wipeServer, takeEnter } from './servers.js';
+import { bindAbout } from './about.js';
+import { NAMES, PLAY } from './edition.js';
 import { UpdateNotice } from './updated.js';
 import { LagLog, DRAW } from './lag-log.js';
 import { GpuWatch, probe, probeText } from './gpu-probe.js';
@@ -143,7 +147,7 @@ let base, vitals, vines, spores, deep, jelly, spiders, beasts, lift, deepPlan, h
 const scope = new Spyglass();
 let baseFov = 62, scopeBack = false;
 let yaw = Math.PI / 2, pitch = 0.2, camZoom = 6.5, camCur = 6.5, firstPerson = false;
-let running = false, fade = 0, falling = false, creative = null;
+let running = false, fade = 0, falling = false, creative = { on: false, toggle() {} };
 const camPos = new THREE.Vector3(), target = new THREE.Vector3(), camSm = new THREE.Vector3(), _cs = new THREE.Vector3();
 // Сглаживаем положение камеры относительно героя, а не в мире. В мире фильтр отставал на скорость падения
 // (на 40+ м/с — больше 2 м), срабатывал «прыжок к цели», и камеру дёргало туда-сюда каждый кадр.
@@ -317,11 +321,15 @@ async function build() {
   strikes = new StrikeFx(travelers);
   player = new Player(travelers, flora.spawn, flora.colliders.concat(camp.colliders, deepPlan.colliders));
   hands = buildHands(); // руки от первого лица — своя сцена, рисуется поверх кадра
+//#личное
   creative = initCreative({ scene, camera, player, input, hud: $('hud') });
+//#конец
   inv = new Inventory(store);
   vitals = new Vitals(store, player);
   vitals.guard = () => inv.guard;   // надетая броня
+//#личное
   if (!guestWelcome && store.get('bezdna.admin', '')) setAdmin(true);
+//#конец
   bindInventoryUI(inv, { hotEl: $('hot'), bagEl: $('bagCells'), wearEl: $('bagWear'), say: toast, bagBtn: $('bagBtn'), bagPanel: $('bag'), nameEl: $('held'), food: FOOD, eat: (id, slot) => vitals.eat(inv, id, toast, slot), drop: tossItem });
   // общий мир: всё, что игроки меняют (пока — в памяти телефона, потом — на сервере)
   world = new World(store, inv);
@@ -1701,7 +1709,9 @@ async function openBots() {
   addEventListener('visibilitychange', () => { if (document.hidden) bots?.save(); }, true);   // раньше, чем store пишет на диск
   addEventListener('pagehide', () => bots?.save(), true);
   lift.station.crowd = () => bots.list.map((b) => b.av);
+//#личное
   window.__game.bots = bots; window.__game.duel = duel;
+//#конец
 }
 const serverList = new ServerList($('serverDialog'), {
   raw: localStorage, ns: NS, traits: TRAITS, openCoop: () => openCoop(), play: () => start(),
@@ -1824,13 +1834,19 @@ let findT = 0;
 function stopFind() { clearInterval(findT); findT = 0; coop.net?.scan(false); }
 function openCoop() {
   showCoopError('');
-  $('coopNick').value = coop.name === 'Игрок' && !store.get('bezdna.nick', '') ? '' : coop.name;
+  $('coopNick').value = !PLAY && coop.name === 'Игрок' && !store.get('bezdna.nick', '') ? '' : coop.name;
   if (!coop.net) coopView('coopNoApp');
   else if (coop.role === 'host') { coopView('coopHosting'); $('coopAddr').textContent = coop.addrs.join(', ') || '—'; }
   else if (coop.role === 'guest') { coopView('coopGuest'); $('coopHostName').textContent = coop.hostName; }
   else coopView('coopStart');
   paintCoop();
   if (!coopDialog.open) coopDialog.showModal();
+}
+if (PLAY) {   // имя из списка вместо строки ввода
+  const pick = document.createElement('select');
+  pick.id = 'coopNick';
+  pick.append(...NAMES.map((n) => new Option(n)));
+  $('coopNick').replaceWith(pick);
 }
 function saveNick() { coop.name = $('coopNick').value; }
 function joinGame(addr) {
@@ -1882,7 +1898,10 @@ $('wipeNo').addEventListener('click', () => $('confirm').classList.remove('show'
 $('wipe').addEventListener('click', () => {
   store.flush();
   if (server) { pending.clear(); wipeServer(localStorage, NS, server.id); bots = null; location.reload(); return; }
-  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map', 'bezdna.admin']) store.del(k);
+  for (const k of ['bezdna.inv', 'bezdna.world', 'bezdna.axe', 'bezdna.me', 'bezdna.mineSeed', 'bezdna.hp', 'bezdna.starter', 'bezdna.expedition', 'bezdna.map']) store.del(k);
+//#личное
+  store.del('bezdna.admin');
+//#конец
   location.reload();
 });
 $('tomenu').addEventListener('click', () => {
@@ -1910,7 +1929,9 @@ function setPanelOpen(open) {
     $('stuck').textContent = STUCK;
     $('heroSettings').hidden = creative.on;
     $('suicide').textContent = SUICIDE;
+//#личное
     $('admin').hidden = $('adminTip').hidden = !!guestWelcome;   // в гостях правила хозяина
+//#конец
     $('panelCamera').textContent = firstPerson ? 'От первого лица' : 'От третьего лица';
     $('panelClose').focus();
   }
@@ -1939,8 +1960,8 @@ $('stuck').addEventListener('click', () => {
   die();
   reviveAt('camp');
 });
-// «Самоубийство»: обычная смерть — рюкзак остаётся на месте, место возрождения выбирает игрок.
-const SUICIDE = 'Самоубийство';
+// «Возродиться»: обычная смерть — рюкзак остаётся на месте, место возрождения выбирает игрок.
+const SUICIDE = 'Возродиться';
 $('suicide').addEventListener('click', () => {
   if (falling || !running || creative.on || survival.state.death) return;
   const b = $('suicide'), sure = 'Вещи останутся здесь. Точно?';
@@ -1954,6 +1975,7 @@ $('toGrove').addEventListener('click', () => {
   if (creative.on) creative.toggle(false);
   expedition.toGrove();
 });
+//#личное
 $('creaBtn').addEventListener('click', () => { if (creative) { setPanelOpen(false); player.ride = player.web = null; creative.toggle(true); } });
 // Режим админа: бессмертие, а крафт, изучение, стройка и подъёмник бесплатны. Помнится отдельно в каждом мире
 function setAdmin(on) {
@@ -1968,6 +1990,7 @@ $('admin').addEventListener('click', () => {
   inv.changed();
   toast(inv.free ? 'Режим админа включён' : 'Режим админа выключен');
 });
+//#конец
 $('showfps').addEventListener('click', () => {
   const hidden = $('fps').classList.toggle('hide');
   $('showfps').setAttribute('aria-pressed', String(!hidden));
@@ -2015,6 +2038,8 @@ sndLabel();
   $('settingsOpen').addEventListener('click', () => { lagButtons(); dialog.showModal(); });
   dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
 }
+bindAbout($('aboutDialog'));
+if (window.BezdnaApp) { $('ver').hidden = false; $('ver').textContent = 'версия ' + (window.BezdnaApp.version() || '?').slice(0, 7); }
 $('menuSound').addEventListener('click', () => $('sound').click());
 document.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => setQuality(b.dataset.q)));
 // дальность растительности (деревья, кусты, грибы, камни): близко — легче для телефона
@@ -2039,14 +2064,13 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('wheel', (e) => { camZoom = Math.max(3, Math.min(14, camZoom + e.deltaY * 0.01)); }, { passive: true });
 
+//#личное
 // ---- обновления внутри приложения (кнопка-коробка) ----
 // В APK есть мост BezdnaApp: он скачивает свежую версию игры из репозитория.
 const App = window.BezdnaApp;
-if (App) {
+if (App?.update) {
   const btn = $('upd'), txt = $('updText');
   btn.hidden = false;
-  $('ver').hidden = false;
-  $('ver').textContent = 'версия ' + (App.version() || '?').slice(0, 7);
   window.onBezdnaUpdate = (state, text) => {
     // пока идёт проверка и скачивание — тот же экран загрузки, с бегущей полосой
     const busy = state === 'checking' || state === 'downloading';
@@ -2066,6 +2090,7 @@ if (App) {
   btn.addEventListener('click', () => App.update());
   App.check();
 }
+//#конец
 
 // сначала показываем экран загрузки, потом строим мир
 requestAnimationFrame(() => setTimeout(async () => {
@@ -2093,7 +2118,9 @@ requestAnimationFrame(() => setTimeout(async () => {
     menuEnter();
     setupCoop();
     $('loading').classList.add('hide');
+//#личное
     window.__game = { weighAt, zapper, lag, fishing, hold, coop, duel, bombs, bow, fires, arms, scope, lift, survival, campView, campUI, salvage, workshop, expedition, vitals, input, soundState, camDbg: () => ({ lift: camLift, goal: camLiftGoal, piv: pivOff.toArray().map((v) => +v.toFixed(2)), hold: +camHold.toFixed(2) }), outerStats, stepCam: (dt, lx, ly) => { updateCamera(dt, { lookX: lx, lookY: ly }); return camCur; }, player, camera, inv, scene, wood, world, town, picks, berries, cotton, craft, mine, chest, starter, deep, jelly, spiders, beasts, setView: (y, p) => { yaw = y; pitch = p; }, setFirstPerson: (v) => { firstPerson = !!v; }, setCam: (c) => { debugCam = c; }, Q, renderer, creative, base, gameMap, footsteps };
+//#конец
     if (server) {
       $('playServer').hidden = false;
       $('playServer').textContent = server.name;
